@@ -572,8 +572,9 @@ def _configure_key():
     st.caption(f"{financial_limit} · " + (f"{input_limit} input tokens" if input_limit else "No input token cap"))
     st.write(
         "OpenAI may bill your account. An estimated cap depends on verified pricing. "
-        "The investigation API keeps the key in memory while this page is open. "
-        f"Reloading or closing the page drops the key within {DEFAULT_IDLE_SECONDS // 60} minutes. "
+        "The investigation API keeps the key in memory while the Investigations page is open. "
+        "Reloading the page, closing it or staying away from Investigations drops the key "
+        f"within {DEFAULT_IDLE_SECONDS // 60} minutes. "
         "Forgetting the key or letting it expire prevents new runs. "
         "An active run can still use its copy until it finishes or you cancel it. "
         "OpenAI may charge for a request already in progress. Memory erasure cannot be guaranteed."
