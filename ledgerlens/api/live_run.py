@@ -74,10 +74,9 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Protocol
 from weakref import WeakValueDictionary
-
-from types import MappingProxyType
 
 from ledgerlens.agents.routing import (
     LIVE_SLOTS,
@@ -616,9 +615,7 @@ class ModelCaller:
         self._trace.emit(
             TraceEventDraft(
                 "span.started",
-                self._payload(
-                    {"name": "model.call", "provider": self._provider, "slot": slot, "model_id": model_id}
-                ),
+                self._payload({"name": "model.call", "provider": self._provider, "slot": slot, "model_id": model_id}),
             )
         )
         self.in_flight = True

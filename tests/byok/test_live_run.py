@@ -1,27 +1,27 @@
 """The coordinator of a live run: the mode, the terminal event, the budget, the cancellation and the key.
 
-What they guarantee, and why: (a) the run carries the mode `live_agent` and never `recorded_replay` (FR-024);
-(b) every run ends with a terminal trace event, whatever the reason (FR-020, SC-006); (c) the trace carries the
-provider and the identifier of the model (FR-026); (d) the budget of the request lives in the run context of the run
-and the coordinator is the only thing that enforces it, so the run stops at the attempt that would break a cap
-(FR-025, FR-009); (e) the key of the visitor never reaches the trace, the log or the answer of the run, even when
-the provider raises an exception that carries it (FR-018, SC-001); (f) a cancelled run makes no further provider
-call, ends with the terminal event of a cancellation and says that the cancellation of a call already in flight is
-a best effort (FR-019, SC-010); (g) a provider that does not answer in time ends the run and the partial trace stays
-(FR-032); (h) a handle of another session is refused and the run never reaches the provider (FR-006, SC-002);
-(i) the route of a run, the model of each slot, is chosen by the server, is frozen when the run is admitted and may
-not change in the middle of it, and a route with a model whose price is unknown is refused (FR-013, ADR-109); (j) the secret of a run is masked in every
-representation of the run and is dropped when the run ends (FR-018, SC-001, FR-002); (k) the payload of every event of
-a run is scrubbed with the secret of that run, the name of a tool included (FR-018); (l) the cap of the money holds the
-run before the provider is called, and it is checked against the worst case that the caps of the run allow and not
-against one call (FR-009, FR-010); (m) only a refusal of the key counts as a failure of the credential, a provider
-that is busy does not drop a key that works, and a free text of an upstream failure that talks about a permission and
-not about the key does not drop it either, and every wording with which a provider refuses the key itself is pinned
-case by case in a table of data (FR-023); (n) a run that dies before its case
-even started still leaves exactly one terminal event (FR-020, SC-006); (o) a run whose number of calls is not bounded
-stops before the provider is called, because a cap of the money bounds a run only when the number of the calls is
-bounded (FR-009); (p) the payload of an event is scrubbed at every depth, and a structure that nests a text that
-carries the key never reaches the trace (FR-018, SC-001).
+What they guarantee, and why: (a) the run carries the mode `live_agent` and never `recorded_replay` (FR-024); (b)
+every run ends with a terminal trace event, whatever the reason (FR-020, SC-006); (c) the trace carries the provider
+and the identifier of the model (FR-026); (d) the budget of the request lives in the run context of the run and the
+coordinator is the only thing that enforces it, so the run stops at the attempt that would break a cap (FR-025,
+FR-009); (e) the key of the visitor never reaches the trace, the log or the answer of the run, even when the
+provider raises an exception that carries it (FR-018, SC-001); (f) a cancelled run makes no further provider call,
+ends with the terminal event of a cancellation and says that the cancellation of a call already in flight is a best
+effort (FR-019, SC-010); (g) a provider that does not answer in time ends the run and the partial trace stays
+(FR-032); (h) a handle of another session is refused and the run never reaches the provider (FR-006, SC-002); (i)
+the route of a run, the model of each slot, is chosen by the server, is frozen when the run is admitted and may not
+change in the middle of it, and a route with a model whose price is unknown is refused (FR-013, ADR-109); (j) the
+secret of a run is masked in every representation of the run and is dropped when the run ends (FR-018, SC-001,
+FR-002); (k) the payload of every event of a run is scrubbed with the secret of that run, the name of a tool
+included (FR-018); (l) the cap of the money holds the run before the provider is called, and it is checked against
+the worst case that the caps of the run allow and not against one call (FR-009, FR-010); (m) only a refusal of the
+key counts as a failure of the credential, a provider that is busy does not drop a key that works, and a free text
+of an upstream failure that talks about a permission and not about the key does not drop it either, and every
+wording with which a provider refuses the key itself is pinned case by case in a table of data (FR-023); (n) a run
+that dies before its case even started still leaves exactly one terminal event (FR-020, SC-006); (o) a run whose
+number of calls is not bounded stops before the provider is called, because a cap of the money bounds a run only
+when the number of the calls is bounded (FR-009); (p) the payload of an event is scrubbed at every depth, and a
+structure that nests a text that carries the key never reaches the trace (FR-018, SC-001).
 
 Everything offline, with no key and no network: the provider is the fake adapter of the domain, and the tests of
 this file never open a socket.

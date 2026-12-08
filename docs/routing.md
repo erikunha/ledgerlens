@@ -58,7 +58,8 @@ wrote the answer.
    called a tool does not plan the answer with the tools. A model outside the allowlist is still a candidate,
    because a deployment may run a model the repository never exercised, but its capabilities are undeclared and the
    decision carries that kind of confidence.
-2. **The server chooses, and the visitor does not.** The router chooses among the models the deployment allowed, and
+2. **The server chooses, the visitor does not, and a model of a route is never silently replaced.** The router
+   chooses among the models the deployment allowed, a route the server cannot build is refused with its reason, and
    no request of a visitor names a model ([ADR-109](decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md)).
 3. **A price that was never verified is unknown, and unknown is never zero.** A price of zero would say that the
    call was free. The price of `gpt-4.1` was verified on 2026-12-08 against the page of the model on the site of
