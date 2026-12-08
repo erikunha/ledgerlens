@@ -16,11 +16,14 @@ import pytest
 from ledgerlens.agents.routing import (
     CONFIDENCE_UNDECLARED,
     CONFIDENCE_VERIFIED,
+    LIVE_SLOTS,
     SLOT_AGENT,
     SLOT_POLICY,
     SLOT_SQL,
     SLOT_TASKS,
     SLOT_TRIAGE,
+    SLOT_VERIFIER,
+    SLOTS,
     TIER_LIGHT,
     TIER_ROBUST,
     TIER_STANDARD,
@@ -68,9 +71,12 @@ def _candidates() -> list[ModelCandidate]:
     ]
 
 
-def test_the_table_names_the_four_slots_with_their_task() -> None:
-    """Every slot of the run has a task, a level and the capability the task needs."""
-    assert set(SLOT_TASKS) == {SLOT_AGENT, SLOT_TRIAGE, SLOT_SQL, SLOT_POLICY}
+def test_the_table_names_the_five_slots_with_their_task() -> None:
+    """Every slot of the run has a task, a level and the capability the task needs.
+
+    The verifier is the fifth slot: the live run checks the cited claims with a model of the provider (ADR-109).
+    """
+    assert set(SLOT_TASKS) == {SLOT_AGENT, SLOT_TRIAGE, SLOT_SQL, SLOT_POLICY, SLOT_VERIFIER}
     for slot, task in SLOT_TASKS.items():
         assert task.slot == slot
         assert task.task
@@ -84,6 +90,7 @@ def test_the_agent_needs_a_model_that_calls_tools_and_the_rest_do_not() -> None:
     assert "tool_calling" not in slot_task(SLOT_TRIAGE).capabilities
     assert "tool_calling" not in slot_task(SLOT_POLICY).capabilities
     assert "tool_calling" not in slot_task(SLOT_SQL).capabilities
+    assert "tool_calling" not in slot_task(SLOT_VERIFIER).capabilities
 
 
 def test_the_light_work_goes_to_the_light_model() -> None:
@@ -179,3 +186,28 @@ def test_a_slot_that_is_not_one_of_the_four_is_refused() -> None:
     """A slot nobody declared has no task and no model."""
     with pytest.raises(RoutingError):
         slot_task("judge")
+
+
+def test_the_live_route_sends_the_check_of_the_claims_to_the_light_model() -> None:
+    """ADR-109: the verifier of the live run is light work, measured on `gpt-4.1-mini`, so it takes the light model.
+
+    The benchmark of the classifier of the claims (`data/eval/report_openai_verifier.json`) was measured on the
+    light model, and a route that sent the check to another model would run a classifier nobody measured.
+    """
+    decisions = route(_candidates(), case_id="case-1", slots=LIVE_SLOTS)
+
+    assert models_of(decisions) == {
+        SLOT_AGENT: "openai:gpt-4.1",
+        SLOT_TRIAGE: "openai:gpt-4.1-mini",
+        SLOT_SQL: "openai:gpt-4.1",
+        SLOT_POLICY: "openai:gpt-4.1-mini",
+        SLOT_VERIFIER: "openai:gpt-4.1-mini",
+    }
+
+
+def test_the_route_of_the_offline_comparison_keeps_its_four_slots() -> None:
+    """The comparison of the routes measured four slots, and its arms may not grow a slot nobody measured."""
+    decisions = route(_candidates(), case_id="case-1")
+
+    assert tuple(decisions) == SLOTS
+    assert SLOT_VERIFIER not in decisions

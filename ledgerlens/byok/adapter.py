@@ -46,6 +46,11 @@ reads them with it, because a copy of the rule that is more forgiving would let 
 
 The fake answers the way a real client answers: the parsed call and the raw text of its arguments, side by side.
 The domain reads the raw text, because the parsed call has already lost the decimals of an amount (FR-012).
+
+The adapter also answers whether the key of the run may use a model, before the first paid call of the run. The live
+route runs more than one model, and a key whose project cannot use one of them would fail in the middle of the run,
+after the money of the earlier calls was spent. The real adapter asks the list of the models of the provider for
+that one model, which costs nothing, and the fake answers what the test scripted (ADR-109).
 """
 
 from __future__ import annotations
@@ -64,7 +69,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import PrivateAttr, SecretStr
 
-from ledgerlens.byok.errors import ByokError, ProviderCallFailed, UnknownProvider
+from ledgerlens.byok.errors import ByokError, CredentialRefused, ProviderCallFailed, UnknownProvider
 from ledgerlens.observability.callbacks import redact
 
 log = logging.getLogger(__name__)
@@ -127,6 +132,30 @@ _ROLE_USER = "user"
 _ROLE_ASSISTANT = "assistant"
 _ROLE_TOOL = "tool"
 _ROLE_SYSTEM = "system"
+
+
+class ModelUnavailable(ByokError):
+    """The key of the run cannot use a model of the route, so the run stops before its first paid call (ADR-109).
+
+    Why it is not a refusal of the key: the key works, and the project of the visitor does not reach that model. A
+    key that works must not die because a model is out of its reach, so the bound of the failures of the credential
+    never counts this refusal (FR-023).
+
+    Why the message may name the model: the model comes from the route of the server and never from the visitor.
+    """
+
+    reason = "the key cannot use a model of the route"
+
+
+class AccessCheckFailed(ByokError):
+    """The check of the access of the key to a model of the route broke, so the run stops before its first paid call.
+
+    Why it is not `ModelUnavailable`: a provider that broke or did not answer in time says nothing about the model,
+    and the message may not blame the key. Why it never counts toward the bound of the failures of the credential:
+    only an unambiguous invalid key does (FR-023, ADR-109).
+    """
+
+    reason = "the access of the key to a model of the route could not be checked"
 
 
 class EndpointRefused(ByokError):
@@ -601,6 +630,14 @@ class ProviderAdapter(ABC):
     def chat_model(self, model_id: str) -> BaseChatModel:
         """The chat model of this run for the given model, with the credential of the run inside it."""
 
+    def check_model_access(self, model_id: str) -> None:
+        """Raise `ModelUnavailable` when the key of the run cannot use the model, before any paid call (ADR-109).
+
+        Why the base answers nothing: an adapter that has no way to ask its provider says nothing about the model,
+        and the first call of the run is then the check. The real adapter and the fake of the tests both ask.
+        """
+        return None
+
     def scrub(self, text: str) -> str:
         """The text without the credential of the run."""
         if self._credential is None:
@@ -716,6 +753,19 @@ def validate_endpoint(provider: str, endpoint: str, *, public_mode: bool = True)
     return endpoint
 
 
+# The seconds the check of the access of a key may take. It is one short read of the list of the models.
+_ACCESS_CHECK_TIMEOUT_SECONDS = 10.0
+# The status with which OpenAI answers the read of a model the project of the key cannot reach. Unverified against a
+# real project that lacks the model (ADR-109).
+_MODEL_OUT_OF_REACH_STATUS = 404
+# The statuses of a key that may not read the list of the models. A restricted key without the scope
+# `api.model.read` answers one of them and may still call the model, so the check is unavailable for that model and
+# the first paid call is the check, as it was before the check existed (ADR-109).
+_CHECK_UNAVAILABLE_STATUSES = frozenset({401, 403})
+# The one code that says without ambiguity that the key itself is wrong.
+_INVALID_KEY_CODE = "invalid_api_key"
+
+
 class LangChainProviderAdapter(ProviderAdapter):
     """The adapter of a real provider, built for one run with the credential of that run.
 
@@ -748,6 +798,57 @@ class LangChainProviderAdapter(ProviderAdapter):
         except Exception as error:
             # The key is handed to the client of the provider, so an error of the client may carry it (FR-018).
             raise self._scrub_error(error) from None
+
+    def check_model_access(self, model_id: str) -> None:
+        """Ask the provider whether the project of the key reaches the model, with the list of the models (ADR-109).
+
+        The request reads one entry of the list of the models of the provider, and OpenAI does not bill it. Reading a
+        model is not calling it, so only two answers decide anything:
+
+        * `404`: the project of the key does not reach the model, and the run stops with its name (`ModelUnavailable`);
+        * `401` with the code `invalid_api_key`: the key itself is wrong (`CredentialRefused`), and only this answer
+          counts toward the bound of the failures of the credential.
+
+        Any other `401` and every `403` is a key that may not read the list, a restricted key without the scope
+        `api.model.read` for example. The check is unavailable for that model and the first paid call is the check,
+        as before. Any other error is `AccessCheckFailed`, which blames neither the key nor the model.
+
+        Every refusal is raised after the error of the provider is gone, so no cause and no context of it travel with
+        the refusal, and the error of the provider may carry the key (FR-018).
+
+        The shapes of these answers were not observed with a real key in this repository: they follow the error
+        classes of the client of OpenAI and the bodies OpenAI documents, and they are unverified.
+        """
+        if self.provider != "openai":
+            # Only OpenAI is in the live route. A provider whose list of models this adapter cannot read says
+            # nothing, and its first call is the check.
+            return
+        status: object = None
+        code: object = None
+        failure = ""
+        try:
+            # The client of OpenAI is the one the chat model of the run holds, built with the key of the run and the
+            # checked endpoint, so the check reaches the same project and the same address as the calls.
+            client = getattr(self.chat_model(model_id), "root_client", None)
+            if client is None:
+                return
+            client.with_options(timeout=_ACCESS_CHECK_TIMEOUT_SECONDS, max_retries=0).models.retrieve(model_id)
+            return
+        except Exception as error:  # noqa: BLE001 - the answer is classified below, outside the handler
+            status = getattr(error, "status_code", None)
+            code = getattr(error, "code", None)
+            # The key is handed to the client of the provider, so the text of its error may carry it (FR-018).
+            failure = f"{type(error).__name__}: {self.scrub(str(error))}"
+        if status == 401 and code == _INVALID_KEY_CODE:
+            raise CredentialRefused(f"the provider refused the key while the model '{model_id}' was checked")
+        if status in _CHECK_UNAVAILABLE_STATUSES:
+            log.info("the key may not read the model %s, so its first call is the check", model_id)
+            return
+        if status == _MODEL_OUT_OF_REACH_STATUS:
+            raise ModelUnavailable(
+                f"the key cannot use the model '{model_id}', so the run stops before its first paid call"
+            )
+        raise AccessCheckFailed(f"the model '{model_id}' could not be checked: {failure}")
 
     def complete(self, request: ProviderRequest) -> ProviderResponse:
         """One call of the provider, with the tokens it counted.
@@ -956,6 +1057,21 @@ class FakeProviderAdapter(ProviderAdapter):
         super().__init__(provider, api_key)
         self.script: list[_ScriptedAnswer] = []
         self.calls: list[ProviderRequest] = []
+        # The models whose access was checked, in order, and the error the check of a model raises.
+        self.access_checks: list[str] = []
+        self._access_errors: dict[str, BaseException] = {}
+
+    def script_model_access(self, model_id: str, error: BaseException) -> FakeProviderAdapter:
+        """Make the check of the access to a model raise the error, and return the adapter (ADR-109)."""
+        self._access_errors[model_id] = error
+        return self
+
+    def check_model_access(self, model_id: str) -> None:
+        """The check of the fake: every model is reachable unless the test scripted an error for it."""
+        self.access_checks.append(model_id)
+        error = self._access_errors.get(model_id)
+        if error is not None:
+            raise self._scrub_error(error) from None
 
     def script_answer(
         self,

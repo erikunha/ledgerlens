@@ -301,9 +301,14 @@ class ModelProfile:
 # `gpt-4.1` was listed as experimental because the repository had never exercised its tool calling. The nine
 # published recordings of a real model changed that: `data/eval/replay-real/` holds the runs of `gpt-4.1` that
 # called `get_ledger_record`, `search_policies`, `get_reference_fx` and `calculate` natively, and the site
-# publishes them. The status is `tested` because the evidence is a recording and not a claim. Its price is still
-# absent: nobody in this repository verified it, and a price that was not checked is unknown and never zero
-# (ADR-078).
+# publishes them. The status is `tested` because the evidence is a recording and not a claim.
+#
+# The price of `gpt-4.1` is the standard tier of the page of the model on the site of OpenAI,
+# https://developers.openai.com/api/docs/models/gpt-4.1, read on 2026-12-08: 2.00 US$ per million input tokens,
+# 0.50 US$ per million cached input tokens and 8.00 US$ per million output tokens. The source is `provider`
+# because the publisher of the number is the provider itself. The registry carries no cached price, so a cached
+# token is counted at the full input price, which can only overestimate the money of a run. The live route runs
+# this model in two slots, and a route with a model whose price is unknown is refused (ADR-086, ADR-109).
 ALLOWLIST: tuple[ModelProfile, ...] = (
     ModelProfile(
         profile_id="openai-gpt-4.1-mini",
@@ -328,7 +333,12 @@ ALLOWLIST: tuple[ModelProfile, ...] = (
         capabilities=("chat", "tool_calling"),
         status="tested",
         enabled_in_public_demo=True,
-        pricing=Pricing(source="unknown", last_verified=None, input_per_1m_usd=None, output_per_1m_usd=None),
+        pricing=Pricing(
+            source="provider",
+            last_verified=date(2026, 12, 8),
+            input_per_1m_usd=Decimal("2.00"),
+            output_per_1m_usd=Decimal("8.00"),
+        ),
     ),
 )
 

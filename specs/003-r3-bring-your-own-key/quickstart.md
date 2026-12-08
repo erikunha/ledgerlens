@@ -156,7 +156,6 @@ cat > run-of-the-plain-factory.json <<'JSON'
   "account_id": "C-0412",
   "question": "Why was my card payment of 120,50 BRL reversed on 2026-11-03?",
   "variant": "A",
-  "model_profile_id": "openai-gpt-4.1-mini",
   "credential_handle": "handle_that_names_nothing_real",
   "limits": {
     "max_model_calls": 4,
@@ -278,10 +277,15 @@ C-0412
 
 Keep the two numbers at hand, the id of the branch and the account of the scenario. The next section needs both.
 
-## 6. The catalog and the price
+## 6. The catalog, the route and the price
 
-The catalog is the only list of models the visitor may pick. It shows the models the server really tested, with
-their capabilities and their price.
+The visitor picks no model: the server routes every slot of a live run
+([ADR-109](../../docs/decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md)).
+The catalog shows the models the server really tested, with their capabilities and their price, and, since ADR-109,
+the route of a live run: `model_selection` is `server_routed`, `route.slots` names the model of each slot and
+`route.models` gives each model of the route with its verified price. The answers below were recorded on 2026-11-21,
+before ADR-109 and before the price of `gpt-4.1` was verified on 2026-12-08, so they show neither the route nor that
+price.
 
 ```bash
 curl -sS http://127.0.0.1:8010/v1/models
@@ -305,7 +309,9 @@ curl -sS http://127.0.0.1:8010/v1/models/openai-gpt-4.1-mini
 {"model":{"profile_id":"openai-gpt-4.1-mini","provider":"openai","model_id":"gpt-4.1-mini","display_name":"GPT-4.1 mini","capabilities":["chat","tool_calling"],"status":"tested","enabled_in_public_demo":true,"pricing":{"source":"manual","last_verified":"2026-11-08","input_per_1m_usd":"0.40","output_per_1m_usd":"1.60"}},"price_known":true,"price_note":"the price was verified on 2026-11-08 and comes from manual"}
 ```
 
-A model whose price was never verified shows no amount at all, never a guess:
+A model whose price was never verified shows no amount at all, never a guess. The answer below is the one of
+2026-11-21; since 2026-12-08 `gpt-4.1` carries the price of the page of the model on the site of OpenAI, and a route
+with a model whose price is unknown is refused before any call:
 
 ```bash
 curl -sS http://127.0.0.1:8010/v1/models/openai-gpt-4.1
@@ -376,7 +382,6 @@ cat > run.json <<JSON
   "account_id": "$ACCOUNT",
   "question": "Why was my card payment of 120,50 BRL reversed on 2026-11-03?",
   "variant": "A",
-  "model_profile_id": "openai-gpt-4.1-mini",
   "credential_handle": "$HANDLE",
   "limits": {
     "max_model_calls": 4,
@@ -404,11 +409,11 @@ What each field of the body means:
 
 - `mode` is `live_agent` for a live run. The route of the live mode refuses `deterministic_sandbox`, because the
   sandbox has its own route.
-- `model_profile_id` is a `profile_id` of the catalog. A name that is not in the allowlist of the server is
-  refused, and a profile whose status is not `tested` is refused with the reason.
+- the body names no model. The server routes the run, and a body that names a model, `model_profile_id` included,
+  does not match the contract and is refused with `INVALID_REQUEST` (ADR-109).
 - `variant` is the architecture of the case. `A` runs without the tools of the agent, `B` and `C` need a model that
-  calls tools natively, and `D` needs the strict requirement. A model that lacks the capability is refused with the
-  capability named, and it is never replaced by another model.
+  calls tools natively, and `D` needs the strict requirement. A route whose model of the answer lacks the capability
+  is refused with the capability named, and it is never replaced by another model.
 - `scenario_id`, `sandbox_id`, `expected_revision` and `account_id` name the branch of the visitor, and they are
   checked against it before the run starts. The `sandbox_id` is the id of a branch of the session, the
   `expected_revision` is the revision that branch is at, and the `account_id` is the account of that branch. A
@@ -438,7 +443,9 @@ The body may never carry a raw key. The route takes the handle of a credential a
 
 ## 9. Follow the run and read what it cost
 
-The state of the run:
+The state of the run. The answer below was recorded before ADR-109; the state now carries `model_selection`, the
+`route` of the run slot by slot and the `decisions` of the router instead of `model_profile_id` and `model_id`, and the
+event `run.started` carries the same three fields:
 
 ```bash
 curl -sS -b jar.txt http://127.0.0.1:8010/v1/live-runs/$RUN
@@ -561,7 +568,7 @@ rm -f jar.txt jar-plain.txt jar-offline.txt credential.json run.json run-start.j
 | `DELETE /v1/sessions/current` | Ends the session and drops every credential of that session. |
 | `POST /v1/credentials` | Accepts the key of the visitor and answers with a handle. |
 | `POST /v1/credentials/forget` | Drops one credential at once. |
-| `GET /v1/models` | The catalog of the models the visitor may pick. |
+| `GET /v1/models` | The catalog of the tested models and the route of a live run, with the price of each model. |
 | `GET /v1/models/{profile_id}` | The price of one model, with its provenance. |
 | `POST /v1/live-runs` | Starts a live run and answers with its identifier. |
 | `GET /v1/live-runs/{run_id}` | The state of a run, its answer and the reason it ended. |

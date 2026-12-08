@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/ledgerlens/spec/live-run-request.schema.json",
-  "$comment": "Published contract of the request that starts a live run. The limits of the request are the caps of the RunBudget of the run context, and a cap of money travels as text or as a number that the domain parses into a Decimal.",
+  "$comment": "Published contract of the request that starts a live run. The limits of the request are the caps of the RunBudget of the run context, and a cap of money travels as text or as a number that the domain parses into a Decimal. The request names no model: the server routes every slot of a live run, and a body that names a model is refused (ADR-109).",
   "title": "RunRequest",
   "type": "object",
   "additionalProperties": false,
@@ -52,10 +52,6 @@
         "C",
         "D"
       ]
-    },
-    "model_profile_id": {
-      "type": "string",
-      "minLength": 1
     },
     "credential_handle": {
       "type": "string",
@@ -120,7 +116,6 @@
       },
       "then": {
         "required": [
-          "model_profile_id",
           "credential_handle"
         ]
       }
