@@ -151,7 +151,7 @@ The video below is the demo app running online with a real model, recorded on 20
 
 ### Use OpenAI in the guided demo
 
-Start Streamlit and the API with `LEDGERLENS_OFFLINE=0`. In the guided demo, select OpenAI, review the model and limits in the side panel, then connect your key. The panel closes when the connection succeeds. Once connected, type a question about the selected account and press **Send to OpenAI**.
+Start Streamlit and the API with `LEDGERLENS_OFFLINE=0`. In the guided demo, select OpenAI, review the model and limits in the side panel, then connect your key. The panel closes when the connection succeeds. Once connected, type a question about the selected account and press **Send to OpenAI**. The open page keeps the key alive; after a reload or a closed tab, connect the key again.
 
 ## Live runs with your own key
 
@@ -160,6 +160,7 @@ Live uses the API from the quickstart above. The Streamlit server shares one API
 - Streamlit forwards the key to the API through `POST /v1/credentials`. The vault holds it in process memory: no file, no database, no log, no trace, no URL. The answer carries an opaque handle, the provider and the expiry, and never the key itself;
 - the handle is bound to the session of the visitor. A handle of another session is refused with the same message as a handle that never existed;
 - the credential dies when the visitor forgets it, when the session ends, when its time to live passes, when the vault is full, when the server restarts, or when the provider refuses the key too many times. A credential never outlives the session that holds it;
+- the open page sends a heartbeat every minute through `POST /v1/credentials/heartbeat`. A key that nobody uses and no page keeps alive for five minutes is dropped, so a reload or a closed tab drops the key of the old page within five minutes instead of its time to live of one hour ([ADR-107](docs/decisions/ADR-107-a-reload-of-the-page-drops-the-key-of-the-old-page.md));
 - the model comes from the catalogue of the server, which lists only the models whose tool calling was really tested. A model that is not in the allowlist is refused by the server, and a model that lacks the capability the architecture needs is refused with the missing capability named, never replaced by another one;
 - the run is bounded by the caps the visitor sets: the calls of the model, the calls of the tools, the output tokens, the wall clock and the money. The contract also accepts the optional cap of the input tokens, which is checked on the plan of the run, before the call, because the size of the request is known before the call. The cost report shows the observed cost and the estimated cost apart, and a model whose price was never verified shows no amount at all;
 - forgetting a key takes effect at once, and cancelling a run stops the calls that have not started. A call that was already at the provider is a best effort, and the answer says so.

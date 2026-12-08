@@ -506,9 +506,14 @@ def test_the_sweep_runs_on_every_access(vault: CredentialVault, clock: FakeClock
         vault.resolve(old.handle, session_id="sess-a")
 
 
-def test_a_vault_nobody_touches_still_forgets() -> None:
-    """SC-011: the key survives in memory for no longer than its time to live, even with nobody around."""
-    vault = CredentialVault(ttl_seconds=1)
+@pytest.mark.parametrize("bound", [{"ttl_seconds": 1}, {"idle_seconds": 1}])
+def test_a_vault_nobody_touches_still_forgets(bound: dict[str, int]) -> None:
+    """SC-011: the key survives in memory for no longer than its time to live or its idle time, with nobody around.
+
+    Why the idle time has a row: the page that held the key may be gone, and then nothing touches the vault, so the
+    sweeper has to wake up at the end of the idle time and not at the end of the time to live (ADR-107).
+    """
+    vault = CredentialVault(**bound)
     vault.accept(MARKER, "openai", session_id="sess-a")
     vault.start_sweeper()
     try:
@@ -519,6 +524,70 @@ def test_a_vault_nobody_touches_still_forgets() -> None:
         vault.stop_sweeper()
 
     assert len(vault) == 0
+
+
+def test_a_credential_nobody_keeps_alive_dies_after_its_idle_time(vault: CredentialVault, clock: FakeClock) -> None:
+    """ADR-107: a key that nobody uses and nobody keeps alive is dropped at the end of its idle time.
+
+    Why it matters: a reload of the page loses the handle and the cookie of the old session, so nothing can forget
+    that key, and the idle time is what bounds its life instead of the time to live.
+    """
+    handle = vault.accept(MARKER, "openai", session_id="sess-a")
+
+    clock.advance(timedelta(seconds=vault.idle_seconds - 1))
+    assert vault.sweep() == 0
+    clock.advance(timedelta(seconds=1))
+    assert vault.sweep() == 1
+
+    with pytest.raises(CredentialExpired, match="idle"):
+        vault.resolve(handle.handle, session_id="sess-a")
+
+
+def test_keeping_a_credential_alive_or_using_it_moves_its_idle_deadline(
+    vault: CredentialVault, clock: FakeClock
+) -> None:
+    """ADR-107: the page that holds the key keeps it alive, and a run that uses the key keeps it alive too."""
+    handle = vault.accept(MARKER, "openai", session_id="sess-a")
+
+    clock.advance(timedelta(seconds=vault.idle_seconds - 1))
+    assert vault.touch(handle.handle, session_id="sess-a") is True
+    clock.advance(timedelta(seconds=vault.idle_seconds - 1))
+    assert vault.resolve(handle.handle, session_id="sess-a") == MARKER
+    clock.advance(timedelta(seconds=vault.idle_seconds - 1))
+    assert vault.sweep() == 0
+    clock.advance(timedelta(seconds=1))
+    assert vault.sweep() == 1
+
+
+def test_keeping_a_credential_alive_never_extends_its_time_to_live(vault: CredentialVault, clock: FakeClock) -> None:
+    """FR-022 and ADR-107: the heartbeat moves the idle deadline and never the time to live."""
+    life = vault.idle_seconds * 2
+    handle = vault.accept(MARKER, "openai", session_id="sess-a", ttl_seconds=life)
+
+    # Two beats, each one inside the idle time, the second one closer to the end of the life than the idle time.
+    beat = vault.idle_seconds * 2 // 3
+    for _ in range(2):
+        clock.advance(timedelta(seconds=beat))
+        assert vault.touch(handle.handle, session_id="sess-a") is True
+    clock.advance(timedelta(seconds=life - 2 * beat - 1))
+    assert vault.sweep() == 0
+    clock.advance(timedelta(seconds=1))
+
+    assert vault.sweep() == 1
+    with pytest.raises(CredentialExpired, match="time to live"):
+        vault.resolve(handle.handle, session_id="sess-a")
+
+
+def test_a_handle_of_another_session_cannot_keep_a_credential_alive(vault: CredentialVault, clock: FakeClock) -> None:
+    """FR-006 and ADR-107: only the session that owns a key keeps it alive, and a foreign handle learns nothing."""
+    handle = vault.accept(MARKER, "openai", session_id="sess-a")
+
+    clock.advance(timedelta(seconds=vault.idle_seconds - 1))
+    assert vault.touch(handle.handle, session_id="sess-b") is False
+    assert vault.touch("a-handle-that-never-existed", session_id="sess-b") is False
+    clock.advance(timedelta(seconds=1))
+
+    assert vault.sweep() == 1
 
 
 def test_the_end_of_the_session_drops_every_credential_of_the_session(vault: CredentialVault) -> None:

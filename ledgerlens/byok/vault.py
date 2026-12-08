@@ -21,6 +21,9 @@ What the vault guarantees:
 * the vault is bounded, so a flood of keys cannot grow the memory of the process without a limit (FR-002);
 * every credential expires, the expiry is decided by the injected clock, and the sweep runs on every access and in
   the sweeper thread, so a vault nobody touches still forgets (FR-002, FR-022, SC-011);
+* a credential that nobody uses and nobody keeps alive dies at the end of its idle time, well before its time to live:
+  a reload of the page loses the handle and the cookie of the old session, so nothing could forget that key
+  otherwise, and the heartbeat of the open page is what keeps a key alive (ADR-107);
 * the life of a credential is handed to the vault by the caller that knows it, and the vault itself is never changed
   while an acceptance happens, so two acceptances of the same process cannot swap their lives (FR-022);
 * the number of failures of a credential is bounded, and the credential is dropped when the bound is reached (FR-023);
@@ -62,6 +65,10 @@ log = logging.getLogger(__name__)
 DEFAULT_MAX_ENTRIES = 64
 # The time to live of a credential, counted from its creation (FR-002, FR-022).
 DEFAULT_TTL_SECONDS = 3600
+# The idle time of a credential: the longest a key survives without a use or a heartbeat of the page that holds it.
+# It bounds the life of the key of a page that was reloaded or closed, and it leaves room for several missed beats of
+# a page that is open (ADR-107).
+DEFAULT_IDLE_SECONDS = 300
 # The number of failures a credential survives before it is dropped (FR-023).
 DEFAULT_MAX_FAILURES = 3
 # The number of bytes of the random handle. The handle is opaque and random, never derived from the secret.
@@ -77,6 +84,7 @@ _SWEEPER_MAX_WAIT_SECONDS = 3600.0
 
 # The reasons of the drops, written in the refusal that the visitor reads.
 _EXPIRED_REASON = "the credential outlived its time to live"
+_IDLE_REASON = "the credential was idle for longer than its idle time: nothing used it or kept it alive"
 _FORGOTTEN_REASON = "the credential was forgotten by its owner"
 _FULL_REASON = "the credential was dropped because the vault was full"
 _SESSION_REASON = "the session of the credential ended"
@@ -155,6 +163,8 @@ class _Entry:
     created_at: datetime
     expires_at: datetime
     secret: _SecretBuffer
+    # The end of the idle time, never later than the expiry. It is the deadline that every check of the expiry reads.
+    idle_until: datetime
     failures: int = 0
 
 
@@ -170,6 +180,7 @@ class CredentialVault:
         *,
         max_entries: int = DEFAULT_MAX_ENTRIES,
         ttl_seconds: int = DEFAULT_TTL_SECONDS,
+        idle_seconds: int = DEFAULT_IDLE_SECONDS,
         max_failures: int = DEFAULT_MAX_FAILURES,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
@@ -177,10 +188,13 @@ class CredentialVault:
             raise ValueError("the vault must hold at least one credential")
         if ttl_seconds < 1:
             raise ValueError("a credential must live at least one second")
+        if idle_seconds < 1:
+            raise ValueError("a credential must stay idle at least one second")
         if max_failures < 1:
             raise ValueError("a credential must survive at least one failure")
         self.max_entries = max_entries
         self.ttl_seconds = ttl_seconds
+        self.idle_seconds = idle_seconds
         self.max_failures = max_failures
         self._clock = clock or (lambda: datetime.now(UTC))
         self._entries: dict[str, _Entry] = {}
@@ -255,6 +269,7 @@ class CredentialVault:
                 created_at=now,
                 expires_at=expires_at,
                 secret=_SecretBuffer(key),
+                idle_until=min(expires_at, now + timedelta(seconds=self.idle_seconds)),
             )
         return CredentialHandle(handle=handle, provider=name, created_at=now, expires_at=expires_at)
 
@@ -268,10 +283,14 @@ class CredentialVault:
         with self._lock:
             entry = self._entries.get(handle)
             if entry is not None and entry.session_id == session_id:
-                if entry.expires_at <= now:
-                    self._drop_locked(handle, kind="expired", reason=_EXPIRED_REASON)
-                    raise CredentialExpired(_EXPIRED_REASON)
+                if entry.idle_until <= now:
+                    reason = self._expiry_reason(entry, now)
+                    self._drop_locked(handle, kind="expired", reason=reason)
+                    raise CredentialExpired(reason)
                 self._sweep_locked(now)
+                # A use is a sign of life and moves the idle deadline.
+                # A run keeps its own copy of the key after this read.
+                self._keep_alive_locked(entry, now)
                 return entry.secret.read()
             # The handle is unknown, or it belongs to another session. The two answers are the same, so a visitor
             # cannot learn that the handle of another session exists (FR-006).
@@ -293,6 +312,25 @@ class CredentialVault:
             if entry is None or entry.session_id != session_id:
                 return False
             self._drop_locked(handle, kind="revoked", reason=_FORGOTTEN_REASON)
+            return True
+
+    def touch(self, handle: str, *, session_id: str) -> bool:
+        """Keeps a credential alive for one more idle time, and answers whether it is still alive (ADR-107).
+
+        Why a heartbeat and not only the uses: a visitor reads an answer for minutes without a run, and the open page
+        beats for them. A page that was reloaded or closed stops beating, and its key dies at the end of the idle
+        time. The beat never moves the time to live (FR-022).
+
+        Why a handle of another session gets the answer of a handle that never existed: a visitor must not learn
+        that the handle of another session exists, and a foreign beat keeps nothing alive (FR-006).
+        """
+        now = self._clock()
+        with self._lock:
+            self._sweep_locked(now)
+            entry = self._entries.get(handle)
+            if entry is None or entry.session_id != session_id:
+                return False
+            self._keep_alive_locked(entry, now)
             return True
 
     def forget_session(self, session_id: str) -> int:
@@ -398,7 +436,7 @@ class CredentialVault:
         """The wait until the next credential expires, so the sweep happens when it has to."""
         now = self._clock()
         with self._lock:
-            expiries = [entry.expires_at for entry in self._entries.values()]
+            expiries = [entry.idle_until for entry in self._entries.values()]
         if not expiries:
             return _SWEEPER_IDLE_SECONDS
         delay = (min(expiries) - now).total_seconds()
@@ -429,10 +467,19 @@ class CredentialVault:
 
     def _sweep_locked(self, now: datetime) -> int:
         """Drops every credential that expired, and answers how many were dropped."""
-        expired = [entry.handle for entry in self._entries.values() if entry.expires_at <= now]
-        for handle in expired:
-            self._drop_locked(handle, kind="expired", reason=_EXPIRED_REASON)
+        expired = [entry for entry in self._entries.values() if entry.idle_until <= now]
+        for entry in expired:
+            self._drop_locked(entry.handle, kind="expired", reason=self._expiry_reason(entry, now))
         return len(expired)
+
+    def _keep_alive_locked(self, entry: _Entry, now: datetime) -> None:
+        """Moves the end of the idle time of a credential, and never past its expiry (FR-022, ADR-107)."""
+        entry.idle_until = min(entry.expires_at, now + timedelta(seconds=self.idle_seconds))
+
+    @staticmethod
+    def _expiry_reason(entry: _Entry, now: datetime) -> str:
+        """The reason of an expiry: the time to live when it passed, and the idle time otherwise."""
+        return _EXPIRED_REASON if entry.expires_at <= now else _IDLE_REASON
 
     def _drop_locked(self, handle: str, *, kind: str, reason: str) -> None:
         """Removes a credential from the vault and remembers that it is gone."""
@@ -467,6 +514,7 @@ class CredentialVault:
 
 
 __all__ = [
+    "DEFAULT_IDLE_SECONDS",
     "DEFAULT_MAX_ENTRIES",
     "DEFAULT_MAX_FAILURES",
     "DEFAULT_TTL_SECONDS",

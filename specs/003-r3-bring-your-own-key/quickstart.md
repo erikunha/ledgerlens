@@ -542,7 +542,7 @@ whether a handle of another session exists:
 ```
 
 The key also dies when the time to live of the credential passes (one hour by default, and never longer than the
-session that holds it) and when the server restarts, because the key lives in the memory of the process and
+session that holds it), when the open page stops its heartbeat for 5 minutes (a reload or a closed tab, ADR-107) and when the server restarts, because the key lives in the memory of the process and
 nowhere else. The vault is bounded: 64 credentials at the same time by default, and a credential that fails three
 times is dropped.
 

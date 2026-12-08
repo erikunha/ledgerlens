@@ -117,6 +117,7 @@ def test_live_consent_budget_cancel_and_forget(monkeypatch):
                 "/v1/live-runs": {"run_id": "run_demo"},
                 "/v1/live-runs/run_demo/cost": {"model_calls": 0},
                 "/v1/credentials/forget": {"forgotten": True},
+                "/v1/credentials/heartbeat": {"alive": True},
             }[path]
         return httpx.Response(200, json=body)
 
@@ -430,3 +431,43 @@ def test_completed_run_without_text_explains_how_to_continue():
         assert not page.exception
         assert "returned no answer" in page.session_state.result["answer"]
         assert any(page.session_state.result["answer"] in message.value for message in page.markdown)
+
+
+def test_a_reload_drops_the_key_of_the_old_page(tmp_path, monkeypatch):
+    """A reload gives the browser a new Streamlit session and a new API session, so the old key must not linger.
+
+    The old page keeps the only cookie of its API session, and nothing can reach that session after the reload. The
+    open page keeps its key alive past the idle time, and the key of the page that went away is dropped once that
+    idle time passes without a heartbeat, long before the time to live of the credential.
+    """
+    from ledgerlens.byok.vault import CredentialVault
+
+    idle_seconds = 300
+    monkeypatch.setenv("LEDGERLENS_OFFLINE", "0")
+    now = [datetime.now(UTC)]
+    vault = CredentialVault(clock=lambda: now[0])
+    api = build_wired_app(runtime_dir=tmp_path, vault=vault)
+    with TestClient(api, base_url="https://testserver") as old_tab:
+        page = _page("render_live", old_tab)
+        page.session_state["open_live_settings"] = True
+        page.run()
+        page.checkbox[0].check().run()
+        next(field for field in page.text_input if field.label == "Provider API key").set_value("marker-key-only")
+        _button(page, "Connect key").click().run()
+        assert not page.exception
+        assert len(vault) == 1
+        # The open page beats while the visitor reads, so its key outlives the idle time.
+        for _ in range(3):
+            now[0] += timedelta(seconds=idle_seconds - 1)
+            page.run()
+        assert len(vault) == 1
+        with TestClient(api, base_url="https://testserver") as new_tab:
+            reloaded = _page("render_live", new_tab)
+            assert not reloaded.exception
+            now[0] += timedelta(seconds=idle_seconds)
+            reloaded.run()
+            vault.sweep()
+            assert len(vault) == 0
+        # The old page that comes back, a tab that slept for example, learns that its key is gone.
+        page.run()
+        assert "credential" not in page.session_state
