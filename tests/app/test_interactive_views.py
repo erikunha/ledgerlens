@@ -10,8 +10,8 @@ from ledgerlens.api.wiring import build_wired_app
 from ledgerlens.config import Settings
 
 ROUTE_CAPTION = (
-    "LedgerLens routes each step to a model: GPT-4.1 mini plans, rewrites policy searches and checks claims; "
-    "GPT-4.1 writes the SQL and the answer. These calls use your key and count toward your run limits."
+    "LedgerLens routes each step to a model: GPT-4.1 mini plans, rewrites policy searches, checks claims and "
+    "writes the answer; GPT-4.1 writes the SQL. These calls use your key and count toward your run limits."
 )
 RUN_BODY_FIELDS = {
     "mode",
@@ -122,7 +122,7 @@ def test_live_consent_budget_cancel_and_forget(monkeypatch):
                     "route": {
                         "provider": "openai",
                         "slots": [
-                            {"slot": "agent", "task": "answer", "model_id": "fixture-capable"},
+                            {"slot": "agent", "task": "answer", "model_id": "fixture-light"},
                             {"slot": "triage", "task": "plan", "model_id": "fixture-light"},
                             {"slot": "sql", "task": "query", "model_id": "fixture-capable"},
                             {"slot": "policy", "task": "rewrite", "model_id": "fixture-light"},
@@ -164,9 +164,9 @@ def test_live_consent_budget_cancel_and_forget(monkeypatch):
         captions = " ".join(item.value for item in page.caption)
         # The caption is the route the API returned, not names written into the page.
         assert (
-            "LedgerLens routes each step to a model: Fixture light plans, rewrites policy searches and checks "
-            "claims; Fixture capable writes the SQL and the answer. These calls use your key and count toward your "
-            "run limits."
+            "LedgerLens routes each step to a model: Fixture light plans, rewrites policy searches, checks "
+            "claims and writes the answer; Fixture capable writes the SQL. These calls use your key and count toward "
+            "your run limits."
         ) in captions
         assert "Fixture light: USD 0.11 input · USD 0.22 output per million tokens" in captions
         assert "Fixture capable: USD 3.33 input · USD 4.44 output per million tokens" in captions

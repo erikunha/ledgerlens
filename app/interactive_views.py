@@ -50,7 +50,8 @@ EXPIRED_BRANCH = (410, "BRANCH_EXPIRED")
 STALE_CREDENTIAL_REASONS = {CredentialExpired.reason, CredentialRevoked.reason, CredentialUnknown.reason}
 ACTIVE_RUN = {"running", "cancelling"}
 # What each slot of the route does, in the order the caption tells it. The verb of the two writing slots is shared,
-# so a model that runs both "writes the SQL and the answer".
+# so a model that runs both "writes the SQL and the answer", and a model that runs the answer with the other
+# light steps says "checks claims and writes the answer" (ADR-110).
 ROUTE_STEPS = {
     "triage": "plans",
     "policy": "rewrites policy searches",

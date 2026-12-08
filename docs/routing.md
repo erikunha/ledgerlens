@@ -79,6 +79,12 @@ server resolves the route, the model of each of the five slots, from the live ca
 restricted to the models the allowlist enables, and the route is frozen for the whole run. It is code and not
 configuration: there is no override of the environment.
 
+Since [ADR-110](decisions/ADR-110-the-live-route-keeps-gpt-4-1-only-for-the-sql.md) the route is: `gpt-4.1-mini` plans,
+rewrites the policy search, writes the answer and checks the claims, and `gpt-4.1` writes the SQL. The answer still
+needs a model that calls tools, so the capability gate decides before the level does. The route of ADR-109, with
+`gpt-4.1` also in the answer, cost 3.4 times the model alone for the same 21 correct cases of 31 once the price of
+`gpt-4.1` was verified (one run per case). The new route is pending measurement, see the next sections.
+
 1. **The route is frozen.** A second start of the same run with another route is refused, and a call that asks a slot
    for another model is refused before the provider is called. The refusal sticks: every later call is refused and
    the run ends failed, even when the triage or the policy search swallowed the refusal.
@@ -294,13 +300,58 @@ The comparison is a hypothesis until it is measured, and
 [ADR-083](decisions/ADR-083-the-routing-is-measured-against-one-model-over-the-same-cases-and-every-number-carries-its-set.md)
 is the decision that says what a measured comparison has to carry to be published.
 
+## The re-measure of ADR-110: three arms, several runs
+
+The comparison above is the evidence of 2026-11-25 and it is never rewritten. Its money for the cascade is unknown
+because the price of `gpt-4.1` was not verified then. Recomputed from the published per-model tokens with the prices
+verified on 2026-12-08 (cached input at the full input price, so it can only overestimate), the money per correct case
+is 0.005369 dollars for `one_model` and 0.018318 dollars for `cascade`, 3.4 times as much, with 21 correct cases of 31
+in both arms. That is one run per case, so it is a trend and not a significance.
+
+[ADR-110](decisions/ADR-110-the-live-route-keeps-gpt-4-1-only-for-the-sql.md) asks for a second measurement with three
+arms over the same cases and the same ledger, and several runs per case:
+
+| The arm | `triage` | `policy` | `sql` | `agent` |
+| --- | --- | --- | --- | --- |
+| `one_model` | `gpt-4.1-mini` | `gpt-4.1-mini` | `gpt-4.1-mini` | `gpt-4.1-mini` |
+| `cascade_v1`, the route of ADR-109 | `gpt-4.1-mini` | `gpt-4.1-mini` | `gpt-4.1` | `gpt-4.1` |
+| `cascade_sql`, the route of ADR-110 | `gpt-4.1-mini` | `gpt-4.1-mini` | `gpt-4.1` | `gpt-4.1-mini` |
+
+For every arm the report gives the mean, the minimum and the maximum across the runs of the accuracy, the correct
+cases, the cost per correct case, the total money and the p95 of the latency, each with the number of runs and of
+cases behind it. A run with no money, or with no correct case, stays out of the mean of the money and is counted in
+`runs_known`, because unknown is never zero. The report carries the verified price of each model.
+
+The measured result is pending measurement: the three arms have not been run with a real key, and no number of this
+section is a result of the new route.
+
 ## How the comparison is run
+
+The three arms, several runs. It refuses offline, prints the estimated cost before it calls anything, and spends
+only with `--yes`:
+
+```bash
+# the estimate only, nothing is called
+LEDGERLENS_OFFLINE=0 LEDGERLENS_MODEL=gpt-4.1-mini LEDGERLENS_MODEL_CASCADE="gpt-4.1-mini,gpt-4.1" \
+  uv run python scripts/measure_routing.py --runs 3
+
+# a cheap smoke run over the first two cases, then the measurement (OPENAI_API_KEY in the environment)
+LEDGERLENS_OFFLINE=0 LEDGERLENS_MODEL=gpt-4.1-mini LEDGERLENS_MODEL_CASCADE="gpt-4.1-mini,gpt-4.1" \
+  uv run python scripts/measure_routing.py --runs 1 --cases 2 --yes
+LEDGERLENS_OFFLINE=0 LEDGERLENS_MODEL=gpt-4.1-mini LEDGERLENS_MODEL_CASCADE="gpt-4.1-mini,gpt-4.1" \
+  uv run python scripts/measure_routing.py --runs 3 --yes
+```
+
+The script writes `data/eval/routing_comparison_3arms.json`, the numbers with their denominators, and
+`data/eval/routing_comparison_3arms.md`, the same numbers as prose. A run limited with `--cases` writes files with
+`_smoke` in the name. The estimate prices the tokens per case of the published comparison at the verified prices, and
+it prices `cascade_sql` as `cascade_v1`, so its figure is an upper bound.
+
+The first comparison was run with the earlier form of the script, which ran two arms once:
 
 ```bash
 LEDGERLENS_MODEL=gpt-4.1-mini LEDGERLENS_MODEL_CASCADE="gpt-4.1-mini,gpt-4.1" \
   uv run python scripts/measure_routing.py
 ```
 
-The script writes `data/eval/routing_comparison.json`, the numbers with their denominator, and
-`data/eval/routing_comparison.md`, the same numbers as prose. It refuses to run offline, because a comparison over
-scripted answers measures the plumbing and not the routing.
+Its files, `data/eval/routing_comparison.json` and `data/eval/routing_comparison.md`, are the ones published above.

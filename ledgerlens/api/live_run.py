@@ -150,8 +150,8 @@ MODEL_SELECTION = "server_routed"
 # The cascade of the live run, from the lightest model to the most capable (ADR-078, ADR-109). It is code and not
 # configuration: the visitor chooses no model, and an override of the environment would let a deployment run a route
 # nobody measured. The route is the cascade among the models the allowlist enables, so the shipped allowlist sends
-# the plan, the rewrite of the policy search and the check of the claims to `gpt-4.1-mini` and the statement and
-# the answer to `gpt-4.1`.
+# the plan, the rewrite of the policy search, the check of the claims and the answer to `gpt-4.1-mini`, and only the
+# statement that reads the ledger to `gpt-4.1` (ADR-110).
 LIVE_CASCADE: tuple[str, ...] = ("gpt-4.1-mini", "gpt-4.1")
 
 # The number of characters that one token of a text is worth. The rule is rough and it is only used to plan the

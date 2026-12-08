@@ -6,7 +6,8 @@ date: 2026-12-08
 
 # ADR-109: The live run is routed by the server and the visitor chooses no model
 
-Status: accepted. Date: 2026-12-08.
+Status: accepted. Date: 2026-12-08. The route of item 1 and the caption of item 9 are superseded by
+[ADR-110](ADR-110-the-live-route-keeps-gpt-4-1-only-for-the-sql.md), which keeps `gpt-4.1` only for the SQL.
 
 ## Context
 
