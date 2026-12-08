@@ -120,13 +120,13 @@ UNPRICED_CAPABLE = replace(
     PRICED_CAPABLE,
     pricing=Pricing(source="unknown", last_verified=None, input_per_1m_usd=None, output_per_1m_usd=None),
 )
-# The route of the live run over the two models: the light work on the light model, the hard work on the capable one.
+# The route of the live run over the two models (ADR-110): only the SQL runs on the capable model.
 ROUTE = {
     SLOT_TRIAGE: MODEL_ID,
     SLOT_POLICY: MODEL_ID,
     SLOT_VERIFIER: MODEL_ID,
     SLOT_SQL: CAPABLE_ID,
-    SLOT_AGENT: CAPABLE_ID,
+    SLOT_AGENT: MODEL_ID,
 }
 WITHOUT_TOOLS = ModelProfile(
     profile_id="openai-chat-only",
@@ -1548,8 +1548,8 @@ def _one_call_per_slot(caller: object, plan: LiveRunPlan) -> str:
     return " ".join(answers)
 
 
-def test_the_shipped_allowlist_routes_the_light_work_to_mini_and_the_hard_work_to_gpt_4_1() -> None:
-    """ADR-109: the server routes the live run, and the shipped route is the one of the published comparison.
+def test_the_shipped_allowlist_routes_only_the_sql_to_gpt_4_1_and_the_rest_to_mini() -> None:
+    """ADR-110: the server routes the live run, and only the statement that reads the ledger runs on gpt-4.1.
 
     Why the shipped allowlist and not a fixture: the route is a product decision, and an allowlist that dropped a
     model would silently run one model in every slot, which is the route Erik rejected.
@@ -1562,7 +1562,7 @@ def test_the_shipped_allowlist_routes_the_light_work_to_mini_and_the_hard_work_t
 
 
 def test_every_slot_asks_for_the_model_of_its_route() -> None:
-    """ADR-109: a call of a slot asks the provider for the model the route gives that slot, and the trace says so."""
+    """ADR-110: a call of a slot asks the provider for the model the route gives that slot, and the trace says so."""
     adapter = FakeProviderAdapter(provider="openai", api_key=MARKER)
     for _ in LIVE_SLOTS:
         adapter.script_answer("ok", input_tokens=10, output_tokens=2)
@@ -1582,7 +1582,7 @@ def test_every_slot_asks_for_the_model_of_its_route() -> None:
     assert dict(result.route) == ROUTE
     assert result.model_selection == "server_routed"
     assert set(result.decisions) == set(LIVE_SLOTS)
-    assert result.report.calls_by_model == {MODEL_ID: 3, CAPABLE_ID: 2}
+    assert result.report.calls_by_model == {MODEL_ID: 4, CAPABLE_ID: 1}
     # Both models are priced, so the money of the run is known, model by model.
     assert result.report.price_known is True
     spans = [

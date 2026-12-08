@@ -1375,7 +1375,7 @@ def test_the_coordinator_of_the_run_is_the_budget_of_the_agent_and_the_calls_are
 def test_each_bridge_of_the_agent_asks_for_the_model_of_its_slot(
     cited_case: tuple[DemoCase, FakeProviderAdapter],
 ) -> None:
-    """ADR-109: the plan and the check of the claims run on the light model, the SQL and the answer on the capable one.
+    """ADR-110: the plan, the answer and the check of the claims run on the light model, the SQL on the capable one.
 
     The whole agent of the demo runs on the bridges, so the request of every slot, the verifier included, is the
     evidence of the model the route gave it, and the budget counts each model at its own price.
@@ -1397,13 +1397,13 @@ def test_each_bridge_of_the_agent_asks_for_the_model_of_its_slot(
         SLOT_TRIAGE: MODEL_ID,
         SLOT_VERIFIER: MODEL_ID,
         SLOT_SQL: CAPABLE_ID,
-        SLOT_AGENT: CAPABLE_ID,
+        SLOT_AGENT: MODEL_ID,
     }
     for slot, model_id in expected.items():
         assert bridges[slot].requests, slot
         assert {request.model_id for request in bridges[slot].requests} == {model_id}, slot
     assert bridges[SLOT_POLICY].model_id == MODEL_ID
     # The provider was asked for each model by the slot that owns it, and the report counts both models.
-    assert [call.model_id for call in adapter.calls] == [MODEL_ID, CAPABLE_ID, CAPABLE_ID, CAPABLE_ID, MODEL_ID]
-    assert result.report.calls_by_model == {MODEL_ID: 2, CAPABLE_ID: 3}
+    assert [call.model_id for call in adapter.calls] == [MODEL_ID, MODEL_ID, CAPABLE_ID, MODEL_ID, MODEL_ID]
+    assert result.report.calls_by_model == {MODEL_ID: 4, CAPABLE_ID: 1}
     assert result.report.price_known is True

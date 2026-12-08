@@ -571,7 +571,7 @@ def test_the_catalog_exposes_the_route_the_server_chooses(client: TestClient) ->
 
 
 def test_the_catalog_of_the_shipped_allowlist_routes_two_models_with_their_prices() -> None:
-    """ADR-109: the shipped route shows both models of the route, each with its verified price."""
+    """ADR-110: only the SQL runs on the capable model, and the route shows both models with their verified price."""
     app = create_app(registry=ProviderRegistry(), adapter_factory=lambda _p, _k: _adapter())
     with TestClient(app) as client:
         route = client.get("/v1/models").json()["route"]
@@ -582,7 +582,7 @@ def test_the_catalog_of_the_shipped_allowlist_routes_two_models_with_their_price
         "policy": "gpt-4.1-mini",
         "verifier": "gpt-4.1-mini",
         "sql": "gpt-4.1",
-        "agent": "gpt-4.1",
+        "agent": "gpt-4.1-mini",
     }
     prices = {model["model_id"]: model["pricing"] for model in route["models"]}
     assert prices["gpt-4.1"]["input_per_1m_usd"] == "2.00"
