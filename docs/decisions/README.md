@@ -116,3 +116,4 @@ by hand: run `uv run python scripts/build_docs_index.py` and commit the result.
 | 106 | [ADR-106: Ground improvements in research and test them on project cases](ADR-106-research-and-local-evaluation.md) | accepted | 2026-11-26 |
 | 107 | [ADR-107: A reload of the page drops the key of the old page](ADR-107-a-reload-of-the-page-drops-the-key-of-the-old-page.md) | accepted | 2026-12-07 |
 | 109 | [ADR-109: The live run is routed by the server and the visitor chooses no model](ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md) | accepted | 2026-12-08 |
+| 110 | [ADR-110: The live route keeps gpt-4.1 only for the SQL](ADR-110-the-live-route-keeps-gpt-4-1-only-for-the-sql.md) | accepted | 2026-12-08 |
