@@ -93,9 +93,9 @@ from ledgerlens.agents.routing import slot_task
 from ledgerlens.api.live_case import DemoCase
 from ledgerlens.api.live_run import (
     LIVE_MODE,
+    MODEL_SELECTION,
     CaseExecutor,
     LiveModeOffline,
-    MODEL_SELECTION,
     LiveRoute,
     LiveRunCoordinator,
     LiveRunPlan,

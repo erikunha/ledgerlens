@@ -3,8 +3,9 @@
 Why it exists: one model for the whole run is money spent in the wrong place. The triage reads a question and
 writes a plan, the rewrite of the search of the policies is one sentence, the statement that reads the ledger is
 one query, and the answer with the tools is the hard part. Those are four tasks with four levels of demand, and
-the deployment used to pay for the hard one on every one of them. The live run of a visitor has a fifth task: the
-check of each cited claim against its evidence, which a model of the provider does in that path (ADR-109). This module names the task of each slot, the
+the deployment used to pay for the hard one on every one of them. The live run of a visitor has a fifth
+task: the check of each cited claim against its evidence, which a model of the provider does in that path
+(ADR-109). This module names the task of each slot, the
 level the task demands, and the model that fits it, and it writes down the decision it took.
 
 The table of the slots is the heart of the module. Every slot of the run appears there with the task it does, the

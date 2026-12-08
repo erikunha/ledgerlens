@@ -744,6 +744,9 @@ def validate_endpoint(provider: str, endpoint: str, *, public_mode: bool = True)
 
 # The seconds the check of the access of a key may take. It is one short read of the list of the models.
 _ACCESS_CHECK_TIMEOUT_SECONDS = 10.0
+# The statuses with which OpenAI answers the read of a model the project of the key cannot use: not found, or
+# forbidden. Unverified against a real project that lacks the model (ADR-109).
+_MODEL_OUT_OF_REACH_STATUSES = frozenset({403, 404})
 
 
 class LangChainProviderAdapter(ProviderAdapter):
@@ -788,33 +791,25 @@ class LangChainProviderAdapter(ProviderAdapter):
         reads the error of a call.
 
         The shape of the refusal of a real key was not observed in this repository: no paid call and no call with
-        a real key ran for this check. The mapping of `404` and `403` follows the error classes of the client of
-        OpenAI, and it is unverified against a real project that lacks the model.
+        a real key ran for this check. The mapping of `404` and `403` follows the statuses of the errors of the client
+        of OpenAI, and it is unverified against a real project that lacks the model.
         """
         if self.provider != "openai":
             # Only OpenAI is in the live route. A provider whose list of models this adapter cannot read says
             # nothing, and its first call is the check.
             return
-        from openai import NotFoundError, OpenAI, PermissionDeniedError
-
-        endpoint = self._endpoint
-        if endpoint is not None:
-            endpoint = validate_endpoint(self.provider, endpoint, public_mode=self._public_mode)
         try:
-            options: dict[str, Any] = {
-                "api_key": self._credential.text if self._credential else "",
-                # The check is one short read, so a provider that does not answer fails it fast and once.
-                "timeout": _ACCESS_CHECK_TIMEOUT_SECONDS,
-                "max_retries": 0,
-            }
-            if endpoint is not None:
-                options["base_url"] = endpoint
-            OpenAI(**options).models.retrieve(model_id)
-        except (NotFoundError, PermissionDeniedError):
-            raise ModelUnavailable(
-                f"the key cannot use the model '{model_id}', so the run stops before its first paid call"
-            ) from None
+            # The client of OpenAI is the one the chat model of the run holds, built with the key of the run and the
+            # checked endpoint, so the check reaches the same project and the same address as the calls.
+            client = getattr(self.chat_model(model_id), "root_client", None)
+            if client is None:
+                return
+            client.with_options(timeout=_ACCESS_CHECK_TIMEOUT_SECONDS, max_retries=0).models.retrieve(model_id)
         except Exception as error:
+            if getattr(error, "status_code", None) in _MODEL_OUT_OF_REACH_STATUSES:
+                raise ModelUnavailable(
+                    f"the key cannot use the model '{model_id}', so the run stops before its first paid call"
+                ) from None
             # The key is handed to the client of the provider, so an error of the client may carry it (FR-018).
             raise self._scrub_error(error) from None
 

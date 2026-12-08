@@ -44,6 +44,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ledgerlens import embeddings as emb
 from ledgerlens.agents.integrator import investigate
+from ledgerlens.agents.routing import LIVE_SLOTS, SLOT_VERIFIER
 from ledgerlens.api import live_case
 from ledgerlens.api.accounts import scoped_ledger
 from ledgerlens.api.live_case import (
@@ -58,7 +59,6 @@ from ledgerlens.api.live_case import (
     demo_executor,
     wrap_tool,
 )
-from ledgerlens.agents.routing import LIVE_SLOTS, SLOT_VERIFIER
 from ledgerlens.api.live_run import LIVE_MODE, LiveRoute, LiveRunCoordinator, LiveRunPlan, ModelCaller
 from ledgerlens.byok.adapter import FakeProviderAdapter, ProviderAdapter, ProviderResponse
 from ledgerlens.byok.budget import BudgetCoordinator

@@ -49,11 +49,7 @@ def test_the_scan_reads_the_interface_and_the_documentation() -> None:
 @pytest.mark.parametrize("phrase", FORBIDDEN)
 def test_no_interface_or_document_offers_the_visitor_a_model(phrase: str) -> None:
     """ADR-109: no file of the interface or of the documentation speaks of a model the visitor picks."""
-    found = [
-        path.relative_to(ROOT).as_posix()
-        for path in _texts()
-        if phrase in path.read_text(encoding="utf-8")
-    ]
+    found = [path.relative_to(ROOT).as_posix() for path in _texts() if phrase in path.read_text(encoding="utf-8")]
 
     assert found == [], f"{phrase!r} is still in {found}"
 
