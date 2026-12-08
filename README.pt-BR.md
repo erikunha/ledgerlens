@@ -10,7 +10,7 @@
 
 Um agente LangChain que investiga reclamações de pagamento. Ele consulta o ledger de transações, busca políticas de operações, compara com uma taxa de câmbio de referência, faz a aritmética em código e verifica cada afirmação da própria resposta contra as evidências que usou. Quando a evidência não é suficiente, a resposta diz o que falta e o caso vai para revisão humana.
 
-O investigador tem quatro tarefas de modelo, e o modelo de cada uma é escolhido pela tarefa: o plano da investigação, a instrução que lê o ledger, a reescrita da busca de políticas e a resposta com as ferramentas ([ADR-078](docs/decisions/ADR-078-the-model-of-each-slot-is-chosen-by-the-work-it-does.md)). A demo guiada usa verificação determinística. No modo OpenAI ao vivo, o modelo escolhido pelo visitante também verifica as afirmações de texto com base nas evidências, dentro dos limites da execução. Um estúdio de agentes especialistas está em construção atrás de uma flag, e só entra se uma comparação pareada medir um ganho ([ADR-P007](docs/design/adrs/ADR-P007-no-multiagent-by-default.md)).
+O investigador tem quatro tarefas de modelo, e o modelo de cada uma é escolhido pela tarefa: o plano da investigação, a instrução que lê o ledger, a reescrita da busca de políticas e a resposta com as ferramentas ([ADR-078](docs/decisions/ADR-078-the-model-of-each-slot-is-chosen-by-the-work-it-does.md)). A demo guiada usa verificação determinística. No modo OpenAI ao vivo, o LedgerLens encaminha cada etapa para um modelo: GPT-4.1 mini planeja, reescreve as buscas de políticas e verifica as afirmações; GPT-4.1 escreve o SQL e a resposta, dentro dos limites da execução (ADR-109). Um estúdio de agentes especialistas está em construção atrás de uma flag, e só entra se uma comparação pareada medir um ganho ([ADR-P007](docs/design/adrs/ADR-P007-no-multiagent-by-default.md)).
 
 ![LedgerLens Pay em tela cheia em um MacBook Pro de 16 polegadas: o extrato com TX-2048 aberto e marcado "asked about" e "read by assistant", e no Help a pergunta, o resumo do trace e o trace do agente abertos (investigate, triage, prompt, model call, parser, agent)](docs/img/streamlit_hero.png)
 
@@ -153,7 +153,7 @@ O vídeo abaixo é o app de demonstração rodando online com um modelo real, gr
 
 ### Usar a OpenAI no modo Live
 
-Inicie o Streamlit e a API com `LEDGERLENS_OFFLINE=0`. Na demonstração guiada, selecione OpenAI, confira o modelo e os limites no painel lateral e conecte a chave. O painel fecha assim que a API aceita a conexão. Quando a conexão aparecer, escreva uma pergunta sobre a conta selecionada e clique em **Send to OpenAI**.
+Inicie o Streamlit e a API com `LEDGERLENS_OFFLINE=0`. Na demonstração guiada, selecione OpenAI, confira a rota, o preço de cada modelo e os limites no painel lateral e conecte a chave. O painel fecha assim que a API aceita a conexão. Quando a conexão aparecer, escreva uma pergunta sobre a conta selecionada e clique em **Send to OpenAI**.
 
 ## Execução com chave própria
 
@@ -163,7 +163,7 @@ O modo Live usa a API iniciada no guia acima. O servidor Streamlit compartilha u
 - a página aberta envia um sinal de vida a cada minuto por `POST /v1/credentials/heartbeat`. Uma chave que ninguém usa e que nenhuma página mantém viva por cinco minutos é descartada, então um recarregamento ou uma aba fechada descarta a chave da página antiga em até cinco minutos, em vez do prazo de uma hora ([ADR-107](docs/decisions/ADR-107-a-reload-of-the-page-drops-the-key-of-the-old-page.md));
 - o handle fica preso à sessão do visitante. Um handle de outra sessão é recusado com a mesma mensagem de um handle que nunca existiu;
 - a credencial morre quando o visitante a esquece, quando a sessão termina, quando passa o tempo de vida, quando o cofre enche, quando o servidor reinicia ou quando o provedor recusa a chave vezes demais. Uma credencial nunca sobrevive à sessão que a segura;
-- o modelo vem do catálogo do servidor, que lista apenas os modelos cujo uso de ferramentas foi mesmo testado. Um modelo fora da lista é recusado pelo servidor, e um modelo sem a capacidade de que a arquitetura precisa é recusado com a capacidade que falta nomeada, nunca trocado por outro;
+- o visitante não escolhe modelo: o servidor encaminha cada etapa para um modelo testado da lista, recusa uma rota com modelo sem preço verificado e recusa um pedido que nomeia um modelo (ADR-109);
 - a execução é limitada pelos tetos que o visitante define: as chamadas do modelo, as chamadas das ferramentas, os tokens de saída, o relógio de parede e o dinheiro. O contrato também aceita o teto opcional dos tokens de entrada, verificado no plano da execução, antes da chamada, porque o tamanho do pedido é conhecido antes da chamada. O relatório de custo mostra o custo observado e o custo estimado separados, e um modelo cujo preço nunca foi verificado não mostra valor nenhum;
 - esquecer a chave tem efeito imediato, e cancelar uma execução interrompe as chamadas que ainda não começaram. Uma chamada que já estava no provedor é um esforço máximo, e a resposta diz isso.
 
