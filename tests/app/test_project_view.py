@@ -27,7 +27,7 @@ def test_project_explains_execution_and_links_published_results():
         "append-only",
         "Deterministic checks",
         "published snapshot",
-        "selected model also checks claims",
+        "LedgerLens routes each step to a model",
         "OpenAI may charge",
         "?view=case-simulator",
     ):
