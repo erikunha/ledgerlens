@@ -19,12 +19,12 @@ CASCADE = ("openai:gpt-4.1-mini", "openai:gpt-4.1")
 
 
 def test_the_two_profiles_of_the_cascade_are_chosen_for_the_two_tasks() -> None:
-    """The light task takes the light model, and the robust task takes the capable one."""
+    """Only the statement that reads the ledger takes the capable model, every other task the light one (ADR-110)."""
     decisions = route(candidates_of(CASCADE, profiles_by_name(ALLOWLIST)), case_id="EC-01")
 
     assert decisions["triage"].chosen_model == "openai:gpt-4.1-mini"
     assert decisions["policy"].chosen_model == "openai:gpt-4.1-mini"
-    assert decisions["agent"].chosen_model == "openai:gpt-4.1"
+    assert decisions["agent"].chosen_model == "openai:gpt-4.1-mini"
     assert decisions["sql"].chosen_model == "openai:gpt-4.1"
 
 

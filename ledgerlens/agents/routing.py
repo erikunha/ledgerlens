@@ -134,8 +134,13 @@ class SlotTask:
 # question of the analyst into the words of the corpus: the lightest work of the run. The statement that reads
 # the ledger has to be correct against a schema nobody sees, so it asks for more than the two above. The agent
 # plans the investigation and answers with the tools, and it is the task that needs a model that really calls a
-# tool, because the whole answer is made of tool calls. The check of a claim reads one claim and one passage and
-# answers one of three words: light work, and the benchmark of that classifier was measured on the light model
+# tool, because the whole answer is made of tool calls. That need is the capability and not the level: the
+# capability gate of `route` keeps a model that never called a tool out of the slot whatever the level says.
+# The level of the answer is light since ADR-110: the price verified on 2026-12-08 made the capable model in the
+# slot of the answer cost 3.4 times the light model for the same accuracy on the published cohort, so only the
+# statement that reads the ledger keeps the capable model. The re-measure of ADR-110 over three arms is what
+# confirms or reverts this level. The check of a claim reads one claim and one passage and answers one of three
+# words: light work, and the benchmark of that classifier was measured on the light model
 # (`data/eval/report_openai_verifier.json`).
 SLOT_TASKS: Mapping[str, SlotTask] = {
     SLOT_TRIAGE: SlotTask(
@@ -159,7 +164,7 @@ SLOT_TASKS: Mapping[str, SlotTask] = {
     SLOT_AGENT: SlotTask(
         slot=SLOT_AGENT,
         task="plan the investigation and answer with the tools",
-        tier=TIER_ROBUST,
+        tier=TIER_LIGHT,
         capabilities=frozenset({"chat", "tool_calling"}),
     ),
     SLOT_VERIFIER: SlotTask(
