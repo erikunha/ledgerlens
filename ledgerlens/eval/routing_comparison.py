@@ -1,4 +1,4 @@
-"""Compares two routes over the same cohort of cases, with the same ledger.
+"""Compares routes over the same cohort of cases, with the same ledger, one run or several.
 
 Why it exists: the router of ADR-078 chooses the model of each slot of a run by the task the slot does, and
 nobody measured what that choice costs against one model for the whole run. A router that nobody measured is a
@@ -18,6 +18,13 @@ verdicts of the two arms have to come from the same judge for the numbers to be 
 
 Why the two arms read the same ledger: a comparison over two different ledgers compares two different problems.
 The ledger is built once, from the versioned sample, and both arms read that file.
+
+Why the comparison grew to three arms and several runs (ADR-110): the price of the capable model, verified on
+2026-12-08, made the route of ADR-109 cost 3.4 times the model alone for the same accuracy on 31 cases and one run.
+One run per case cannot say whether a difference of accuracy is the route or the day of the provider, so the
+measurement runs every arm several times over the same cases and reports the mean, the minimum and the maximum of
+each number, with the runs and the cases behind it. The three arms are one model everywhere, the route of ADR-109
+(the SQL and the answer on the capable model) and the route of ADR-110 (only the SQL on the capable model).
 """
 
 from __future__ import annotations
@@ -33,21 +40,31 @@ from typing import Any
 
 from ledgerlens.agents.routing import SLOT_AGENT, SLOT_POLICY, SLOT_SQL, SLOT_TRIAGE, SLOTS
 from ledgerlens.byok.registry import ProviderRegistry
+from ledgerlens.config import model_name
 from ledgerlens.eval.dataset import EvalCase
 from ledgerlens.eval.evaluators import correctness
 
 __all__ = [
     "ARM_CASCADE",
+    "ARM_CASCADE_SQL",
+    "ARM_CASCADE_V1",
     "ARM_ONE_MODEL",
     "Arm",
     "ArmResult",
+    "ArmRuns",
     "CaseOutcome",
     "ComparisonWorld",
+    "CostEstimate",
+    "build_multi_report",
     "build_report",
     "build_world",
+    "estimate_cost",
+    "reference_tokens_of",
     "render_markdown",
     "run_arm",
+    "run_arm_runs",
     "run_comparison",
+    "three_arms_of",
 ]
 
 # The names of the two arms of the comparison. The first is the behaviour the product had before the router
@@ -55,6 +72,13 @@ __all__ = [
 # cascade of the deployment.
 ARM_ONE_MODEL = "one_model"
 ARM_CASCADE = "cascade"
+
+# The names of the arms of the measurement of ADR-110. `cascade_v1` is the route of ADR-109 (the SQL and the answer on
+# the capable model) and `cascade_sql` is the route of ADR-110 (only the SQL on the capable model). The old name
+# `cascade` stays for the published comparison of 2026-11-25, whose file names its second arm that way, and for the
+# two arm function `arms_of`.
+ARM_CASCADE_V1 = "cascade_v1"
+ARM_CASCADE_SQL = "cascade_sql"
 
 # What judged the two arms, published with the numbers. Why it is in the report and not only in the code: the
 # absolute numbers of this comparison are not the numbers of the published online report, and a reader of the
@@ -66,6 +90,10 @@ JUDGE: Mapping[str, Any] = {
     "runs_per_case": 1,
     "comparable_with": "the other arm of this comparison and not with the published online report",
 }
+
+# The kind of a report of several runs. It is how `render_markdown` tells the report of ADR-110 from the report of
+# one run that the repository published on 2026-11-25.
+KIND_MULTI_RUN = "multi_run"
 
 # The root of the repository. The report of a comparison is published, and it names the files of the repository the
 # way the repository names them.
@@ -229,8 +257,6 @@ def arms_of(cascade: Sequence[str], *, one_model: str) -> tuple[Arm, Arm]:
     """
     from ledgerlens.agents.routing import candidates_of, models_of, route
     from ledgerlens.byok.registry import ALLOWLIST, profiles_by_name
-    from ledgerlens.config import model_name
-
     profiles = profiles_by_name(ALLOWLIST)
     decisions = route(
         candidates_of(cascade, profiles),
@@ -250,6 +276,37 @@ def arms_of(cascade: Sequence[str], *, one_model: str) -> tuple[Arm, Arm]:
             models={slot: routed[slot] for slot in SLOTS},
         ),
     )
+
+
+def three_arms_of(cascade: Sequence[str], *, one_model: str) -> tuple[Arm, Arm, Arm]:
+    """The three arms of ADR-110: one model everywhere, the route of ADR-109 and the route of the router.
+
+    Why the route of ADR-109 is written slot by slot and not read from the router: the router now sends only the SQL
+    to the capable model, so an arm read from it would be the route of ADR-110 twice and the route of ADR-109 would
+    never be measured again. The light model of the arm is the first of the cascade and the capable one is the last,
+    the order the deployment declares from the lightest to the most capable.
+
+    The third arm is read from the router on purpose: it is the route the live run ships, and an arm that drifted
+    from the router would measure a route nobody runs.
+    """
+    one, routed = arms_of(cascade, one_model=one_model)
+    light, capable = model_name(cascade[0]), model_name(cascade[-1])
+    v1 = Arm(
+        name=ARM_CASCADE_V1,
+        description=(
+            f"The route of ADR-109: the SQL and the answer on {capable}, the plan and the rewrite of the policy "
+            f"search on {light}."
+        ),
+        models={SLOT_TRIAGE: light, SLOT_POLICY: light, SLOT_SQL: capable, SLOT_AGENT: capable},
+    )
+    sql_only = Arm(
+        name=ARM_CASCADE_SQL,
+        description=(
+            "The route of ADR-110, chosen by the router: only the SQL on the capable model, the rest on the light one."
+        ),
+        models=dict(routed.models),
+    )
+    return one, v1, sql_only
 
 
 def _names_of(arm: Arm) -> dict[str, str]:
@@ -274,8 +331,12 @@ def run_arm(
     world: ComparisonWorld,
     *,
     registry: ProviderRegistry | None = None,
+    run: int = 1,
 ) -> ArmResult:
     """Runs the cohort under one arm and collects what each case cost and what it answered.
+
+    Why the run is in the folder of the memory and in the thread: the memory of a case is read by the next run of the
+    same case as a lead, and a run that recalls the answer of the run before measures the memory and not the route.
 
     Why the judge is the deterministic one: the comparison is about the routing, and the two arms have to be
     judged by the same judge for the numbers to mean something.
@@ -295,7 +356,7 @@ def run_arm(
     outcomes: list[CaseOutcome] = []
     for case in cases:
         spans: list[Span] = []
-        memory = CaseMemory(world.root / "memory" / arm.name / case.id)
+        memory = CaseMemory(world.root / "memory" / arm.name / f"run-{run}" / case.id)
         agent = build_integrator(
             models[SLOT_AGENT],
             db_path=world.db_path,
@@ -309,7 +370,8 @@ def run_arm(
             # deployment holds, and they are what the retry of a failed model reads (ADR-084).
             model_names=dict(arm.models),
         )
-        result = investigate(agent, case.question, thread_id=f"routing-{arm.name}-{case.id}", on_event=spans.append)
+        thread_id = f"routing-{arm.name}-run{run}-{case.id}"
+        result = investigate(agent, case.question, thread_id=thread_id, on_event=spans.append)
         calls, input_tokens, output_tokens = _calls_of(spans)
         usd, reason, unpriced = _money_of(registry, calls, input_tokens, output_tokens, names)
         scores = correctness(outputs={"answer": result.answer}, reference_outputs={"facts": list(case.expected_facts)})
@@ -575,7 +637,12 @@ def _arm_order(report: Mapping[str, Any]) -> list[str]:
 
 
 def render_markdown(report: dict[str, Any]) -> str:
-    """The report as the markdown of the page of the routing."""
+    """The report as the markdown of the page of the routing.
+
+    A report of several runs (ADR-110) has its own prose, and a report of one run keeps the prose it always had.
+    """
+    if report.get("kind") == KIND_MULTI_RUN:
+        return _render_multi_run(report)
     lines = ["# The comparison of the routes", ""]
     if report.get("note"):
         lines += [str(report["note"]), ""]
@@ -646,3 +713,334 @@ def run_comparison(
     """Runs the cohort under every arm and returns the report of the comparison."""
     results = [run_arm(arm, cases, world, registry=registry) for arm in arms]
     return build_report(results, cohort=cases, world=world)
+
+
+@dataclass(frozen=True)
+class ArmRuns:
+    """The runs of one arm over the same cohort: one `ArmResult` per run, in the order they ran.
+
+    Why a run is a whole `ArmResult`: the numbers of a run (accuracy, correct cases, money, p95) are numbers of the
+    cohort, and the spread of the arm is the spread of those numbers across runs and not a pooled number that hides it.
+    """
+
+    arm: Arm
+    runs: tuple[ArmResult, ...]
+
+
+def run_arm_runs(
+    arm: Arm,
+    cases: Sequence[EvalCase],
+    world: ComparisonWorld,
+    *,
+    runs: int,
+    registry: ProviderRegistry | None = None,
+) -> ArmRuns:
+    """Runs the cohort under one arm `runs` times, each run with its own memory of the cases."""
+    return ArmRuns(
+        arm=arm,
+        runs=tuple(run_arm(arm, cases, world, registry=registry, run=index) for index in range(1, runs + 1)),
+    )
+
+
+_MONEY_PLACES = Decimal("0.000001")
+
+
+def _money_text(amount: Decimal | None) -> str | None:
+    """The money as text with six places, or None when it is unknown. Unknown is never zero (ADR-078)."""
+    return None if amount is None else str(amount.quantize(_MONEY_PLACES))
+
+
+def _spread_of_numbers(values: Sequence[float | int], *, digits: int) -> dict[str, Any]:
+    """The mean, the minimum and the maximum of the numbers of the runs."""
+    if not values:
+        return {"mean": None, "min": None, "max": None}
+    return {"mean": round(sum(values) / len(values), digits), "min": min(values), "max": max(values)}
+
+
+def _spread_of_money(values: Sequence[Decimal | None], *, reason: str) -> dict[str, Any]:
+    """The money of the runs: per run, and the mean, the minimum and the maximum of the runs that have it.
+
+    Why the runs that have no money stay out of the mean and are counted: a run whose price was never verified has
+    no money, and a zero in its place would pull the mean of the arm down and say that the run was free.
+    """
+    known = [value for value in values if value is not None]
+    spread: dict[str, Any] = {
+        "per_run": [_money_text(value) for value in values],
+        "runs_known": len(known),
+        "runs": len(values),
+        "mean": None,
+        "min": None,
+        "max": None,
+        "sum": None,
+        "unknown_reason": "" if len(known) == len(values) else reason,
+    }
+    if known:
+        spread["mean"] = _money_text(sum(known, Decimal("0")) / len(known))
+        spread["min"] = _money_text(min(known))
+        spread["max"] = _money_text(max(known))
+        spread["sum"] = _money_text(sum(known, Decimal("0")))
+    return spread
+
+
+def _money_per_correct(result: ArmResult) -> Decimal | None:
+    """The money of a correct case of one run, or None when the run has no money or no correct case."""
+    priced = result.priced_usd
+    correct = result.correct_cases
+    if priced is None or not correct:
+        return None
+    return (priced / correct).quantize(_MONEY_PLACES)
+
+
+def _why_unknown(result: ArmResult) -> str:
+    """The reason the money of a run is not a number, for the arm that has such a run."""
+    if result.priced_usd is None:
+        return result.money_reason
+    if not result.correct_cases:
+        return "no case of the run carried every expected fact, so there is no money per correct case"
+    return ""
+
+
+def _summary_of(runs: ArmRuns, cases: int) -> dict[str, Any]:
+    """The numbers of an arm across its runs, each with the runs and the cases behind it."""
+    results = runs.runs
+    accuracies = [
+        sum(case.correctness for case in result.cases) / len(result.cases) if result.cases else 0.0
+        for result in results
+    ]
+    corrects = [result.correct_cases for result in results]
+    latencies = [_percentile([case.latency_ms for case in result.cases], 0.95) for result in results]
+    per_correct = [_money_per_correct(result) for result in results]
+    totals = [result.priced_usd for result in results]
+    reasons = [_why_unknown(result) for result in results if _why_unknown(result)]
+    total_reasons = [result.money_reason for result in results if result.priced_usd is None]
+    cost = _spread_of_money(per_correct, reason=reasons[0] if reasons else "")
+    cost["correct_cases_per_run"] = corrects
+    return {
+        "runs": len(results),
+        "cases": cases,
+        "accuracy": {**_spread_of_numbers(accuracies, digits=4), "runs": len(results), "cases": cases},
+        "correct_cases": {**_spread_of_numbers(corrects, digits=2), "runs": len(results), "of": cases},
+        "cost_per_correct_case_usd": cost,
+        "total_usd": _spread_of_money(totals, reason=total_reasons[0] if total_reasons else ""),
+        "latency_p95_ms": {
+            **_spread_of_numbers(latencies, digits=1),
+            "per_run": latencies,
+            "runs": len(results),
+            "cases": cases,
+        },
+    }
+
+
+def _prices_of(arms: Sequence[Arm], registry: ProviderRegistry) -> dict[str, Any]:
+    """The verified price of every model the arms use, or None for a model whose price nobody verified."""
+    prices: dict[str, Any] = {}
+    for arm in arms:
+        for model in arm.models.values():
+            price = registry.price_for(model.split(":", 1)[-1])
+            prices[model] = (
+                None
+                if price is None
+                else {
+                    "input_per_1m_usd": str(price.input_per_1m_usd),
+                    "output_per_1m_usd": str(price.output_per_1m_usd),
+                    "last_verified": price.last_verified.isoformat() if price.last_verified else None,
+                    "source": price.source,
+                }
+            )
+    return dict(sorted(prices.items()))
+
+
+def build_multi_report(
+    results: Sequence[ArmRuns],
+    *,
+    cohort: Sequence[EvalCase],
+    world: ComparisonWorld,
+    cases_path: Path | None = None,
+    note: str = "",
+    limited_to: int | None = None,
+    registry: ProviderRegistry | None = None,
+) -> dict[str, Any]:
+    """The report of several runs per arm: the spread of every number, the runs of the old shape and the prices.
+
+    Why each run keeps the shape of the report of one run: a reader of the old fields finds them in `runs`, and the
+    `summary` is the new part that says what the runs add up to. Why the prices are in the report: the money is the
+    tokens of the trace times the verified price of the registry, and a reader redoes it from these two.
+    """
+    registry = registry or ProviderRegistry()
+    run_count = max((len(item.runs) for item in results), default=0)
+    judge = {**JUDGE, "runs_per_case": run_count}
+    cohort_report: dict[str, Any] = {
+        "cases": len(cohort),
+        "ids": [case.id for case in cohort],
+        "digest": _digest_of(cases_path),
+        "source": _source_of(cases_path),
+    }
+    if limited_to is not None:
+        cohort_report["limited_to"] = limited_to
+    return {
+        "kind": KIND_MULTI_RUN,
+        "mode": "online",
+        "measured_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "runs": run_count,
+        "judge": judge,
+        "cohort": cohort_report,
+        "ledger": {"sha256": world.digest(), "source": "the versioned sample of the repository"},
+        "prices": _prices_of([item.arm for item in results], registry),
+        "arms": {
+            item.arm.name: {
+                "arm": item.arm.to_dict(),
+                "summary": _summary_of(item, len(cohort)),
+                "runs": [{"run": index, **_arm_report(result)} for index, result in enumerate(item.runs, start=1)],
+            }
+            for item in results
+        },
+        "note": note,
+    }
+
+
+def _render_multi_run(report: Mapping[str, Any]) -> str:
+    """The prose of a report of several runs: every arm with the mean, the minimum and the maximum of its numbers."""
+    cohort = report.get("cohort", {})
+    lines = ["# The comparison of the routes", ""]
+    if report.get("note"):
+        lines += [str(report["note"]), ""]
+    lines += [
+        f"Every arm ran {report.get('runs', 0)} runs over the same {cohort.get('cases', 0)} cases. The digest of the "
+        f"cases is `{cohort.get('digest', '')}` and the ledger of the arms is "
+        f"`{report.get('ledger', {}).get('sha256', '')}`.",
+        "",
+    ]
+    prices = report.get("prices", {})
+    if prices:
+        lines += ["| The model | Input per million | Output per million | Verified |", "| --- | --- | --- | --- |"]
+        for model, price in prices.items():
+            if price is None:
+                lines.append(f"| {model} | unknown | unknown | never verified |")
+            else:
+                lines.append(
+                    f"| {model} | {price['input_per_1m_usd']} | {price['output_per_1m_usd']} | "
+                    f"{price['last_verified']} ({price['source']}) |"
+                )
+        lines.append("")
+    arms = report.get("arms", {})
+    order = [ARM_ONE_MODEL, ARM_CASCADE_V1, ARM_CASCADE_SQL]
+    for name in [item for item in order if item in arms] + [item for item in arms if item not in order]:
+        arm = arms[name]
+        summary = arm.get("summary", {})
+        runs = summary.get("runs", 0)
+        lines += [f"## The arm `{name}`", "", str(arm.get("arm", {}).get("description", "")), ""]
+        lines += ["| Slot | The model of the slot |", "| --- | --- |"]
+        for slot, model in arm.get("arm", {}).get("models", {}).items():
+            lines.append(f"| {slot} | {model} |")
+        lines.append("")
+        accuracy = summary.get("accuracy", {})
+        correct = summary.get("correct_cases", {})
+        lines.append(
+            f"The accuracy is {accuracy.get('mean')} (min {accuracy.get('min')}, max {accuracy.get('max')}) over "
+            f"{runs} runs of {accuracy.get('cases')} cases, and {correct.get('mean')} cases per run carried every "
+            f"expected fact (min {correct.get('min')}, max {correct.get('max')}, of {correct.get('of')})."
+        )
+        cost = summary.get("cost_per_correct_case_usd", {})
+        lines.append(_money_sentence("The money per correct case", cost, runs))
+        total = summary.get("total_usd", {})
+        lines.append(_money_sentence("The money of one run", total, runs))
+        latency = summary.get("latency_p95_ms", {})
+        lines.append(
+            f"The p95 of the latency is {latency.get('mean')} ms (min {latency.get('min')}, max {latency.get('max')}) "
+            f"over {runs} runs of {latency.get('cases')} cases."
+        )
+        lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+def _money_sentence(label: str, spread: Mapping[str, Any], runs: int) -> str:
+    """One sentence about money: the mean, the minimum and the maximum, or the reason the money is unknown."""
+    known = spread.get("runs_known", 0)
+    if not known:
+        reason = spread.get("unknown_reason") or "the price was never verified"
+        return f"{label} is unknown over {runs} runs, because {reason}."
+    sentence = (
+        f"{label} is {spread.get('mean')} dollars (min {spread.get('min')}, max {spread.get('max')}) "
+        f"over {known} of {runs} runs"
+    )
+    if known < runs:
+        sentence += f", and the other runs have no such money because {spread.get('unknown_reason')}"
+    return sentence + "."
+
+
+# The arms of the measurement of ADR-110 whose published tokens stand for them in the estimate, by the name the arm
+# has in the published file of 2026-11-25. The arm of ADR-110 has no tokens of its own before it is measured, so it
+# borrows the ones of the arm of ADR-109, which sends more tokens to the capable model than the arm of ADR-110 does.
+_REFERENCE_ARM = {
+    ARM_ONE_MODEL: ARM_ONE_MODEL,
+    ARM_CASCADE_V1: ARM_CASCADE,
+    ARM_CASCADE_SQL: ARM_CASCADE,
+}
+
+
+@dataclass(frozen=True)
+class CostEstimate:
+    """What the measurement is expected to cost before it calls anything, by arm and in total."""
+
+    per_arm: Mapping[str, Decimal]
+    total: Decimal
+    basis: str
+
+
+def reference_tokens_of(report: Mapping[str, Any]) -> dict[str, Any]:
+    """The tokens of a published report by arm and model, for the estimate of the next measurement.
+
+    Why the tokens of a published report and not a guess: the estimate has to rest on tokens that a real run counted,
+    and the published comparison is the only measured source the repository has.
+    """
+    reference: dict[str, Any] = {}
+    for name, arm in report.get("arms", {}).items():
+        models: dict[str, dict[str, int]] = {}
+        for row in arm.get("cases", []):
+            for model, count in row.get("input_tokens_by_model", {}).items():
+                models.setdefault(model, {"input": 0, "output": 0})["input"] += int(count)
+            for model, count in row.get("output_tokens_by_model", {}).items():
+                models.setdefault(model, {"input": 0, "output": 0})["output"] += int(count)
+        reference[name] = {"cases": len(arm.get("cases", [])), "models": models}
+    return reference
+
+
+def estimate_cost(
+    arms: Sequence[Arm],
+    *,
+    cases: int,
+    runs: int,
+    reference: Mapping[str, Any],
+    registry: ProviderRegistry,
+) -> CostEstimate:
+    """The expected money of the measurement: the published tokens per case times the case runs, at verified prices.
+
+    Why it refuses instead of skipping: a model whose price nobody verified would add nothing to the sum, and a sum
+    that left a model out is an estimate that says the call was free. Why the cached input is at the full input
+    price: the registry carries one input price, and the full price can only overestimate.
+    """
+    per_arm: dict[str, Decimal] = {}
+    for arm in arms:
+        source = reference.get(_REFERENCE_ARM.get(arm.name, arm.name))
+        if not source or not source.get("cases"):
+            raise RuntimeError(f"no reference tokens for the arm {arm.name}, so the cost cannot be estimated")
+        case_runs = Decimal(cases * runs)
+        total = Decimal("0")
+        for model, tokens in source["models"].items():
+            pricing = registry.price_for(model.split(":", 1)[-1])
+            if pricing is None or pricing.input_per_1m_usd is None or pricing.output_per_1m_usd is None:
+                raise RuntimeError(f"the price of {model} was never verified, so the cost cannot be estimated")
+            scale = case_runs / Decimal(source["cases"])
+            total += (
+                pricing.input_per_1m_usd * Decimal(tokens["input"]) * scale
+                + pricing.output_per_1m_usd * Decimal(tokens["output"]) * scale
+            ) / Decimal(1_000_000)
+        per_arm[arm.name] = total
+    return CostEstimate(
+        per_arm=per_arm,
+        total=sum(per_arm.values(), Decimal("0")),
+        basis=(
+            "the tokens per case of the published comparison, at the verified prices of the registry; the arm "
+            f"{ARM_CASCADE_SQL} borrows the tokens of the arm {ARM_CASCADE_V1}, so its figure is an upper bound"
+        ),
+    )
