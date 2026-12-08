@@ -339,7 +339,6 @@ def _the_body_of_the_run(branch_id: str, handle: str, **overrides: Any) -> dict[
         "account_id": ACCOUNT_ID,
         "question": "What happened to the refund of TX-2048?",
         "variant": "B",
-        "model_profile_id": PROFILE_ID,
         "credential_handle": handle,
         "limits": {
             "max_model_calls": 8,

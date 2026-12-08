@@ -86,7 +86,6 @@ __all__ = [
     "EndpointVerdict",
     "FakeProviderAdapter",
     "LangChainProviderAdapter",
-    "ModelUnavailable",
     "ProviderAdapter",
     "ProviderMessage",
     "ProviderRequest",
