@@ -73,9 +73,19 @@ Model Evaluations" (arXiv:2411.00640, 2024).
 
 ## Measured result
 
-Pending measurement. The three arms have not been run with a real key. This section is filled by a later record or
-by an edit that cites `data/eval/routing_comparison_3arms.json`, and until then nothing here claims that the new route
-is as accurate as the old one. The only measured fact behind this decision is the cost ratio above, from one run.
+Measured on 2026-12-08 with a real key: three arms, the same 31 cases, the same ledger, 3 runs each, the deterministic judge of the repository and the verified prices of the registry (`data/eval/routing_comparison_3arms.json`, `data/eval/routing_comparison_3arms.md`). The mean is shown with the minimum and the maximum across the runs.
+
+| Arm | Accuracy | Cases with every fact (of 31) | Money per correct case (USD) | p95 latency (ms) |
+| --- | --- | --- | --- | --- |
+| `one_model` (mini in every slot) | 0.648 (0.626 to 0.682) | 17.0 (16 to 18) | 0.007431 (0.007208 to 0.007622) | 12155 (11140 to 13881) |
+| `cascade_v1` (ADR-109: SQL and answer on gpt-4.1) | 0.627 (0.609 to 0.642) | 16.3 (16 to 17) | 0.032073 (0.030369 to 0.033866) | 8425 (8242 to 8635) |
+| `cascade_sql` (this route: only the SQL on gpt-4.1) | 0.650 (0.639 to 0.659) | 17.0 (17 to 17) | 0.008101 (0.007940 to 0.008230) | 10620 (8835 to 11747) |
+
+What the numbers say, over 3 runs and 31 cases (a trend, not a statistical significance):
+
+- The route of ADR-109 costs about 4.3 times the money per correct case of this route and is not more accurate.
+- This route matches the accuracy of one model everywhere, at about 9 percent more money per correct case and a lower p95 latency.
+- The cached input is priced at the full input price, so every money figure can only overestimate.
 
 ## Alternatives considered
 
