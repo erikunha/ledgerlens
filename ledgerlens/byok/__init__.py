@@ -92,6 +92,7 @@ from ledgerlens.byok.registry import (
     required_capabilities,
 )
 from ledgerlens.byok.vault import (
+    DEFAULT_IDLE_SECONDS,
     DEFAULT_MAX_ENTRIES,
     DEFAULT_MAX_FAILURES,
     DEFAULT_TTL_SECONDS,
@@ -105,6 +106,7 @@ __all__ = [
     "ARCHITECTURE_CAPABILITIES",
     "CAPABILITIES",
     "CATALOG_CAPABILITY",
+    "DEFAULT_IDLE_SECONDS",
     "DEFAULT_MAX_ENTRIES",
     "DEFAULT_MAX_FAILURES",
     "DEFAULT_TTL_SECONDS",

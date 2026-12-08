@@ -114,3 +114,4 @@ by hand: run `uv run python scripts/build_docs_index.py` and commit the result.
 | 104 | [ADR-104: The routing reads the registry and the budget and never writes them, and the comparison of the routes is a hypothesis until it is measured](ADR-104-the-routing-reads-the-registry-and-the-budget-and-never-writes-them.md) | accepted | 2026-11-25 |
 | 105 | [ADR-105: Serve the workspace with Streamlit](ADR-105-streamlit-frontend.md) | accepted | 2026-11-26 |
 | 106 | [ADR-106: Ground improvements in research and test them on project cases](ADR-106-research-and-local-evaluation.md) | accepted | 2026-11-26 |
+| 107 | [ADR-107: A reload of the page drops the key of the old page](ADR-107-a-reload-of-the-page-drops-the-key-of-the-old-page.md) | accepted | 2026-12-07 |
