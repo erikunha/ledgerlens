@@ -1718,10 +1718,19 @@ def test_the_key_is_checked_against_every_model_of_the_route_before_the_first_pa
     assert len(vault) == 1
 
 
-def test_a_refusal_of_the_key_while_the_access_is_checked_counts_a_failure_of_the_credential() -> None:
-    """FR-023: the check of the access is a request of the key, and a key the provider refuses there still dies."""
+@pytest.mark.parametrize(
+    "failure",
+    [RuntimeError("401 invalid api key"), RuntimeError("500 internal server error"), TimeoutError("read timed out")],
+)
+def test_a_check_that_fails_for_another_reason_never_counts_and_never_blames_the_model(failure: Exception) -> None:
+    """ADR-109: only an unambiguous invalid key counts, and a check that broke does not say the key lacks the model.
+
+    The fake raises what an adapter could not classify: a provider that broke, a timeout, or a text that only looks
+    like a refusal of the key. The run stops before the first paid call, the credential keeps its count, and the
+    message says that the check failed and not that the key cannot use the model.
+    """
     adapter = FakeProviderAdapter(provider="openai", api_key=MARKER).script_answer("never")
-    adapter.script_model_access(MODEL_ID, RuntimeError("401 invalid api key"))
+    adapter.script_model_access(MODEL_ID, failure)
     vault = CredentialVault(max_failures=1)
     coordinator = _coordinator(adapter, vault, executor=_one_call_per_slot, the_registry=routed_registry())
     handle = vault.accept(MARKER, "openai", session_id=SESSION)
@@ -1732,52 +1741,137 @@ def test_a_refusal_of_the_key_while_the_access_is_checked_counts_a_failure_of_th
     assert result is not None
     assert result.status == "failed"
     assert MODEL_ID in (result.error or "")
+    assert "could not be checked" in (result.error or "")
+    assert "cannot use" not in (result.error or "")
     assert adapter.calls == []
-    assert len(vault) == 0
+    assert len(vault) == 1
 
 
-@pytest.mark.parametrize(("status", "error_name"), [(404, "NotFoundError"), (403, "PermissionDeniedError")])
-def test_the_real_adapter_asks_the_list_of_the_models_and_names_a_model_the_key_cannot_use(
-    monkeypatch: pytest.MonkeyPatch, status: int, error_name: str
-) -> None:
-    """ADR-109: the real adapter reads the model from the list of the models of OpenAI, which is not billed.
+def _openai_error(status: int, body: dict[str, object]) -> Exception:
+    """An error of the client of OpenAI with the status and the body of the answer, built by hand.
 
-    The shape of the refusal of a real key was never observed in this repository, so the errors are the classes of
-    the client of OpenAI built by hand, and the mapping is unverified against a real project.
+    The shapes were not observed with a real key in this repository: they follow the error classes of the client and
+    the bodies OpenAI documents for a wrong key and for a restricted key without a scope.
     """
     import httpx
     import openai
-    from openai.resources.models import Models
 
-    from ledgerlens.byok.adapter import LangChainProviderAdapter
+    request = httpx.Request("GET", "https://api.openai.com/v1/models/gpt-4.1")
+    response = httpx.Response(status, request=request)
+    kind = {401: openai.AuthenticationError, 403: openai.PermissionDeniedError, 404: openai.NotFoundError}[status]
+    return kind(f"{body.get('message')} {MARKER}", response=response, body=body)
+
+
+# The bodies of the answers of the list of the models. A restricted key without the scope `api.model.read` may still
+# call the model, so the check says nothing about it.
+MISSING_SCOPE = {
+    "message": "You have insufficient permissions for this operation. Missing scopes: api.model.read.",
+    "type": "invalid_request_error",
+    "code": None,
+}
+INVALID_KEY = {"message": "Incorrect API key provided.", "type": "invalid_request_error", "code": "invalid_api_key"}
+NOT_FOUND = {
+    "message": "The model `gpt-4.1` does not exist or you do not have access to it.",
+    "type": "invalid_request_error",
+    "code": "model_not_found",
+}
+
+
+def _real_adapter_answering(monkeypatch: pytest.MonkeyPatch, error: Exception | None) -> list[str]:
+    """The list of the models of the real adapter answers the error, or the model when there is none."""
+    from openai.resources.models import Models
 
     asked: list[str] = []
 
     def retrieve(self: object, model: str, **_: object) -> object:
         asked.append(model)
-        request = httpx.Request("GET", f"https://api.openai.com/v1/models/{model}")
-        response = httpx.Response(status, request=request)
-        raise getattr(openai, error_name)(f"no access {MARKER}", response=response, body=None)
+        if error is not None:
+            raise error
+        return {"id": model}
 
     monkeypatch.setattr(Models, "retrieve", retrieve)
-    adapter = LangChainProviderAdapter("openai", MARKER)
+    return asked
 
-    with pytest.raises(ModelUnavailable) as refused:
-        adapter.check_model_access(CAPABLE_ID)
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [(401, MISSING_SCOPE), (403, MISSING_SCOPE), (403, {"message": "Forbidden.", "type": "invalid_request_error"})],
+)
+def test_a_key_that_may_not_read_the_list_of_the_models_is_not_refused(
+    monkeypatch: pytest.MonkeyPatch, status: int, body: dict[str, object]
+) -> None:
+    """ADR-109: reading a model is not calling it, so a key without the scope keeps working, as before the check.
+
+    The check is unavailable for that model, and the first paid call of the slot is the check, as it was before.
+    """
+    from ledgerlens.byok.adapter import LangChainProviderAdapter
+
+    asked = _real_adapter_answering(monkeypatch, _openai_error(status, body))
+
+    LangChainProviderAdapter("openai", MARKER).check_model_access(CAPABLE_ID)
 
     assert asked == [CAPABLE_ID]
+
+
+def _run_with_the_real_adapter(monkeypatch: pytest.MonkeyPatch, error: Exception) -> tuple[object, CredentialVault]:
+    """A routed run whose adapter is the real one, with the list of the models answering the error."""
+    from ledgerlens.byok.adapter import LangChainProviderAdapter
+
+    _real_adapter_answering(monkeypatch, error)
+    vault = CredentialVault(max_failures=1)
+    coordinator = _coordinator(
+        LangChainProviderAdapter("openai", MARKER),
+        vault,
+        executor=_one_call_per_slot,
+        the_registry=routed_registry(),
+    )
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+    coordinator.start(_plan(handle.handle))
+    return coordinator.wait("run-test", timeout=5.0), vault
+
+
+def test_an_invalid_key_answered_by_the_list_of_the_models_counts_a_failure_of_the_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FR-023: the code `invalid_api_key` is the one unambiguous refusal of the key, and the key dies sooner."""
+    result, vault = _run_with_the_real_adapter(monkeypatch, _openai_error(401, INVALID_KEY))
+
+    assert result is not None
+    assert result.status == "failed"
+    assert MARKER not in (result.error or "")
+    assert len(vault) == 0
+
+
+def test_a_model_the_list_does_not_hold_stops_the_run_and_never_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ADR-109: a `404` is a model out of reach of the project: the run stops, named, and the key keeps its count."""
+    result, vault = _run_with_the_real_adapter(monkeypatch, _openai_error(404, NOT_FOUND))
+
+    assert result is not None
+    assert result.status == "failed"
+    assert "cannot use the model" in (result.error or "")
+    assert MARKER not in (result.error or "")
+    assert len(vault) == 1
+
+
+def test_the_refusal_of_a_model_out_of_reach_carries_no_chain_of_the_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    """FR-018: the refusal is built after the error of the provider is gone, so no cause and no context carry it."""
+    from ledgerlens.byok.adapter import LangChainProviderAdapter
+
+    _real_adapter_answering(monkeypatch, _openai_error(404, NOT_FOUND))
+
+    with pytest.raises(ModelUnavailable) as refused:
+        LangChainProviderAdapter("openai", MARKER).check_model_access(CAPABLE_ID)
+
     assert CAPABLE_ID in str(refused.value)
-    assert MARKER not in str(refused.value)
+    assert refused.value.__cause__ is None
+    assert refused.value.__context__ is None
 
 
 def test_the_real_adapter_lets_a_model_the_key_can_use_through(monkeypatch: pytest.MonkeyPatch) -> None:
     """ADR-109: a model the list of the models answers is a model the run may call."""
-    from openai.resources.models import Models
-
     from ledgerlens.byok.adapter import LangChainProviderAdapter
 
-    asked: list[str] = []
-    monkeypatch.setattr(Models, "retrieve", lambda _self, model, **_: asked.append(model))
+    asked = _real_adapter_answering(monkeypatch, None)
 
     LangChainProviderAdapter("openai", MARKER).check_model_access(MODEL_ID)
 

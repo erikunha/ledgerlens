@@ -89,10 +89,12 @@ configuration: there is no override of the environment.
    its own model and every call the cap of the calls still allows at the dearest model of the route, because a call of
    a light slot may be followed by calls of the capable model.
 4. **The key is checked before the first paid call.** The server reads each model of the route from the list of the
-   models of the provider with the key of the visitor, which is not billed, and a model the key cannot use ends the
-   run with the name of the model. That refusal is not a refusal of the key, so it does not count toward the bound of
-   the failures of the credential. The shape of the refusal of a real project that lacks a model was not observed in
-   this repository and is unverified.
+   models of the provider with the key of the visitor, which is not billed. A `404` ends the run with the name of the
+   model; a `401` with the code `invalid_api_key` ends it as a refused key, and that is the only answer of the check
+   that counts toward the bound of the failures of the credential. Any other `401` and every `403`, such as a
+   restricted key without the scope `api.model.read`, make the check unavailable for that model, and the first paid
+   call is the check. A `500` or a timeout stops the run without blaming the key or the model. These shapes were not
+   observed with a real key in this repository and are unverified.
 5. **The route is published.** The event `run.started`, the result and the state of the run carry `model_selection`
    `server_routed`, the route slot by slot and the decisions of the router, every span of a model call names its
    slot, and `GET /v1/models` shows the route with the price of each model before the visitor connects a key.

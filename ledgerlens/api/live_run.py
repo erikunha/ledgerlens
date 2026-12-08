@@ -89,7 +89,7 @@ from ledgerlens.agents.routing import (
 )
 from ledgerlens.agents.routing import route as route_the_slots
 from ledgerlens.byok.adapter import (
-    ModelUnavailable,
+    AccessCheckFailed,
     ProviderAdapter,
     ProviderRequest,
     ProviderResponse,
@@ -1215,22 +1215,25 @@ class LiveRunCoordinator:
         Why before the first call: a key whose project cannot use the capable model would fail in the middle of the
         run, after the calls of the light model were paid. The run fails fast and names the model instead.
 
-        Why a model the key cannot reach is not a failure of the credential: the key works, and the bound of the
-        failures drops keys that do not work (FR-023). Any other error of the check is read the way the error of a
-        call is read, so a key that the provider refuses here still counts.
+        Why only an invalid key counts: reading a model is not calling it, and the bound of the failures drops keys
+        that do not work (FR-023). A model out of reach is not the fault of the key, and a check that broke says
+        nothing about it, so only the unambiguous refusal of the key, `CredentialRefused`, counts. The adapter
+        decides which answer is which; an error the adapter did not classify stops the run without blaming the key
+        or the model.
         """
         for model_id in route.model_ids():
             if run.cancel.is_set():
                 raise RunCancelled("the run was cancelled before the access of the key was checked")
             try:
                 adapter.check_model_access(model_id)
-            except ModelUnavailable:
+            except CredentialRefused as refused:
+                self._record_the_failure_of_the_credential(run, refused)
                 raise
-            except Exception as failure:
-                self._record_the_failure_of_the_credential(run, failure)
-                raise ModelUnavailable(
-                    f"the server could not confirm that the key can use the model '{model_id}': "
-                    f"{type(failure).__name__}: {failure}"
+            except ByokError:
+                raise
+            except Exception as failure:  # noqa: BLE001 - an adapter that broke stops the run with a reason
+                raise AccessCheckFailed(
+                    f"the model '{model_id}' could not be checked: {type(failure).__name__}: {failure}"
                 ) from None
 
     def _record_the_failure_of_the_credential(self, run: _Run, error: BaseException) -> None:
