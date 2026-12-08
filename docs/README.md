@@ -151,7 +151,8 @@ and one line that says what the file holds.
 - [ADR-105: Serve the workspace with Streamlit](decisions/ADR-105-streamlit-frontend.md): Streamlit serves the payments portal, recordings, evaluation results, proof, engineering, sandbox and live investigations through one Python entry point...
 - [ADR-106: Ground improvements in research and test them on project cases](decisions/ADR-106-research-and-local-evaluation.md): Each improvement identifies the original book or paper that informed its design and explains what the project adopts. Product policies and ledger records...
 - [ADR-107: A reload of the page drops the key of the old page](decisions/ADR-107-a-reload-of-the-page-drops-the-key-of-the-old-page.md): Status: accepted. Date: 2026-12-07.
-- [ADR-109: The live run is routed by the server and the visitor chooses no model](decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md): Status: accepted. Date: 2026-12-08.
+- [ADR-109: The live run is routed by the server and the visitor chooses no model](decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md): Status: accepted. Date: 2026-12-08. The route of item 1 and the caption of item 9 are superseded by ADR-110, which keeps gpt-4.1 only for the SQL.
+- [ADR-110: The live route keeps gpt-4.1 only for the SQL](decisions/ADR-110-the-live-route-keeps-gpt-4-1-only-for-the-sql.md): Status: accepted. Date: 2026-12-08.
 - [Decision records](decisions/README.md): Every decision that restricts the future of the work is a record in this folder, and this index lists them in the order of their number, with their status...
 
 ## docs/design
