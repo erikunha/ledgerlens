@@ -3,7 +3,9 @@
 Why it exists: one model for the whole run is money spent in the wrong place. The triage reads a question and
 writes a plan, the rewrite of the search of the policies is one sentence, the statement that reads the ledger is
 one query, and the answer with the tools is the hard part. Those are four tasks with four levels of demand, and
-the deployment used to pay for the hard one on every one of them. This module names the task of each slot, the
+the deployment used to pay for the hard one on every one of them. The live run of a visitor has a fifth
+task: the check of each cited claim against its evidence, which a model of the provider does in that path
+(ADR-109). This module names the task of each slot, the
 level the task demands, and the model that fits it, and it writes down the decision it took.
 
 The table of the slots is the heart of the module. Every slot of the run appears there with the task it does, the
@@ -15,8 +17,8 @@ lie about what ran.
 
 Two rules keep the decision honest. The first is that a model only runs a task when the capability that task
 needs was really verified for it: a model that never called a tool does not plan the answer with the tools. The
-second is that a model a human chose is never silently replaced. The router chooses among the models the
-deployment allowed, and the decision it writes says which models were allowed, which one was chosen, and why.
+second is that the server chooses and the visitor does not. The router chooses among the models the deployment
+allowed, and the decision it writes says which models were allowed, which one was chosen, and why (ADR-109).
 
 The decision is a value and never a side effect. It is written once, when the run starts, and it is carried by
 the trace as it is. A decision cannot change while the run goes on, because a run whose model changes in the
@@ -35,12 +37,14 @@ from typing import Any
 __all__ = [
     "CONFIDENCE_UNDECLARED",
     "CONFIDENCE_VERIFIED",
+    "LIVE_SLOTS",
     "SLOTS",
     "SLOT_AGENT",
     "SLOT_POLICY",
     "SLOT_SQL",
     "SLOT_TASKS",
     "SLOT_TRIAGE",
+    "SLOT_VERIFIER",
     "TIERS",
     "TIER_LIGHT",
     "TIER_ROBUST",
@@ -63,6 +67,13 @@ SLOT_TRIAGE = "triage"
 SLOT_SQL = "sql"
 SLOT_POLICY = "policy"
 SLOTS: tuple[str, ...] = (SLOT_AGENT, SLOT_TRIAGE, SLOT_SQL, SLOT_POLICY)
+
+# The fifth slot, the model that classifies each cited claim against its evidence. Only the live run of a visitor
+# has it: the offline paths check the claims with the local judge of the repository, which is code and not a model
+# of a provider. The comparison of the routes measured the four slots above, so `SLOTS` stays the four and the live
+# route asks for `LIVE_SLOTS` (ADR-109).
+SLOT_VERIFIER = "verifier"
+LIVE_SLOTS: tuple[str, ...] = (*SLOTS, SLOT_VERIFIER)
 
 # The levels of the tasks, from the lightest to the most demanding. A slot takes the cheapest model of the
 # cascade that is at or above the level of its task.
@@ -123,7 +134,9 @@ class SlotTask:
 # question of the analyst into the words of the corpus: the lightest work of the run. The statement that reads
 # the ledger has to be correct against a schema nobody sees, so it asks for more than the two above. The agent
 # plans the investigation and answers with the tools, and it is the task that needs a model that really calls a
-# tool, because the whole answer is made of tool calls.
+# tool, because the whole answer is made of tool calls. The check of a claim reads one claim and one passage and
+# answers one of three words: light work, and the benchmark of that classifier was measured on the light model
+# (`data/eval/report_openai_verifier.json`).
 SLOT_TASKS: Mapping[str, SlotTask] = {
     SLOT_TRIAGE: SlotTask(
         slot=SLOT_TRIAGE,
@@ -149,18 +162,24 @@ SLOT_TASKS: Mapping[str, SlotTask] = {
         tier=TIER_ROBUST,
         capabilities=frozenset({"chat", "tool_calling"}),
     ),
+    SLOT_VERIFIER: SlotTask(
+        slot=SLOT_VERIFIER,
+        task="check each cited claim against its evidence",
+        tier=TIER_LIGHT,
+        capabilities=frozenset({"chat"}),
+    ),
 }
 
 
 def slot_task(slot: str) -> SlotTask:
-    """The task of a slot, or a refusal when the slot is not one of the four.
+    """The task of a slot, or a refusal when the slot is not one of the table.
 
     Why the refusal names the slot: the caller asked for a slot that does not exist, and the slot is a name of
     the code of the repository, not a value of a visitor.
     """
     task = SLOT_TASKS.get(slot)
     if task is None:
-        raise RoutingError(f"the slot {slot!r} is not one of the slots of a run: {list(SLOTS)}")
+        raise RoutingError(f"the slot {slot!r} is not one of the slots of a run: {list(LIVE_SLOTS)}")
     return task
 
 
@@ -307,8 +326,12 @@ def route(
     case_type: str = "unspecified",
     risk_tier: str = TIER_STANDARD,
     budget: str = "no budget declared",
+    slots: Sequence[str] = SLOTS,
 ) -> dict[str, RoutingDecision]:
     """The decision of the router for every slot of the run.
+
+    The slots are the four of the offline paths unless the caller names others: the live route names
+    `LIVE_SLOTS`, because the live run checks the claims with a model of the provider (ADR-109).
 
     The decision of a slot is the cheapest model of the cascade that is at or above the level of the task of the
     slot and that really has the capability the task needs. When the cascade holds no model that reaches the
@@ -330,7 +353,7 @@ def route(
                 "and the router never accepts an address of a server that a visitor wrote"
             )
     decisions: dict[str, RoutingDecision] = {}
-    for slot in SLOTS:
+    for slot in slots:
         task = slot_task(slot)
         needed = task.capabilities
         eligible = [candidate for candidate in candidates if needed <= candidate.capabilities]

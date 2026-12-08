@@ -1,4 +1,8 @@
-"""Render private sandbox changes and budgeted provider runs using one API session per visitor."""
+"""Render private sandbox changes and budgeted provider runs using one API session per visitor.
+
+The visitor chooses no model. The API routes each step of a live run to a model and publishes that route with the
+price of each model, and this page shows it before the visitor connects a key (ADR-109).
+"""
 
 from __future__ import annotations
 
@@ -45,6 +49,17 @@ MISSING_BRANCH = (404, NOT_FOUND_CODE)
 EXPIRED_BRANCH = (410, "BRANCH_EXPIRED")
 STALE_CREDENTIAL_REASONS = {CredentialExpired.reason, CredentialRevoked.reason, CredentialUnknown.reason}
 ACTIVE_RUN = {"running", "cancelling"}
+# What each slot of the route does, in the order the caption tells it. The verb of the two writing slots is shared,
+# so a model that runs both "writes the SQL and the answer".
+ROUTE_STEPS = {
+    "triage": "plans",
+    "policy": "rewrites policy searches",
+    "verifier": "checks claims",
+    "sql": "writes the SQL",
+    "agent": "writes the answer",
+}
+WRITES = "writes "
+ROUTE_CLOSING = "These calls use your key and count toward your run limits."
 CHANGE_TYPES = {
     KIND_FX_ADJUSTMENT: "Adjust refund exchange rate",
     KIND_DUPLICATE: "Simulate duplicate payment",
@@ -517,34 +532,41 @@ def _settings_drawer():
         st.error(str(exc))
 
 
+def _listed(items):
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def route_caption(route):
+    """Tell which model the API routes each step to, from the route the API returned (ADR-109)."""
+    names = {model["model_id"]: model["display_name"] for model in route["models"]}
+    by_slot = {item["slot"]: item["model_id"] for item in route["slots"]}
+    steps = {}
+    for slot, step in ROUTE_STEPS.items():
+        if slot in by_slot:
+            steps.setdefault(by_slot[slot], []).append(step)
+    sentences = []
+    for model_id, phrases in steps.items():
+        written = [phrase.removeprefix(WRITES) for phrase in phrases if phrase.startswith(WRITES)]
+        others = [phrase for phrase in phrases if not phrase.startswith(WRITES)]
+        if written:
+            others.append(WRITES + _listed(written))
+        sentences.append(f"{names.get(model_id, model_id)} {_listed(others)}")
+    return f"LedgerLens routes each step to a model: {'; '.join(sentences)}. {ROUTE_CLOSING}"
+
+
 def _configure_key():
-    st.caption(
-        "Your selected OpenAI model also checks claims against their cited evidence. "
-        "These additional calls use your key and count toward your run limits."
-    )
     saved = st.session_state.get("live_settings", {})
-    models = _request("GET", "/v1/models").json()["models"]
-    profiles = {
-        item["profile_id"]: item for item in models if item["enabled_in_public_demo"] and item["provider"] == "openai"
-    }
-    if not profiles:
-        st.info("No models are enabled for this deployment.")
+    route = _request("GET", "/v1/models").json().get("route")
+    if not route or route.get("provider") != "openai":
+        st.info("Live investigations are not available on this deployment.")
         return False
-    profile_ids = list(profiles)
-    saved_profile = saved.get("model_profile_id")
-    selected = st.selectbox(
-        "Provider model",
-        profile_ids,
-        index=profile_ids.index(saved_profile) if saved_profile in profiles else 0,
-        format_func=lambda key: profiles[key]["display_name"],
-    )
-    provider = profiles[selected]["provider"]
-    price = _request("GET", f"/v1/models/{selected}").json()
-    st.caption(price["price_note"])
-    if price.get("price_known"):
-        pricing = profiles[selected]["pricing"]
+    st.caption(route_caption(route))
+    provider = route["provider"]
+    for model in route["models"]:
+        pricing = model["pricing"]
         st.caption(
-            f"Per million tokens: USD {pricing['input_per_1m_usd']} input · USD {pricing['output_per_1m_usd']} output."
+            f"{model['display_name']}: USD {pricing['input_per_1m_usd']} input · "
+            f"USD {pricing['output_per_1m_usd']} output per million tokens ({model['price_note']})."
         )
     with st.expander("Run limits", expanded=True):
         saved_limits = saved.get("limits", {})
@@ -564,7 +586,7 @@ def _configure_key():
     money_limit = limits["max_estimated_usd"]
     financial_limit = f"USD {money_limit} estimated cap" if money_limit else "No estimated spending cap"
     st.write(
-        f"**{profiles[selected]['display_name']}** · {limits['max_model_calls']} model calls · "
+        f"**Routed by LedgerLens** · {limits['max_model_calls']} model calls · "
         f"{limits['max_tool_calls']} tool calls · {limits['max_wall_seconds']} seconds · "
         f"{limits['max_output_tokens']} output tokens"
     )
@@ -604,7 +626,8 @@ def _configure_key():
         credential = _request("POST", CREDENTIALS, json={"provider": provider, "api_key": key}).json()
         st.session_state.credential = credential
         entry.empty()
-    st.session_state.live_settings = {"model_profile_id": selected, "limits": limits}
+    # Only the limits are kept: the route belongs to the server, and the run body names no model (ADR-109).
+    st.session_state.live_settings = {"limits": limits}
     st.session_state.requested_answer_mode = "OpenAI"
     _close_drawer()
     st.rerun()
@@ -625,6 +648,7 @@ def _submit_live_question(scenario_id, account_id, question):
     if not settings or not credential or not question.strip():
         return None
     branch = _request("POST", SANDBOXES, json={"scenario_id": scenario_id}).json()
+    # The body is built field by field, so nothing kept in the session can add a field the contract refuses.
     body = {
         "mode": "live_agent",
         "scenario_id": scenario_id,
@@ -634,7 +658,7 @@ def _submit_live_question(scenario_id, account_id, question):
         "question": question.strip(),
         "variant": "C",
         "credential_handle": credential["handle"],
-        **settings,
+        "limits": settings["limits"],
     }
     try:
         run_id = _request("POST", RUNS, json=body).json()["run_id"]

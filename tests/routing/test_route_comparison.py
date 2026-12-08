@@ -15,13 +15,14 @@ Everything here runs offline, with no key and with no network.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from ledgerlens.byok.registry import ProviderRegistry
+from ledgerlens.byok.registry import ALLOWLIST, Pricing, ProviderRegistry
 from ledgerlens.eval.dataset import EvalCase, build_sample_ledger, load_cases
 from ledgerlens.eval.evaluators import correctness
 from ledgerlens.eval.routing_comparison import (
@@ -279,7 +280,12 @@ def test_the_percentile_is_the_nearest_rank_and_not_a_rounded_one() -> None:
 
 def test_the_money_of_a_model_nobody_priced_is_unknown_and_never_zero() -> None:
     """A price that was never verified is unknown, and the reason is named (ADR-078)."""
-    registry = ProviderRegistry()
+    registry = ProviderRegistry(
+        tuple(
+            replace(profile, pricing=Pricing("unknown", None, None, None)) if profile.model_id == "gpt-4.1" else profile
+            for profile in ALLOWLIST
+        )
+    )
 
     priced = _money_of(
         registry,

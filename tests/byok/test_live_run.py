@@ -1,26 +1,27 @@
 """The coordinator of a live run: the mode, the terminal event, the budget, the cancellation and the key.
 
-What they guarantee, and why: (a) the run carries the mode `live_agent` and never `recorded_replay` (FR-024);
-(b) every run ends with a terminal trace event, whatever the reason (FR-020, SC-006); (c) the trace carries the
-provider and the identifier of the model (FR-026); (d) the budget of the request lives in the run context of the run
-and the coordinator is the only thing that enforces it, so the run stops at the attempt that would break a cap
-(FR-025, FR-009); (e) the key of the visitor never reaches the trace, the log or the answer of the run, even when
-the provider raises an exception that carries it (FR-018, SC-001); (f) a cancelled run makes no further provider
-call, ends with the terminal event of a cancellation and says that the cancellation of a call already in flight is
-a best effort (FR-019, SC-010); (g) a provider that does not answer in time ends the run and the partial trace stays
-(FR-032); (h) a handle of another session is refused and the run never reaches the provider (FR-006, SC-002);
-(i) the model of a run may not change in the middle of it (FR-013); (j) the secret of a run is masked in every
-representation of the run and is dropped when the run ends (FR-018, SC-001, FR-002); (k) the payload of every event of
-a run is scrubbed with the secret of that run, the name of a tool included (FR-018); (l) the cap of the money holds the
-run before the provider is called, and it is checked against the worst case that the caps of the run allow and not
-against one call (FR-009, FR-010); (m) only a refusal of the key counts as a failure of the credential, a provider
-that is busy does not drop a key that works, and a free text of an upstream failure that talks about a permission and
-not about the key does not drop it either, and every wording with which a provider refuses the key itself is pinned
-case by case in a table of data (FR-023); (n) a run that dies before its case
-even started still leaves exactly one terminal event (FR-020, SC-006); (o) a run whose number of calls is not bounded
-stops before the provider is called, because a cap of the money bounds a run only when the number of the calls is
-bounded (FR-009); (p) the payload of an event is scrubbed at every depth, and a structure that nests a text that
-carries the key never reaches the trace (FR-018, SC-001).
+What they guarantee, and why: (a) the run carries the mode `live_agent` and never `recorded_replay` (FR-024); (b)
+every run ends with a terminal trace event, whatever the reason (FR-020, SC-006); (c) the trace carries the provider
+and the identifier of the model (FR-026); (d) the budget of the request lives in the run context of the run and the
+coordinator is the only thing that enforces it, so the run stops at the attempt that would break a cap (FR-025,
+FR-009); (e) the key of the visitor never reaches the trace, the log or the answer of the run, even when the
+provider raises an exception that carries it (FR-018, SC-001); (f) a cancelled run makes no further provider call,
+ends with the terminal event of a cancellation and says that the cancellation of a call already in flight is a best
+effort (FR-019, SC-010); (g) a provider that does not answer in time ends the run and the partial trace stays
+(FR-032); (h) a handle of another session is refused and the run never reaches the provider (FR-006, SC-002); (i)
+the route of a run, the model of each slot, is chosen by the server, is frozen when the run is admitted and may not
+change in the middle of it, and a route with a model whose price is unknown is refused (FR-013, ADR-109); (j) the
+secret of a run is masked in every representation of the run and is dropped when the run ends (FR-018, SC-001,
+FR-002); (k) the payload of every event of a run is scrubbed with the secret of that run, the name of a tool
+included (FR-018); (l) the cap of the money holds the run before the provider is called, and it is checked against
+the worst case that the caps of the run allow and not against one call (FR-009, FR-010); (m) only a refusal of the
+key counts as a failure of the credential, a provider that is busy does not drop a key that works, and a free text
+of an upstream failure that talks about a permission and not about the key does not drop it either, and every
+wording with which a provider refuses the key itself is pinned case by case in a table of data (FR-023); (n) a run
+that dies before its case even started still leaves exactly one terminal event (FR-020, SC-006); (o) a run whose
+number of calls is not bounded stops before the provider is called, because a cap of the money bounds a run only
+when the number of the calls is bounded (FR-009); (p) the payload of an event is scrubbed at every depth, and a
+structure that nests a text that carries the key never reaches the trace (FR-018, SC-001).
 
 Everything offline, with no key and no network: the provider is the fake adapter of the domain, and the tests of
 this file never open a socket.
@@ -33,20 +34,31 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
 import pytest
 
+from ledgerlens.agents.routing import LIVE_SLOTS, SLOT_AGENT, SLOT_POLICY, SLOT_SQL, SLOT_TRIAGE, SLOT_VERIFIER
 from ledgerlens.api.live_run import (
     LIVE_MODE,
+    MODEL_SELECTION,
     LiveModeOffline,
+    LiveRoute,
     LiveRunCoordinator,
     LiveRunPlan,
-    ModelChanged,
-    resolve_profile,
+    PriceUnknown,
+    RouteChanged,
+    resolve_live_route,
 )
-from ledgerlens.byok.adapter import FakeProviderAdapter, ProviderAdapter, ProviderRequest, ProviderResponse
+from ledgerlens.byok.adapter import (
+    FakeProviderAdapter,
+    ModelUnavailable,
+    ProviderAdapter,
+    ProviderRequest,
+    ProviderResponse,
+)
 from ledgerlens.byok.errors import CapabilityMissing, CredentialUnknown
 from ledgerlens.byok.registry import ModelNotAllowed, ModelProfile, Pricing, ProviderRegistry
 from ledgerlens.byok.vault import CredentialVault
@@ -87,6 +99,35 @@ UNPRICED = ModelProfile(
     enabled_in_public_demo=True,
     pricing=Pricing(source="unknown", last_verified=None, input_per_1m_usd=None, output_per_1m_usd=None),
 )
+# The capable model of the live route, with the price the registry ships (ADR-109).
+CAPABLE_ID = "gpt-4.1"
+PRICED_CAPABLE = ModelProfile(
+    profile_id="openai-gpt-4.1",
+    provider="openai",
+    model_id=CAPABLE_ID,
+    display_name="GPT-4.1",
+    capabilities=("chat", "tool_calling"),
+    status="tested",
+    enabled_in_public_demo=True,
+    pricing=Pricing(
+        source="provider",
+        last_verified=date(2026, 12, 8),
+        input_per_1m_usd=Decimal("2.00"),
+        output_per_1m_usd=Decimal("8.00"),
+    ),
+)
+UNPRICED_CAPABLE = replace(
+    PRICED_CAPABLE,
+    pricing=Pricing(source="unknown", last_verified=None, input_per_1m_usd=None, output_per_1m_usd=None),
+)
+# The route of the live run over the two models: the light work on the light model, the hard work on the capable one.
+ROUTE = {
+    SLOT_TRIAGE: MODEL_ID,
+    SLOT_POLICY: MODEL_ID,
+    SLOT_VERIFIER: MODEL_ID,
+    SLOT_SQL: CAPABLE_ID,
+    SLOT_AGENT: CAPABLE_ID,
+}
 WITHOUT_TOOLS = ModelProfile(
     profile_id="openai-chat-only",
     provider="openai",
@@ -100,8 +141,21 @@ WITHOUT_TOOLS = ModelProfile(
 
 
 def registry() -> ProviderRegistry:
-    """The allowlist of the tests: a model with a price, one without and one without tool calling."""
+    """The allowlist of the tests: a model with a price, one without and one without tool calling.
+
+    The live cascade holds only the first of the three, so the route of this allowlist sends every slot to it.
+    """
     return ProviderRegistry([PRICED, UNPRICED, WITHOUT_TOOLS])
+
+
+def routed_registry() -> ProviderRegistry:
+    """The allowlist of the shipped route: the light model and the capable model, both priced (ADR-109)."""
+    return ProviderRegistry([PRICED, PRICED_CAPABLE])
+
+
+def _route(slots: dict[str, str]) -> LiveRoute:
+    """A route of the provider of the tests, slot by slot."""
+    return LiveRoute(provider="openai", slots=slots)
 
 
 class RawAdapter(ProviderAdapter):
@@ -129,7 +183,6 @@ def _plan(handle: str, **overrides: object) -> LiveRunPlan:
     values: dict[str, object] = {
         "run_id": "run-test",
         "session_id": SESSION,
-        "model_profile_id": PROFILE_ID,
         "credential_handle": handle,
         "question": "What happened to the refund of TX-2048?",
         "budget": RunBudget(max_model_calls=2, max_tool_calls=4, max_wall_seconds=30, max_output_tokens=512),
@@ -148,10 +201,11 @@ def _coordinator(
     executor: object | None = None,
     call_timeout: float | None = None,
     clock: object | None = None,
+    the_registry: ProviderRegistry | None = None,
 ) -> LiveRunCoordinator:
     """A coordinator over the fake provider of the test, with no socket anywhere."""
     return LiveRunCoordinator(
-        registry=registry(),
+        registry=the_registry if the_registry is not None else registry(),
         vault=vault,
         adapter_factory=lambda _provider, _key: adapter,
         executor=executor,  # type: ignore[arg-type]
@@ -231,8 +285,8 @@ def test_the_run_ends_with_a_terminal_event_and_the_mode_live_agent() -> None:
     assert all(event.mode != "recorded_replay" for event in events)
 
 
-def test_the_trace_carries_the_provider_and_the_model_identifier() -> None:
-    """FR-026: the trace says which provider answered and which model ran."""
+def test_the_trace_carries_the_provider_and_the_route_of_the_run() -> None:
+    """FR-026, ADR-109: the trace says which provider answered, which model runs each slot and that the server chose."""
     adapter = FakeProviderAdapter(provider="openai", api_key=MARKER).script_answer("the answer")
     vault = CredentialVault()
     coordinator = _coordinator(adapter, vault)
@@ -244,8 +298,10 @@ def test_the_trace_carries_the_provider_and_the_model_identifier() -> None:
     started = coordinator.events("run-test")[0]
     assert started.event_type == "run.started"
     assert started.payload["provider"] == "openai"
-    assert started.payload["model_id"] == MODEL_ID
-    assert started.payload["model_profile_id"] == PROFILE_ID
+    assert started.payload["model_selection"] == MODEL_SELECTION == "server_routed"
+    assert started.payload["route"] == {slot: MODEL_ID for slot in LIVE_SLOTS}
+    assert started.payload["decisions"][SLOT_AGENT]["chosen_model"] == MODEL_ID
+    assert "model_profile_id" not in started.payload
 
 
 def test_the_budget_of_the_request_lives_in_the_run_context_of_the_run() -> None:
@@ -414,15 +470,15 @@ def test_a_cancelled_run_keeps_the_partial_trace() -> None:
 # --- the refusals ----------------------------------------------------------------------------------
 
 
-def test_the_run_refuses_a_model_outside_the_allowlist() -> None:
-    """FR-027: the server refuses the model, and not only the interface."""
+def test_the_run_refuses_a_route_with_a_model_outside_the_allowlist() -> None:
+    """FR-027: the coordinator refuses a model the allowlist does not hold, whoever built the route."""
     adapter = FakeProviderAdapter(provider="openai", api_key=MARKER)
     vault = CredentialVault()
     coordinator = _coordinator(adapter, vault)
     handle = vault.accept(MARKER, "openai", session_id=SESSION)
 
     with pytest.raises(ModelNotAllowed) as refused:
-        coordinator.start(_plan(handle.handle, model_profile_id="gpt-9-turbo"))
+        coordinator.start(_plan(handle.handle, route=_route({slot: "gpt-9-turbo" for slot in LIVE_SLOTS})))
 
     assert "not in the allowlist" in str(refused.value)
     assert adapter.calls == []
@@ -443,28 +499,40 @@ def test_the_coordinator_refuses_a_run_while_the_product_is_offline(monkeypatch:
     assert adapter.calls == []
 
 
-def test_the_run_refuses_a_model_that_lacks_the_capability_of_the_variant() -> None:
+def test_the_run_refuses_a_route_whose_agent_lacks_the_capability_of_the_variant() -> None:
     """FR-015: the refusal names the capability that is missing."""
-    with pytest.raises(CapabilityMissing) as refused:
-        resolve_profile(registry(), "openai-chat-only", variant="B")
-
-    assert "tool_calling" in str(refused.value)
-
-
-def test_the_model_of_a_run_may_not_change() -> None:
-    """FR-013: a run that asks for another model is refused and a new run identifier is required."""
-    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER).script_answer("one")
+    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER)
     vault = CredentialVault()
     coordinator = _coordinator(adapter, vault)
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+    slots = {slot: MODEL_ID for slot in LIVE_SLOTS} | {SLOT_AGENT: "gpt-chat-only"}
+
+    with pytest.raises(CapabilityMissing) as refused:
+        coordinator.start(_plan(handle.handle, route=_route(slots)))
+
+    assert "tool_calling" in str(refused.value)
+    assert adapter.calls == []
+
+
+def test_the_route_of_a_run_may_not_change() -> None:
+    """FR-013, ADR-109: a run that asks for another route is refused and a new run identifier is required."""
+    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER).script_answer("one")
+    vault = CredentialVault()
+    coordinator = _coordinator(adapter, vault, the_registry=routed_registry())
     handle = vault.accept(MARKER, "openai", session_id=SESSION)
 
     coordinator.start(_plan(handle.handle))
     coordinator.wait("run-test", timeout=5.0)
 
-    with pytest.raises(ModelChanged) as refused:
-        coordinator.start(_plan(handle.handle, model_profile_id="openai-mystery"))
+    # Every model of the other route is in the allowlist and priced, so only the comparison of the routes refuses it.
+    other = {slot: MODEL_ID for slot in LIVE_SLOTS}
+    with pytest.raises(RouteChanged) as refused:
+        coordinator.start(_plan(handle.handle, route=_route(other)))
 
     assert "new run" in str(refused.value)
+    # The same route is the same run: the start answers what the run left behind and starts nothing.
+    assert coordinator.start(_plan(handle.handle)) is not None
+    assert len(adapter.calls) == 1
 
 
 def test_a_handle_of_another_session_never_reaches_the_provider() -> None:
@@ -664,11 +732,11 @@ def test_a_case_that_raises_something_that_is_not_an_exception_still_ends_the_ru
     assert types[-1] == "run.failed"
 
 
-# --- the model of the run --------------------------------------------------------------------------------
+# --- the route of the run --------------------------------------------------------------------------------
 
 
 def test_a_call_with_another_model_is_refused_and_the_run_ends() -> None:
-    """FR-013: a call whose model differs from the model of the run is refused, and the run stops.
+    """FR-013: a call whose model is outside the route of the run is refused, and the run stops.
 
     Why the refusal is in the caller and not only in the coordinator: the coordinator refuses a second run with the
     same identifier, and the facade mints a new identifier for every request, so the caller is the layer that
@@ -1464,3 +1532,347 @@ def test_a_run_that_dies_in_the_preamble_still_leaves_a_terminal_event() -> None
     ]
     assert types[-1] == "run.failed"
     assert adapter.calls == []
+
+
+# --- the route the server chooses (ADR-109) ----------------------------------------------------------------------
+
+
+def _one_call_per_slot(caller: object, plan: LiveRunPlan) -> str:
+    """A case that speaks once through every slot of the route, naming the slot and no model."""
+    answers = []
+    for slot in LIVE_SLOTS:
+        response = caller.complete(  # type: ignore[attr-defined]
+            ProviderRequest(model_id="", messages=({"role": "user", "content": "?"},)), slot=slot
+        )
+        answers.append(response.content)
+    return " ".join(answers)
+
+
+def test_the_shipped_allowlist_routes_the_light_work_to_mini_and_the_hard_work_to_gpt_4_1() -> None:
+    """ADR-109: the server routes the live run, and the shipped route is the one of the published comparison.
+
+    Why the shipped allowlist and not a fixture: the route is a product decision, and an allowlist that dropped a
+    model would silently run one model in every slot, which is the route Erik rejected.
+    """
+    route = resolve_live_route(ProviderRegistry(), variant="C", case_id="run-test")
+
+    assert dict(route.slots) == ROUTE
+    assert route.provider == "openai"
+    assert {slot: decision.chosen_model for slot, decision in route.decisions.items()} == ROUTE
+
+
+def test_every_slot_asks_for_the_model_of_its_route() -> None:
+    """ADR-109: a call of a slot asks the provider for the model the route gives that slot, and the trace says so."""
+    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER)
+    for _ in LIVE_SLOTS:
+        adapter.script_answer("ok", input_tokens=10, output_tokens=2)
+    vault = CredentialVault()
+    coordinator = _coordinator(adapter, vault, executor=_one_call_per_slot, the_registry=routed_registry())
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+    budget = RunBudget(max_model_calls=5, max_tool_calls=4, max_wall_seconds=30, max_output_tokens=4000)
+
+    coordinator.start(_plan(handle.handle, budget=budget))
+    result = coordinator.wait("run-test", timeout=5.0)
+
+    assert result is not None
+    assert result.status == "completed", result.error
+    # The key was checked against every model of the route before the first call.
+    assert sorted(adapter.access_checks) == [CAPABLE_ID, MODEL_ID]
+    assert [call.model_id for call in adapter.calls] == [ROUTE[slot] for slot in LIVE_SLOTS]
+    assert dict(result.route) == ROUTE
+    assert result.model_selection == "server_routed"
+    assert set(result.decisions) == set(LIVE_SLOTS)
+    assert result.report.calls_by_model == {MODEL_ID: 3, CAPABLE_ID: 2}
+    # Both models are priced, so the money of the run is known, model by model.
+    assert result.report.price_known is True
+    spans = [
+        (event.payload["slot"], event.payload["model_id"])
+        for event in coordinator.events("run-test")
+        if event.event_type == "span.started" and event.payload.get("name") == "model.call"
+    ]
+    assert spans == [(slot, ROUTE[slot]) for slot in LIVE_SLOTS]
+
+
+def test_a_call_outside_the_route_is_refused_even_when_the_case_swallows_the_refusal() -> None:
+    """ADR-109: the triage and the policy search swallow their failures, so the refusal of the route is sticky.
+
+    A call that asks a slot for another model never reaches the provider, every later call is refused too, and the
+    run ends failed even though the case caught the refusal and answered.
+    """
+    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER).script_answer("one").script_answer("two")
+    vault = CredentialVault()
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+    refusals: list[BaseException] = []
+
+    def swallowing(caller: object, plan: LiveRunPlan) -> str:
+        """A case that asks the triage slot for the capable model and carries on, the way the triage does."""
+        try:
+            caller.complete(  # type: ignore[attr-defined]
+                ProviderRequest(model_id=CAPABLE_ID, messages=({"role": "user", "content": "?"},)), slot=SLOT_TRIAGE
+            )
+        except Exception as refusal:  # noqa: BLE001 - the case of the test swallows on purpose
+            refusals.append(refusal)
+        try:
+            caller.complete(  # type: ignore[attr-defined]
+                ProviderRequest(model_id="", messages=({"role": "user", "content": "?"},)), slot=SLOT_AGENT
+            )
+        except Exception as refusal:  # noqa: BLE001 - the case of the test swallows on purpose
+            refusals.append(refusal)
+        return "an answer that hides the refusal"
+
+    coordinator = _coordinator(adapter, vault, executor=swallowing, the_registry=routed_registry())
+    coordinator.start(_plan(handle.handle))
+    result = coordinator.wait("run-test", timeout=5.0)
+
+    assert result is not None
+    assert adapter.calls == []
+    assert [type(refusal) for refusal in refusals] == [RouteChanged, RouteChanged]
+    assert result.status == "failed"
+    assert "the route of a run may not change" in (result.error or "")
+    assert coordinator.events("run-test")[-1].event_type == "run.failed"
+
+
+def test_a_route_with_a_model_whose_price_is_unknown_is_refused_before_any_call() -> None:
+    """ADR-086, ADR-109: the cap of the money holds a routed run only when every model of the route is priced.
+
+    The allowlist of the test is the shipped one before the price of `gpt-4.1` was verified, and the refusal names
+    the model whose price is missing.
+    """
+    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER).script_answer("never")
+    vault = CredentialVault()
+    coordinator = _coordinator(
+        adapter, vault, executor=_one_call_per_slot, the_registry=ProviderRegistry([PRICED, UNPRICED_CAPABLE])
+    )
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+
+    with pytest.raises(PriceUnknown) as refused:
+        coordinator.start(_plan(handle.handle))
+
+    assert CAPABLE_ID in str(refused.value)
+    assert coordinator.status("run-test") is None
+    assert adapter.calls == []
+    assert adapter.access_checks == []
+
+
+def test_the_worst_case_of_the_money_prices_the_calls_left_at_the_dearest_model_of_the_route() -> None:
+    """FR-009, ADR-109: a call of a light slot may be followed by calls of the capable model.
+
+    The cap fits three calls of the light model and does not fit the light call followed by two calls of the
+    capable one, so the guard stops the run before the provider is called.
+    """
+    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER)
+    for _ in range(3):
+        adapter.script_answer("ok")
+    vault = CredentialVault()
+
+    def light_slots_only(caller: object, plan: LiveRunPlan) -> str:
+        """A case that speaks only through the slots of the light model."""
+        for slot in (SLOT_TRIAGE, SLOT_POLICY, SLOT_VERIFIER):
+            caller.complete(  # type: ignore[attr-defined]
+                ProviderRequest(model_id="", messages=({"role": "user", "content": "?"},)), slot=slot
+            )
+        return "done"
+
+    coordinator = _coordinator(adapter, vault, executor=light_slots_only, the_registry=routed_registry())
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+    budget = RunBudget(
+        max_model_calls=3,
+        max_tool_calls=4,
+        max_wall_seconds=30,
+        max_output_tokens=1000,
+        max_estimated_usd=Decimal("0.01"),
+    )
+
+    coordinator.start(_plan(handle.handle, budget=budget))
+    result = coordinator.wait("run-test", timeout=5.0)
+
+    assert result is not None
+    assert result.status == "failed"
+    assert result.report.cut_by == "max_estimated_usd"
+    assert adapter.calls == []
+
+
+def test_the_key_is_checked_against_every_model_of_the_route_before_the_first_paid_call() -> None:
+    """ADR-109: a key that cannot use a model of the route fails the run fast, naming the model.
+
+    The refusal is not a refusal of the key, so the bound of the failures of the credential does not move: the
+    same key keeps working for a route it can use.
+    """
+    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER).script_answer("never")
+    adapter.script_model_access(
+        CAPABLE_ID, ModelUnavailable(f"the key cannot use the model '{CAPABLE_ID}' (unauthorized api key {MARKER})")
+    )
+    vault = CredentialVault(max_failures=1)
+    coordinator = _coordinator(adapter, vault, executor=_one_call_per_slot, the_registry=routed_registry())
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+
+    coordinator.start(_plan(handle.handle))
+    result = coordinator.wait("run-test", timeout=5.0)
+
+    assert result is not None
+    assert result.status == "failed"
+    assert CAPABLE_ID in (result.error or "")
+    assert MARKER not in (result.error or "")
+    assert CAPABLE_ID in adapter.access_checks
+    assert adapter.calls == []
+    assert len(vault) == 1
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [RuntimeError("401 invalid api key"), RuntimeError("500 internal server error"), TimeoutError("read timed out")],
+)
+def test_a_check_that_fails_for_another_reason_never_counts_and_never_blames_the_model(failure: Exception) -> None:
+    """ADR-109: only an unambiguous invalid key counts, and a check that broke does not say the key lacks the model.
+
+    The fake raises what an adapter could not classify: a provider that broke, a timeout, or a text that only looks
+    like a refusal of the key. The run stops before the first paid call, the credential keeps its count, and the
+    message says that the check failed and not that the key cannot use the model.
+    """
+    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER).script_answer("never")
+    adapter.script_model_access(MODEL_ID, failure)
+    vault = CredentialVault(max_failures=1)
+    coordinator = _coordinator(adapter, vault, executor=_one_call_per_slot, the_registry=routed_registry())
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+
+    coordinator.start(_plan(handle.handle))
+    result = coordinator.wait("run-test", timeout=5.0)
+
+    assert result is not None
+    assert result.status == "failed"
+    assert MODEL_ID in (result.error or "")
+    assert "could not be checked" in (result.error or "")
+    assert "cannot use" not in (result.error or "")
+    assert adapter.calls == []
+    assert len(vault) == 1
+
+
+def _openai_error(status: int, body: dict[str, object]) -> Exception:
+    """An error of the client of OpenAI with the status and the body of the answer, built by hand.
+
+    The shapes were not observed with a real key in this repository: they follow the error classes of the client and
+    the bodies OpenAI documents for a wrong key and for a restricted key without a scope.
+    """
+    import httpx
+    import openai
+
+    request = httpx.Request("GET", "https://api.openai.com/v1/models/gpt-4.1")
+    response = httpx.Response(status, request=request)
+    kind = {401: openai.AuthenticationError, 403: openai.PermissionDeniedError, 404: openai.NotFoundError}[status]
+    return kind(f"{body.get('message')} {MARKER}", response=response, body=body)
+
+
+# The bodies of the answers of the list of the models. A restricted key without the scope `api.model.read` may still
+# call the model, so the check says nothing about it.
+MISSING_SCOPE = {
+    "message": "You have insufficient permissions for this operation. Missing scopes: api.model.read.",
+    "type": "invalid_request_error",
+    "code": None,
+}
+INVALID_KEY = {"message": "Incorrect API key provided.", "type": "invalid_request_error", "code": "invalid_api_key"}
+NOT_FOUND = {
+    "message": "The model `gpt-4.1` does not exist or you do not have access to it.",
+    "type": "invalid_request_error",
+    "code": "model_not_found",
+}
+
+
+def _real_adapter_answering(monkeypatch: pytest.MonkeyPatch, error: Exception | None) -> list[str]:
+    """The list of the models of the real adapter answers the error, or the model when there is none."""
+    from openai.resources.models import Models
+
+    asked: list[str] = []
+
+    def retrieve(self: object, model: str, **_: object) -> object:
+        asked.append(model)
+        if error is not None:
+            raise error
+        return {"id": model}
+
+    monkeypatch.setattr(Models, "retrieve", retrieve)
+    return asked
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [(401, MISSING_SCOPE), (403, MISSING_SCOPE), (403, {"message": "Forbidden.", "type": "invalid_request_error"})],
+)
+def test_a_key_that_may_not_read_the_list_of_the_models_is_not_refused(
+    monkeypatch: pytest.MonkeyPatch, status: int, body: dict[str, object]
+) -> None:
+    """ADR-109: reading a model is not calling it, so a key without the scope keeps working, as before the check.
+
+    The check is unavailable for that model, and the first paid call of the slot is the check, as it was before.
+    """
+    from ledgerlens.byok.adapter import LangChainProviderAdapter
+
+    asked = _real_adapter_answering(monkeypatch, _openai_error(status, body))
+
+    LangChainProviderAdapter("openai", MARKER).check_model_access(CAPABLE_ID)
+
+    assert asked == [CAPABLE_ID]
+
+
+def _run_with_the_real_adapter(monkeypatch: pytest.MonkeyPatch, error: Exception) -> tuple[object, CredentialVault]:
+    """A routed run whose adapter is the real one, with the list of the models answering the error."""
+    from ledgerlens.byok.adapter import LangChainProviderAdapter
+
+    _real_adapter_answering(monkeypatch, error)
+    vault = CredentialVault(max_failures=1)
+    coordinator = _coordinator(
+        LangChainProviderAdapter("openai", MARKER),
+        vault,
+        executor=_one_call_per_slot,
+        the_registry=routed_registry(),
+    )
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+    coordinator.start(_plan(handle.handle))
+    return coordinator.wait("run-test", timeout=5.0), vault
+
+
+def test_an_invalid_key_answered_by_the_list_of_the_models_counts_a_failure_of_the_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FR-023: the code `invalid_api_key` is the one unambiguous refusal of the key, and the key dies sooner."""
+    result, vault = _run_with_the_real_adapter(monkeypatch, _openai_error(401, INVALID_KEY))
+
+    assert result is not None
+    assert result.status == "failed"
+    assert MARKER not in (result.error or "")
+    assert len(vault) == 0
+
+
+def test_a_model_the_list_does_not_hold_stops_the_run_and_never_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ADR-109: a `404` is a model out of reach of the project: the run stops, named, and the key keeps its count."""
+    result, vault = _run_with_the_real_adapter(monkeypatch, _openai_error(404, NOT_FOUND))
+
+    assert result is not None
+    assert result.status == "failed"
+    assert "cannot use the model" in (result.error or "")
+    assert MARKER not in (result.error or "")
+    assert len(vault) == 1
+
+
+def test_the_refusal_of_a_model_out_of_reach_carries_no_chain_of_the_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    """FR-018: the refusal is built after the error of the provider is gone, so no cause and no context carry it."""
+    from ledgerlens.byok.adapter import LangChainProviderAdapter
+
+    _real_adapter_answering(monkeypatch, _openai_error(404, NOT_FOUND))
+
+    with pytest.raises(ModelUnavailable) as refused:
+        LangChainProviderAdapter("openai", MARKER).check_model_access(CAPABLE_ID)
+
+    assert CAPABLE_ID in str(refused.value)
+    assert refused.value.__cause__ is None
+    assert refused.value.__context__ is None
+
+
+def test_the_real_adapter_lets_a_model_the_key_can_use_through(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ADR-109: a model the list of the models answers is a model the run may call."""
+    from ledgerlens.byok.adapter import LangChainProviderAdapter
+
+    asked = _real_adapter_answering(monkeypatch, None)
+
+    LangChainProviderAdapter("openai", MARKER).check_model_access(MODEL_ID)
+
+    assert asked == [MODEL_ID]

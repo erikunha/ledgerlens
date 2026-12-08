@@ -66,8 +66,9 @@ Each tool result can supply an evidence ID for the final answer.
 
 Deterministic checks validate claims against evidence, including money and dates. Claims can be supported,
 contradicted or marked as having insufficient evidence. The workflow can flag uncertain results for human review.
-In live OpenAI mode, the selected model also checks claims against the cited text using the visitor's key.
-These verification calls share the investigation budget. The scripted demo works without a key.
+In live OpenAI mode, LedgerLens routes each step to a model: GPT-4.1 mini plans, rewrites policy searches and
+checks claims against the cited text; GPT-4.1 writes the SQL and the answer. These calls use the visitor's key and
+share the investigation budget. The scripted demo works without a key.
 """
     )
     st.markdown(

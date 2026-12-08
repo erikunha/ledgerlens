@@ -4,14 +4,20 @@ Why it exists: the routes of the live mode need something that holds a run toget
 server resolves it, builds the client of the provider, calls a real model inside a budget, writes a trace and tells
 the visitor what the run consumed. The domain holds the rules (the vault, the registry, the budget, the adapter);
 this module holds the wiring, and the wiring is where the promise of the live mode is kept: one run, one credential,
-one client, one budget, one trace.
+one client, one budget, one trace, one route.
 
 What it guarantees:
 
 * the run carries the mode `live_agent` and never `recorded_replay` (FR-024);
 * every run ends with exactly one terminal trace event, whatever the reason, whatever the case raised and whatever the
   preamble raised before the case even started (FR-020, SC-006);
-* the trace carries the provider and the identifier of the model (FR-026);
+* the server routes the run and the visitor chooses no model: the route, the model of each slot, is resolved from the
+  allowlist when the run is admitted, it is frozen for the whole run, and the trace, the result and the state of the
+  run carry it with the decisions of the router and the selection `server_routed` (FR-026, ADR-109);
+* a route with a model whose price was never verified is refused before any call, because the cap of the money holds
+  a routed run only when every model of the route is priced (ADR-086, ADR-109);
+* the key of the run is checked against every model of the route before the first paid call, and a model the key
+  cannot use ends the run with the name of the model (ADR-109);
 * the budget of the request lives in the `RunContext` of the run, and the coordinator is the only thing that
   enforces it (FR-025, FR-009);
 * the cap of the money holds the run before the provider is called, and the estimate of the check is the worst case
@@ -23,8 +29,9 @@ What it guarantees:
 * the cancellation stops the calls that have not started and says that the cancellation of a call already in flight
   is a best effort and not a guarantee (FR-019, SC-010);
 * a provider that times out ends the run, and the partial trace stays visible (FR-032);
-* a call whose model differs from the model of the run is refused, because a run that compared two models under one
-  identifier would make its own trace lie (FR-013);
+* a call whose model is not the model of its slot in the route is refused before the provider is called, and the
+  refusal sticks: every later call is refused and the run ends failed, even when a layer of the agent swallowed the
+  refusal, because the trace of a run that ran outside its route would lie (FR-013, ADR-109);
 * only a refusal of the key counts as a failure of the credential: a provider that is busy or that breaks does not
   drop a key that works, and a free text of an upstream failure that talks about a permission and not about the key
   does not drop it either (FR-023);
@@ -67,13 +74,30 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Protocol
 from weakref import WeakValueDictionary
 
-from ledgerlens.byok.adapter import ProviderAdapter, ProviderRequest, ProviderResponse, build_adapter
+from ledgerlens.agents.routing import (
+    LIVE_SLOTS,
+    SLOT_AGENT,
+    RoutingDecision,
+    RoutingError,
+    budget_of,
+    candidates_of,
+    slot_task,
+)
+from ledgerlens.agents.routing import route as route_the_slots
+from ledgerlens.byok.adapter import (
+    AccessCheckFailed,
+    ProviderAdapter,
+    ProviderRequest,
+    ProviderResponse,
+    build_adapter,
+)
 from ledgerlens.byok.budget import BudgetCoordinator, BudgetExceededError, CostReport
-from ledgerlens.byok.errors import ByokError, CredentialRefused
-from ledgerlens.byok.registry import ModelProfile, ProviderRegistry, required_capabilities
+from ledgerlens.byok.errors import ByokError, CapabilityMissing, CredentialRefused
+from ledgerlens.byok.registry import ModelNotAllowed, ProviderRegistry, required_capabilities
 from ledgerlens.byok.vault import CredentialVault
 from ledgerlens.config import offline
 from ledgerlens.observability.trace_event import (
@@ -93,27 +117,42 @@ __all__ = [
     "COMPLETED",
     "DEFAULT_PLANNED_OUTPUT_TOKENS",
     "FAILED",
+    "LIVE_CASCADE",
     "LIVE_MODE",
+    "MODEL_SELECTION",
     "RUNNING",
     "CaseExecutor",
     "LiveRunCoordinator",
     "LiveModeOffline",
     "LiveRunError",
     "LiveRunPlan",
+    "LiveRoute",
     "LiveRunResult",
     "ModelCaller",
-    "ModelChanged",
+    "PriceUnknown",
+    "RouteChanged",
     "ProviderTimeout",
     "RunCancelled",
     "default_executor",
     "remove_the_ledger_file",
     "remove_the_ledger_of_the_run",
-    "resolve_profile",
+    "resolve_live_route",
+    "validate_live_route",
 ]
 
 # The mode of a run of the live mode. A replay is a replay and the deterministic sandbox is the sandbox: neither one
 # is ever labelled live (FR-024).
 LIVE_MODE = "live_agent"
+
+# How the models of a live run were chosen: by the router of the server, never by the visitor (ADR-109).
+MODEL_SELECTION = "server_routed"
+
+# The cascade of the live run, from the lightest model to the most capable (ADR-078, ADR-109). It is code and not
+# configuration: the visitor chooses no model, and an override of the environment would let a deployment run a route
+# nobody measured. The route is the cascade among the models the allowlist enables, so the shipped allowlist sends
+# the plan, the rewrite of the policy search and the check of the claims to `gpt-4.1-mini` and the statement and
+# the answer to `gpt-4.1`.
+LIVE_CASCADE: tuple[str, ...] = ("gpt-4.1-mini", "gpt-4.1")
 
 # The number of characters that one token of a text is worth. The rule is rough and it is only used to plan the
 # tokens of a call, never to report them: the observed tokens are the ones the provider counted (FR-010).
@@ -260,14 +299,116 @@ class ProviderTimeout(LiveRunError):
     reason = "the provider did not answer in time"
 
 
-class ModelChanged(LiveRunError):
-    """The model of a run may not change in the middle of it (FR-013).
+class RouteChanged(LiveRunError):
+    """The route of a run may not change in the middle of it (FR-013, ADR-109).
 
-    Why a new run is the answer: a run that changed its model would compare two models under one identifier, and the
-    trace of the run would lie about what ran. A new run identifier is what separates the two.
+    Why a new run is the answer: a run that changed the model of a slot would compare two routes under one
+    identifier, and the trace of the run would lie about what ran. A new run identifier is what separates the two.
+    A call that asks a slot for a model the route does not give it is the same change, and it is refused the same way.
     """
 
-    reason = "the model of a run may not change"
+    reason = "the route of a run may not change"
+
+
+class PriceUnknown(ModelNotAllowed):
+    """The route runs a model whose price was never verified, so the run is refused before any call (ADR-086).
+
+    Why the refusal and not a run with an unknown money: the cap of the money is the promise to the visitor, and a cap
+    that cannot price one model of the route cannot hold the run. The model is named, because it comes from the route
+    of the server and never from the visitor.
+    """
+
+    reason = "the route runs a model whose price was never verified"
+
+
+@dataclass(frozen=True)
+class LiveRoute:
+    """The route of a live run: the provider, the model of each slot and the decisions of the router (ADR-109).
+
+    Why the route is a value: it is resolved once, when the run is admitted, and it is frozen for the whole run. Two
+    routes are the same route when they send every slot to the same model of the same provider, whatever the words
+    of the decisions say, so the decisions are carried and not compared.
+    """
+
+    provider: str
+    slots: Mapping[str, str]
+    decisions: Mapping[str, RoutingDecision] = field(default_factory=dict, compare=False)
+
+    def __post_init__(self) -> None:
+        # The route is frozen: a mapping that a caller still holds could change the route under a running run.
+        object.__setattr__(self, "slots", MappingProxyType(dict(self.slots)))
+        object.__setattr__(self, "decisions", MappingProxyType(dict(self.decisions)))
+
+    def model_ids(self) -> tuple[str, ...]:
+        """The models of the route, each once, in the order of the slots."""
+        return tuple(dict.fromkeys(self.slots.values()))
+
+    def decisions_as_contract(self) -> dict[str, dict[str, Any]]:
+        """The decisions of the router, slot by slot, as the trace and the state of the run carry them."""
+        return {slot: decision.to_dict() for slot, decision in self.decisions.items()}
+
+
+def resolve_live_route(
+    registry: ProviderRegistry,
+    *,
+    variant: str | None = None,
+    case_id: str = "live-run",
+    budget: Any = None,
+) -> LiveRoute:
+    """The route of a live run, chosen by the router of the server among the models the allowlist enables (ADR-109).
+
+    The cascade is `LIVE_CASCADE` restricted to the catalog of the allowlist, and the router gives every slot of the
+    live run the lightest model that reaches the level of its task. The route is then checked like any other route:
+    the allowlist, the capabilities and the prices.
+    """
+    catalog = {profile.model_id: profile for profile in registry.catalog()}
+    cascade = [model_id for model_id in LIVE_CASCADE if model_id in catalog]
+    if not cascade:
+        raise ModelNotAllowed("no model of the live route is in the allowlist of the server, so the run is refused")
+    try:
+        decisions = route_the_slots(
+            candidates_of(cascade, catalog),
+            case_id=case_id,
+            case_type=LIVE_MODE,
+            budget=budget_of(budget),
+            slots=LIVE_SLOTS,
+        )
+    except RoutingError as refusal:
+        raise CapabilityMissing(str(refusal)) from None
+    route = LiveRoute(
+        provider=catalog[cascade[0]].provider,
+        slots={slot: decision.chosen_model for slot, decision in decisions.items()},
+        decisions=decisions,
+    )
+    validate_live_route(registry, route, variant=variant)
+    return route
+
+
+def validate_live_route(registry: ProviderRegistry, route: LiveRoute, *, variant: str | None = None) -> None:
+    """Refuse a route the server may not run, before anything is spent (FR-015, FR-027, ADR-086, ADR-109).
+
+    Every slot of the live run has a model, every model is in the allowlist and has the capability of its slot, the
+    model of the answer has the capability of the variant, the route speaks to one provider, because the run holds
+    one key, and every model is priced, because the cap of the money has to price every call.
+    """
+    missing = [slot for slot in LIVE_SLOTS if slot not in route.slots]
+    if missing or set(route.slots) - set(LIVE_SLOTS):
+        raise ModelNotAllowed("the route does not name exactly one model for every slot of the run, so it is refused")
+    providers = set()
+    for slot, model_id in route.slots.items():
+        profile = registry.require(model_id)
+        registry.require_capabilities(profile, slot_task(slot).capabilities)
+        if slot == SLOT_AGENT:
+            registry.require_capabilities(profile, required_capabilities(variant or "C"))
+        providers.add(profile.provider)
+    if providers != {route.provider}:
+        raise ModelNotAllowed("the route speaks to more than one provider, and a run holds one key")
+    for model_id in route.model_ids():
+        if registry.price_for(model_id) is None:
+            raise PriceUnknown(
+                f"the price of the model '{model_id}' was never verified, so the cap of the money cannot hold the run "
+                "and the run is refused"
+            )
 
 
 class LiveModeOffline(LiveRunError):
@@ -284,9 +425,9 @@ class LiveModeOffline(LiveRunError):
 class LiveRunPlan:
     """What a run needs to know before it starts.
 
-    The plan carries the identifier of the model and not the model itself: the coordinator resolves the identifier
-    against the allowlist of the registry, so a request that skips the interface is refused exactly like one that
-    goes through it (FR-016, FR-027).
+    The plan carries no model chosen by the visitor. It may carry the route the facade resolved when it admitted the
+    run, and the coordinator checks that route against the allowlist again; a plan without a route gets the route of
+    the server (FR-016, FR-027, ADR-109).
 
     The plan carries the ledger of the visitor: the file the tools of the agent read, with the branch, the revision
     and the canonical hash of the state it holds. A plan without a ledger is a plan of a run that has no ledger of the
@@ -296,7 +437,6 @@ class LiveRunPlan:
 
     run_id: str
     session_id: str
-    model_profile_id: str
     credential_handle: str
     question: str
     budget: RunBudget
@@ -307,6 +447,7 @@ class LiveRunPlan:
     variant: str | None = None
     messages: tuple[Mapping[str, str], ...] = ()
     ledger: LedgerView | None = None
+    route: LiveRoute | None = None
 
 
 @dataclass(frozen=True)
@@ -324,8 +465,9 @@ class LiveRunResult:
     error: str | None
     report: CostReport
     provider: str
-    model_profile_id: str
-    model_id: str
+    route: Mapping[str, str]
+    decisions: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    model_selection: str = MODEL_SELECTION
     context: RunContext | None = None
     best_effort: bool = False
     events: tuple[TraceEvent, ...] = ()
@@ -346,7 +488,7 @@ class CaseExecutor(Protocol):
 
 
 def default_executor(caller: ModelCaller, plan: LiveRunPlan) -> str:
-    """The default case: one call to the model of the run, with the question of the request.
+    """The default case: one call to the model of the answer, with the question of the request.
 
     Why the question alone: the seam exists so that the agent of the demo can be plugged in later, and the default
     case has to be honest about what it does. It asks the model and returns what the model answered.
@@ -356,26 +498,16 @@ def default_executor(caller: ModelCaller, plan: LiveRunPlan) -> str:
     return response.content
 
 
-def resolve_profile(registry: ProviderRegistry, model_profile_id: str, *, variant: str | None = None) -> ModelProfile:
-    """The profile of the allowlist that the run may use, or a refusal that names the reason.
-
-    The identifier is resolved against the server side allowlist and never against the text of the request, and a
-    profile that lacks the capability the variant needs is refused with the capability named instead of being
-    replaced by another model (FR-015, FR-016, FR-027).
-    """
-    profile = registry.require(model_profile_id)
-    registry.require_capabilities(profile, required_capabilities(variant or "C"))
-    return profile
-
-
 class ModelCaller:
     """The way a run talks to the provider and to the tools: every call is reserved, counted, traced and cancellable.
 
     Why the reservation happens here and not in the case: the cap has to be checked before the money of the visitor
     is spent, and the case is code that a future agent writes (FR-009).
 
-    Why the model of the call is compared with the model of the run: a run that asked the provider for another model
-    would compare two models under one identifier, and the trace of the run would lie about what ran (FR-013).
+    Why the model of the call is compared with the route of the run: a slot that asked the provider for another
+    model would run outside the route, and the trace of the run would lie about what ran (FR-013, ADR-109). The
+    refusal sticks, because the triage and the policy search of the agent swallow their failures, and a refusal
+    that a layer swallowed must still end the run.
 
     Why the plan of the output tokens never promises more than the cap still allows: the size of the answer is not
     known before the call, so a plan that promised more would stop the run before it ever reaches the provider, and
@@ -390,7 +522,7 @@ class ModelCaller:
         trace: TraceEventStream,
         cancel: threading.Event,
         provider: str,
-        model_id: str,
+        route: LiveRoute,
         call_timeout: Callable[[], float | None],
         max_output_tokens: int | None = None,
         on_provider_failure: Callable[[BaseException], None] | None = None,
@@ -402,7 +534,10 @@ class ModelCaller:
         self._trace = trace
         self._cancel = cancel
         self._provider = provider
-        self._model_id = model_id
+        self._route = route
+        # The refusal of a call outside the route, once one happened. Every later call raises it again, and the
+        # coordinator ends the run with it even when the case swallowed it (ADR-109).
+        self.refusal: RouteChanged | None = None
         self._call_timeout = call_timeout
         self._max_output_tokens = max_output_tokens
         self._on_provider_failure = on_provider_failure
@@ -429,9 +564,16 @@ class ModelCaller:
         return self._budget
 
     @property
-    def model_id(self) -> str:
-        """The model of the run, the one the request may not change (FR-013)."""
-        return self._model_id
+    def route(self) -> LiveRoute:
+        """The route of the run, the one a request may not change (FR-013, ADR-109)."""
+        return self._route
+
+    def model_of(self, slot: str) -> str:
+        """The model the route gives a slot, or the sticky refusal when the route has no such slot."""
+        model_id = self._route.slots.get(slot)
+        if model_id is None:
+            self._refuse(f"the route of the run has no slot '{slot}'")
+        return model_id  # type: ignore[return-value]
 
     @property
     def provider(self) -> str:
@@ -443,23 +585,21 @@ class ModelCaller:
         """True when the visitor asked for the end of the run."""
         return self._cancel.is_set()
 
-    def complete(self, request: ProviderRequest) -> ProviderResponse:
-        """One call of the provider, inside the budget of the run.
+    def complete(self, request: ProviderRequest, *, slot: str | None = None) -> ProviderResponse:
+        """One call of the provider for a slot of the route, inside the budget of the run.
 
-        The order is the promise of the budget: the model is checked, the call is reserved, the call happens, and the
-        observed tokens are recorded after it, because the provider is the only one who knows what the call really
-        cost (FR-009, FR-010, FR-013).
+        The order is the promise of the budget: the model is checked against the route, the call is reserved, the
+        call happens, and the observed tokens are recorded after it, because the provider is the only one who knows
+        what the call really cost (FR-009, FR-010, FR-013).
+
+        A call that names a slot runs the model the route gives that slot. A call that names no slot is a call of the
+        answer when it names no model, and it may name any model of the route otherwise (ADR-109).
         """
         if self._cancel.is_set():
             raise RunCancelled("the run was cancelled before the call to the provider started")
-        model_id = request.model_id or self._model_id
-        if model_id != self._model_id:
-            # The refusal happens before the reservation, so the money of the visitor is not spent on a call that
-            # the model of the run does not allow (FR-013).
-            raise ModelChanged(
-                f"the run runs the model '{self._model_id}', and the model of a run may not change: the call asked "
-                f"for '{model_id}'"
-            )
+        if self.refusal is not None:
+            raise self.refusal
+        model_id = self._model_of_the_call(request, slot)
         planned_input, planned_output = self._plan_of(request)
         self._budget.reserve_model_call(
             model_id,
@@ -475,12 +615,13 @@ class ModelCaller:
         self._trace.emit(
             TraceEventDraft(
                 "span.started",
-                self._payload({"name": "model.call", "provider": self._provider, "model_id": model_id}),
+                self._payload({"name": "model.call", "provider": self._provider, "slot": slot, "model_id": model_id}),
             )
         )
         self.in_flight = True
         try:
-            response = self._call(request)
+            # The provider is asked for the model of the route, also when the case named no model.
+            response = self._call(replace(request, model_id=model_id))
         finally:
             self.in_flight = False
         self._budget.record_model_usage(
@@ -495,6 +636,7 @@ class ModelCaller:
                     {
                         "name": "model.call",
                         "provider": self._provider,
+                        "slot": slot,
                         "model_id": model_id,
                         "input_tokens": response.input_tokens,
                         "output_tokens": response.output_tokens,
@@ -505,6 +647,30 @@ class ModelCaller:
         )
         self._emit_counters()
         return response
+
+    def _model_of_the_call(self, request: ProviderRequest, slot: str | None) -> str:
+        """The model of a call, or the sticky refusal when the call is outside the route (FR-013, ADR-109).
+
+        The refusal happens before the reservation, so the money of the visitor is not spent on a call that the route
+        of the run does not allow.
+        """
+        if slot is None:
+            if not request.model_id:
+                return self.model_of(SLOT_AGENT)
+            if request.model_id not in self._route.model_ids():
+                self._refuse(f"the call asked for '{request.model_id}', which is not a model of the route")
+            return request.model_id
+        expected = self.model_of(slot)
+        if request.model_id and request.model_id != expected:
+            self._refuse(
+                f"the route sends the slot '{slot}' to '{expected}', and the call asked for '{request.model_id}'"
+            )
+        return expected
+
+    def _refuse(self, detail: str) -> None:
+        """Remember the refusal of a call outside the route and raise it (ADR-109)."""
+        self.refusal = RouteChanged(f"{detail}: start a new run with a new run identifier")
+        raise self.refusal
 
     def call_tool(self, name: str, tool: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
         """Runs one call of a tool, inside the budget of the run.
@@ -660,7 +826,8 @@ class _Run:
     """The state of a run inside the coordinator: the plan, the status and the flags of the cancellation."""
 
     plan: LiveRunPlan
-    profile: ModelProfile
+    # The route of this run, frozen when the run was admitted (ADR-109).
+    route: LiveRoute
     # The case of this run. It travels with the run, because a run that answered with another case would answer a
     # question that nobody asked (ADR-038).
     case: CaseExecutor
@@ -739,9 +906,9 @@ class LiveRunCoordinator:
     def start(self, plan: LiveRunPlan, *, case: CaseExecutor | None = None) -> LiveRunResult | None:
         """Starts a run and answers what is known about it right now.
 
-        The model of the run is resolved before the thread starts, so a model that is not in the allowlist is
-        refused before anything happens (FR-027). The answer is None while the run is running: the run itself
-        answers when it is over.
+        The route of the run is resolved and checked before the thread starts, so a route with a model outside the
+        allowlist or without a verified price is refused before anything happens (FR-027, ADR-086, ADR-109). The
+        answer is None while the run is running: the run itself answers when it is over.
 
         The case of the run travels with the run: a caller that gives a case gets that case, and a caller that
         gives none gets the case this coordinator was built with. The coordinator is never rewritten, so the
@@ -759,7 +926,13 @@ class LiveRunCoordinator:
                 "the replay and the sandbox keep working exactly as before"
             )
         try:
-            profile = resolve_profile(self._registry, plan.model_profile_id, variant=plan.variant)
+            if plan.route is None:
+                route = resolve_live_route(
+                    self._registry, variant=plan.variant, case_id=plan.run_id, budget=plan.budget
+                )
+            else:
+                route = plan.route
+                validate_live_route(self._registry, route, variant=plan.variant)
         except ByokError:
             # The run never starts, so the file of the ledger of the run goes away with it (ADR-038).
             remove_the_ledger_of_the_run(plan.ledger)
@@ -767,15 +940,15 @@ class LiveRunCoordinator:
         with self.session_lock(plan.session_id), self._lock:
             existing = self._runs.get(plan.run_id)
             if existing is not None:
-                if existing.profile.profile_id != profile.profile_id:
+                if existing.route != route:
                     # This run never starts, and the file of the ledger of the request goes away with it (ADR-038).
                     remove_the_ledger_of_the_run(plan.ledger)
-                    raise ModelChanged(
-                        f"the run '{plan.run_id}' runs the model '{existing.profile.profile_id}', and the model of a "
-                        "run may not change: start a new run with a new run identifier"
+                    raise RouteChanged(
+                        f"the run '{plan.run_id}' runs the route {dict(existing.route.slots)}, and the route of a run "
+                        "may not change: start a new run with a new run identifier"
                     )
                 return existing.result
-            run = _Run(plan=plan, profile=profile, case=case if case is not None else self._executor)
+            run = _Run(plan=plan, route=route, case=case if case is not None else self._executor)
             self._runs[plan.run_id] = run
         thread = threading.Thread(target=self._execute, args=(run,), name="ledgerlens-live-run", daemon=True)
         run.thread = thread
@@ -877,7 +1050,7 @@ class LiveRunCoordinator:
         lives and scrubs with it (FR-018, SC-001).
         """
         plan = run.plan
-        profile = run.profile
+        route = run.route
         # The trace of the run exists before anything else, so that every path of the run leaves a terminal event.
         trace = TraceEventStream(plan.run_id, self._sink, mode=LIVE_MODE)
         status = FAILED
@@ -894,7 +1067,6 @@ class LiveRunCoordinator:
                 account_id=plan.account_id,
                 branch_id=plan.sandbox_id,
                 branch_revision=plan.expected_revision,
-                model_profile_id=profile.profile_id,
                 budget=plan.budget,
             )
             budget = BudgetCoordinator(plan.budget, self._registry, clock=self._clock)
@@ -904,9 +1076,11 @@ class LiveRunCoordinator:
                     "run.started",
                     self._scrub_payload(
                         {
-                            "provider": profile.provider,
-                            "model_profile_id": profile.profile_id,
-                            "model_id": profile.model_id,
+                            "provider": route.provider,
+                            # The server chose the model of every slot, and the trace says which and why (ADR-109).
+                            "model_selection": MODEL_SELECTION,
+                            "route": dict(route.slots),
+                            "decisions": route.decisions_as_contract(),
                             "account_id": plan.account_id,
                             "scenario_id": plan.scenario_id,
                             "variant": plan.variant,
@@ -937,14 +1111,14 @@ class LiveRunCoordinator:
             # a credential that is gone, and a run whose credential was dropped in the middle of it still has to be
             # safe (FR-018, SC-001).
             run.secret = secret
-            adapter = self._adapter_factory(profile.provider, secret.text)
+            adapter = self._adapter_factory(route.provider, secret.text)
             caller = ModelCaller(
                 adapter=adapter,
                 budget=budget,
                 trace=trace,
                 cancel=run.cancel,
-                provider=profile.provider,
-                model_id=profile.model_id,
+                provider=route.provider,
+                route=route,
                 call_timeout=lambda: self._timeout_of(run, budget),
                 max_output_tokens=plan.budget.max_output_tokens,
                 on_provider_failure=lambda failure: self._record_the_failure_of_the_credential(run, failure),
@@ -954,7 +1128,12 @@ class LiveRunCoordinator:
                 ),
             )
             run.caller = caller
+            self._check_the_access_of_the_key(run, adapter, route)
             answer = run.case(caller, plan)
+            if caller.refusal is not None:
+                # A call left the route and a layer of the agent swallowed the refusal: the run still ends failed,
+                # because its answer was written by a run that did not keep its route (ADR-109).
+                raise caller.refusal
             if run.cancel.is_set():
                 # The visitor asked for the end of the run while the last call was at the provider. The run stops
                 # and it says so, because the answer of a run that the visitor stopped is not the answer of a run
@@ -975,7 +1154,7 @@ class LiveRunCoordinator:
         except ByokError as refusal:
             status = FAILED
             error = self._scrub(str(refusal), run)
-        except ModelChanged as changed:
+        except RouteChanged as changed:
             status = FAILED
             error = self._scrub(str(changed), run)
         except BaseException as failure:  # noqa: BLE001 - the run ends with a reason and never crashes the process
@@ -1010,9 +1189,9 @@ class LiveRunCoordinator:
                 answer=self._scrub(answer, run),
                 error=error,
                 report=report,
-                provider=profile.provider,
-                model_profile_id=profile.profile_id,
-                model_id=profile.model_id,
+                provider=route.provider,
+                route=dict(route.slots),
+                decisions=route.decisions_as_contract(),
                 context=context,
                 best_effort=run.best_effort,
                 events=tuple(self._sink.read_from(plan.run_id, 0, 1000)),
@@ -1029,6 +1208,33 @@ class LiveRunCoordinator:
             # The case forgets the run when the run ends: the case holds a context and bridges for every run
             # it ever served, and a long lived process would grow without end (ADR-038).
             _forget_the_run(run.case, plan.run_id)
+
+    def _check_the_access_of_the_key(self, run: _Run, adapter: ProviderAdapter, route: LiveRoute) -> None:
+        """Check that the key may use every model of the route, before the first paid call (ADR-109).
+
+        Why before the first call: a key whose project cannot use the capable model would fail in the middle of the
+        run, after the calls of the light model were paid. The run fails fast and names the model instead.
+
+        Why only an invalid key counts: reading a model is not calling it, and the bound of the failures drops keys
+        that do not work (FR-023). A model out of reach is not the fault of the key, and a check that broke says
+        nothing about it, so only the unambiguous refusal of the key, `CredentialRefused`, counts. The adapter
+        decides which answer is which; an error the adapter did not classify stops the run without blaming the key
+        or the model.
+        """
+        for model_id in route.model_ids():
+            if run.cancel.is_set():
+                raise RunCancelled("the run was cancelled before the access of the key was checked")
+            try:
+                adapter.check_model_access(model_id)
+            except CredentialRefused as refused:
+                self._record_the_failure_of_the_credential(run, refused)
+                raise
+            except ByokError:
+                raise
+            except Exception as failure:  # noqa: BLE001 - an adapter that broke stops the run with a reason
+                raise AccessCheckFailed(
+                    f"the model '{model_id}' could not be checked: {type(failure).__name__}: {failure}"
+                ) from None
 
     def _record_the_failure_of_the_credential(self, run: _Run, error: BaseException) -> None:
         """Counts a failure of the credential of the run, so a key that does not work dies sooner (FR-023).
@@ -1065,9 +1271,14 @@ class LiveRunCoordinator:
         Why the check is before the call: the money of the visitor is spent when the provider answers and not
         before, so a check that comes after the call is a report of a bill and not a cap (FR-009, FR-010).
 
+        Why the calls that are left are priced at the dearest model of the route: the run does not know which slot
+        speaks next, and a call of a light slot may be followed by calls of the capable model. The call that is about
+        to happen is priced at its own model, and every call after it at the most expensive model of the route
+        (ADR-109).
+
         Why the price of the registry is the only number here: the money is computed by the code and never by the
-        model, and a model without a verified price makes the money of the run unknown instead of estimated
-        (FR-010, FR-011).
+        model. Every model of the route was priced when the run was admitted, so a price that is missing here is a
+        route the server never checked, and the run stops instead of spending money it cannot count (ADR-086).
 
         Why a run without a cap of the calls stops: a cap of the money bounds a run only when the number of the calls
         is bounded. A run without that cap has no worst case, so the money of the visitor cannot be promised to stay
@@ -1075,10 +1286,6 @@ class LiveRunCoordinator:
         """
         cap = run.plan.budget.max_estimated_usd
         if cap is None:
-            return
-        if self._registry.price_for(model_id) is None:
-            # The price of the model is not known, so the cap of the money is not authoritative and the other caps
-            # of the run hold the execution instead (FR-011).
             return
         if run.plan.budget.max_model_calls is None:
             raise BudgetExceededError(
@@ -1093,15 +1300,24 @@ class LiveRunCoordinator:
         output_cap = run.plan.budget.max_output_tokens
         if output_cap is None:
             output_cap = DEFAULT_PLANNED_OUTPUT_TOKENS
-        one_call = self._registry.estimate_usd(model_id, input_tokens=planned_input, output_tokens=output_cap)
-        if one_call is None:
-            return
-        # The call that is about to happen and the calls that the cap of the calls still allows. The cap of the calls
-        # is read again here because the plan of the run is read again here, and the guard runs before every call.
-        calls_left = 1
-        if run.plan.budget.max_model_calls is not None:
-            calls_left += max(0, run.plan.budget.max_model_calls - report.model_calls)
-        worst = committed + one_call * calls_left
+        prices = {
+            name: self._registry.estimate_usd(name, input_tokens=planned_input, output_tokens=output_cap)
+            for name in {model_id, *run.route.model_ids()}
+        }
+        unpriced = sorted(name for name, price in prices.items() if price is None)
+        if unpriced:
+            raise BudgetExceededError(
+                "max_estimated_usd",
+                f"the price of the model '{unpriced[0]}' is unknown, so the cap of {cap} US$ cannot hold the call "
+                "and the run stops",
+            )
+        one_call = prices[model_id]
+        dearest = max(prices[name] for name in run.route.model_ids())  # type: ignore[type-var]
+        # The call that is about to happen, at its own model, and the calls that the cap of the calls still allows,
+        # at the dearest model of the route. The cap of the calls is read again here because the guard runs before
+        # every call. The reservation of this call is already counted, so what is left is the cap minus the calls.
+        calls_after = max(0, run.plan.budget.max_model_calls - report.model_calls)
+        worst = committed + one_call + dearest * calls_after  # type: ignore[operator]
         if worst > cap:
             raise BudgetExceededError(
                 "max_estimated_usd",

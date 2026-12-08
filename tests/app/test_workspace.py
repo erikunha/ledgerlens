@@ -93,7 +93,7 @@ def test_paid_turns_keep_edited_questions_answers_and_account(monkeypatch):
     page = AppTest.from_file(str(APP), default_timeout=30).run()
     page.button(key="featured").click().run()
     page.session_state["credential"] = {"handle": "test"}
-    page.session_state["live_settings"] = {"model_profile_id": "test"}
+    page.session_state["live_settings"] = {"limits": {}}
     page.button(key="use-openai").click().run()
     page.text_input(key="draft").set_value("My edited question")
     assert page.button(key="send").label == "Send to OpenAI"
@@ -124,7 +124,7 @@ def test_rejected_paid_question_remains_in_the_composer(monkeypatch):
     monkeypatch.setattr(interactive_views, "submit_live_question", lambda *_: None)
     page = AppTest.from_file(str(APP), default_timeout=30).run()
     page.session_state["credential"] = {"handle": "test"}
-    page.session_state["live_settings"] = {"model_profile_id": "test"}
+    page.session_state["live_settings"] = {"limits": {}}
     page.button(key="use-openai").click().run()
     page.text_input(key="draft").set_value("Keep my words")
     page.button(key="send").click().run()
@@ -142,7 +142,7 @@ def test_paid_secondary_account_disables_send_for_featured_case(monkeypatch):
     page.button(key="featured").click().run()
     original = page.text_input(key="draft").value
     page.session_state["credential"] = {"handle": "test"}
-    page.session_state["live_settings"] = {"model_profile_id": "test"}
+    page.session_state["live_settings"] = {"limits": {}}
     page.button(key="use-openai").click().run()
     assert any("OpenAI · Using your key" in item.value for item in page.markdown)
     assert page.button(key="send").disabled
@@ -185,7 +185,7 @@ def test_test_message_does_not_require_a_paid_snapshot_or_provider(monkeypatch):
     page = AppTest.from_file(str(APP), default_timeout=30).run()
     page.selectbox(key="account").set_value("M-09").run()
     page.session_state["credential"] = {"handle": "test"}
-    page.session_state["live_settings"] = {"model_profile_id": "test"}
+    page.session_state["live_settings"] = {"limits": {}}
     page.button(key="use-openai").click().run()
     page.text_input(key="draft").set_value("teste").run()
     assert not page.button(key="send").disabled

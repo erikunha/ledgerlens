@@ -9,6 +9,22 @@ from streamlit.testing.v1 import AppTest
 from ledgerlens.api.wiring import build_wired_app
 from ledgerlens.config import Settings
 
+ROUTE_CAPTION = (
+    "LedgerLens routes each step to a model: GPT-4.1 mini plans, rewrites policy searches and checks claims; "
+    "GPT-4.1 writes the SQL and the answer. These calls use your key and count toward your run limits."
+)
+RUN_BODY_FIELDS = {
+    "mode",
+    "scenario_id",
+    "sandbox_id",
+    "expected_revision",
+    "account_id",
+    "question",
+    "variant",
+    "credential_handle",
+    "limits",
+}
+
 
 def _button(page, label):
     return next(button for button in page.button if button.label == label)
@@ -101,16 +117,33 @@ def test_live_consent_budget_cancel_and_forget(monkeypatch):
             body = {
                 "/v1/sessions": {"id": "visitor"},
                 "/v1/models": {
-                    "models": [
-                        {
-                            "profile_id": "demo",
-                            "display_name": "Test provider",
-                            "provider": "openai",
-                            "enabled_in_public_demo": True,
-                        }
-                    ]
+                    "models": [],
+                    "model_selection": "server_routed",
+                    "route": {
+                        "provider": "openai",
+                        "slots": [
+                            {"slot": "agent", "task": "answer", "model_id": "fixture-capable"},
+                            {"slot": "triage", "task": "plan", "model_id": "fixture-light"},
+                            {"slot": "sql", "task": "query", "model_id": "fixture-capable"},
+                            {"slot": "policy", "task": "rewrite", "model_id": "fixture-light"},
+                            {"slot": "verifier", "task": "check", "model_id": "fixture-light"},
+                        ],
+                        "models": [
+                            {
+                                "model_id": "fixture-light",
+                                "display_name": "Fixture light",
+                                "pricing": {"input_per_1m_usd": "0.11", "output_per_1m_usd": "0.22"},
+                                "price_note": "the price was verified on 2026-12-01 and comes from manual",
+                            },
+                            {
+                                "model_id": "fixture-capable",
+                                "display_name": "Fixture capable",
+                                "pricing": {"input_per_1m_usd": "3.33", "output_per_1m_usd": "4.44"},
+                                "price_note": "the price was verified on 2026-12-08 and comes from provider",
+                            },
+                        ],
+                    },
                 },
-                "/v1/models/demo": {"price_note": "Fixture pricing."},
                 "/v1/credentials": {"provider": "openai", "handle": "opaque", "expires_at": "tomorrow"},
                 "/v1/sandboxes": {"id": "branch", "revision": 2, "expires_at": "tomorrow"},
                 "/v1/sandboxes/branch": {"id": "branch", "revision": 2, "expires_at": "tomorrow"},
@@ -126,6 +159,18 @@ def test_live_consent_budget_cancel_and_forget(monkeypatch):
         page.session_state["open_live_settings"] = True
         page.run()
         assert "open_live_settings" not in page.session_state
+        # The server routes the run: there is no picker, and the page says which model does what and its price.
+        assert not page.selectbox
+        captions = " ".join(item.value for item in page.caption)
+        # The caption is the route the API returned, not names written into the page.
+        assert (
+            "LedgerLens routes each step to a model: Fixture light plans, rewrites policy searches and checks "
+            "claims; Fixture capable writes the SQL and the answer. These calls use your key and count toward your "
+            "run limits."
+        ) in captions
+        assert "Fixture light: USD 0.11 input · USD 0.22 output per million tokens" in captions
+        assert "Fixture capable: USD 3.33 input · USD 4.44 output per million tokens" in captions
+        assert "verified on 2026-12-08" in captions
         key_input = next(field for field in page.text_input if field.label == "Provider API key")
         assert key_input.disabled
         assert any("An active run can still use its copy" in item.value for item in page.markdown)
@@ -148,6 +193,9 @@ def test_live_consent_budget_cancel_and_forget(monkeypatch):
         _button(page, "Save settings").click().run()
         _button(page, "Send").click().run()
         request = next(body for path, body in calls if path == "/v1/live-runs")
+        # The body is built field by field and names no model: a model in the body is refused by the API.
+        assert set(request) == RUN_BODY_FIELDS
+        assert set(page.session_state["live_settings"]) == {"limits"}
         assert request["limits"]["max_model_calls"] == 3
         assert request["scenario_id"] == "S02"
         assert request["account_id"] == "C-0002"
@@ -405,7 +453,7 @@ def test_submission_rejects_a_stale_handle_and_offers_reconnection():
         )
         page.session_state["_visitor_http"] = client
         page.session_state["credential"] = {"handle": "expired"}
-        page.session_state["live_settings"] = {"model_profile_id": "demo", "limits": {}}
+        page.session_state["live_settings"] = {"limits": {}}
         page.run()
         assert not page.exception
         assert "credential" not in page.session_state
@@ -453,6 +501,7 @@ def test_a_reload_drops_the_key_of_the_old_page(tmp_path, monkeypatch):
         page.run()
         page.checkbox[0].check().run()
         next(field for field in page.text_input if field.label == "Provider API key").set_value("marker-key-only")
+        assert ROUTE_CAPTION in " ".join(item.value for item in page.caption)
         _button(page, "Connect key").click().run()
         assert not page.exception
         assert len(vault) == 1
