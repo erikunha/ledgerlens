@@ -90,7 +90,7 @@ visitor sees and the telemetry. The key is in none of them.
 
 Superseded by ADR-109: the visitor no longer picks a model. The server routes every slot of a live run to a model of
 the allowlist that was tested for the capability the slot needs: `gpt-4.1-mini` plans, rewrites the policy search and
-checks the claims, and `gpt-4.1` writes the SQL and the answer. A route that cannot be built, or that holds a model
+checks the claims and writes the answer, and `gpt-4.1` writes the SQL (ADR-110). A route that cannot be built, or that holds a model
 whose price was never verified, is refused with a readable reason before any call, instead of being silently replaced.
 
 **Why this priority**: Silently swapping a model would make the trace dishonest, a broken tool call in the middle of a
