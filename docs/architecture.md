@@ -314,6 +314,7 @@ The live mode is a facade of its own (`ledgerlens/api/byok.py`, `create_app`), w
 | `DELETE /v1/sessions/current` | the end of the session: it drops the credentials of that session |
 | `POST /v1/credentials` | the handle of the accepted key, with the provider and the expiry |
 | `POST /v1/credentials/forget` | whether there was a key to forget |
+| `POST /v1/credentials/heartbeat` | whether the key is still alive; an open page keeps it alive ([ADR-107](decisions/ADR-107-a-reload-of-the-page-drops-the-key-of-the-old-page.md)) |
 | `GET /v1/models` | the catalogue of the models the visitor may pick |
 | `GET /v1/models/{profile_id}` | the price of a model, with its provenance and the day it was verified |
 | `POST /v1/live-runs` | the identifier of a run that starts |
@@ -354,7 +355,7 @@ stateDiagram-v2
   Gone --> [*]
 ```
 
-The vault is bounded and it forgets on its own: it holds at most 64 credentials, the oldest one is dropped when it is full, a credential lives at most an hour by default, and a sweeper thread drops the expired ones of a vault that nobody touches. The vault lives in the memory of the process, so a restart of the server empties it. A provider that refuses the key is the only failure that counts against the credential: a rate limit or an upstream failure is a bad day of the provider and never drops a key that works.
+The vault is bounded and it forgets on its own: it holds at most 64 credentials, the oldest one is dropped when it is full, a credential lives at most an hour by default and dies after 5 minutes without a heartbeat or a use, so a reload or a closed tab drops the key of the old page ([ADR-107](decisions/ADR-107-a-reload-of-the-page-drops-the-key-of-the-old-page.md)), and a sweeper thread drops the expired ones of a vault that nobody touches. The vault lives in the memory of the process, so a restart of the server empties it. A provider that refuses the key is the only failure that counts against the credential: a rate limit or an upstream failure is a bad day of the provider and never drops a key that works.
 
 The disclosure travels in headers and not in the body, because the published contract of the handle accepts no other field:
 

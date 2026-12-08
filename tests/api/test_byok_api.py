@@ -372,6 +372,21 @@ def test_the_forget_route_always_answers(client: TestClient) -> None:
     assert response.json()["forgotten"] is False
 
 
+def test_the_heartbeat_answers_a_foreign_handle_like_a_handle_that_never_existed(client: TestClient) -> None:
+    """ADR-107 and FR-006: the page keeps its own key alive, and another session learns nothing from the answer."""
+    handle = _credential(client)
+    other = TestClient(client.app)
+    other.post("/v1/sessions")
+
+    own = client.post("/v1/credentials/heartbeat", json={"handle": handle})
+    foreign = other.post("/v1/credentials/heartbeat", json={"handle": handle})
+    unknown = other.post("/v1/credentials/heartbeat", json={"handle": "a-handle-that-never-existed"})
+
+    assert own.status_code == 200
+    assert own.json() == {"alive": True}
+    assert (foreign.status_code, foreign.json()) == (unknown.status_code, unknown.json()) == (200, {"alive": False})
+
+
 # --- the catalog ---------------------------------------------------------------------------------
 
 
