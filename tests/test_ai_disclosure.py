@@ -53,7 +53,7 @@ def test_recorded_and_live_answers_display_the_disclosure(monkeypatch) -> None:
         app.button(key=f"nav-{workspace}").click().run()
         if workspace == "Payments":
             app.session_state["credential"] = {"handle": "test"}
-            app.session_state["live_settings"] = {"model_profile_id": "test"}
+            app.session_state["live_settings"] = {"limits": {}}
             app.button(key="use-openai").click().run()
         assert not app.exception
         assert any(AI_DISCLOSURE in caption.value for caption in app.caption)

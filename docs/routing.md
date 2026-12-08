@@ -20,12 +20,15 @@ task demands and that really has the capability the task needs.
 | `policy` | rewrite the question of the analyst into the words of the corpus of the policies | light | `gpt-4.1-mini` |
 | `sql` | write the statement that reads the ledger | standard | `gpt-4.1` |
 | `agent` | plan the investigation and answer with the tools | robust | `gpt-4.1` |
+| `verifier` | check each cited claim against its evidence (live run only) | light | `gpt-4.1-mini` |
 
-A deployment that declares no cascade puts the model of `LEDGERLENS_MODEL` in every slot, which is the behaviour the
-product had before the router existed.
+A deployment that declares no cascade puts the model of `LEDGERLENS_MODEL` in every slot of the offline paths, which
+is the behaviour the product had before the router existed.
 
-The verifier is never routed. It is the deterministic judge of the repository and it runs on the machine of the
-server.
+The offline paths check the claims with the deterministic judge of the repository, which runs on the machine of the
+server and is never routed. The live run of a visitor checks each cited claim with a model of the provider, and that
+fifth slot, `verifier`, is routed to `gpt-4.1-mini`, the model the benchmark of the classifier measured
+(`data/eval/report_openai_verifier.json`). The comparison of the routes below measured the four other slots.
 
 ## The nine fields of the decision
 
@@ -55,23 +58,43 @@ wrote the answer.
    called a tool does not plan the answer with the tools. A model outside the allowlist is still a candidate,
    because a deployment may run a model the repository never exercised, but its capabilities are undeclared and the
    decision carries that kind of confidence.
-2. **A model a human chose is never silently replaced**, in any path. The router chooses among the models the
-   deployment allowed, and the choice of a person is the choice.
+2. **The server chooses, and the visitor does not.** The router chooses among the models the deployment allowed, and
+   no request of a visitor names a model ([ADR-109](decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md)).
 3. **A price that was never verified is unknown, and unknown is never zero.** A price of zero would say that the
-   call was free. The price of `gpt-4.1` was never verified in this repository, so the money of the calls of that
-   model is unknown and the numbers of this page say so.
+   call was free. The price of `gpt-4.1` was verified on 2026-12-08 against the page of the model on the site of
+   OpenAI (2.00 US$ per million input tokens, 8.00 US$ per million output tokens). The measurements below ran before
+   that day, so the money of their `gpt-4.1` calls stays unknown in the published reports, and nothing here
+   re-measures them.
 4. **The decision is written once and never changes.** It is written before the run starts, it is carried by the
    trace as it is, and a run whose model changed in the middle is a run nobody can reason about.
 
 A level that the cascade does not reach is said in words: the most capable model of the cascade runs the task and
 the reason says that the level was not reached, because a silent downgrade is a lie about what ran.
 
-## The live path keeps one model
+## The live path is routed by the server
 
-The router does not touch the live mode of the visitor. [ADR-037](decisions/ADR-037-the-case-of-the-demo-runs-on-a-bridge-over-the-caller.md)
-says that a run of the live mode has exactly one model: the four slots are four views of the same model and the
-model never changes in the middle of the run. The comparison below is a measurement of the routing and not of the
-live mode of a visitor.
+The live run of a visitor uses the same router ([ADR-109](decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md)). The visitor chooses no model. When the run is admitted, the
+server resolves the route, the model of each of the five slots, from the live cascade `gpt-4.1-mini` then `gpt-4.1`
+restricted to the models the allowlist enables, and the route is frozen for the whole run. It is code and not
+configuration: there is no override of the environment.
+
+1. **The route is frozen.** A second start of the same run with another route is refused, and a call that asks a slot
+   for another model is refused before the provider is called. The refusal sticks: every later call is refused and
+   the run ends failed, even when the triage or the policy search swallowed the refusal.
+2. **Every model of the route is priced.** A route with a model whose price was never verified is refused before any
+   call, because the cap of the money cannot hold a call it cannot price
+   ([ADR-086](decisions/ADR-086-the-economics-module-computes-and-never-calls-a-model-and-an-unknown-stays-unknown.md)).
+3. **The worst case is priced slot by slot.** Before each call, the guard of the money adds the call about to happen at
+   its own model and every call the cap of the calls still allows at the dearest model of the route, because a call of
+   a light slot may be followed by calls of the capable model.
+4. **The key is checked before the first paid call.** The server reads each model of the route from the list of the
+   models of the provider with the key of the visitor, which is not billed, and a model the key cannot use ends the
+   run with the name of the model. That refusal is not a refusal of the key, so it does not count toward the bound of
+   the failures of the credential. The shape of the refusal of a real project that lacks a model was not observed in
+   this repository and is unverified.
+5. **The route is published.** The event `run.started`, the result and the state of the run carry `model_selection`
+   `server_routed`, the route slot by slot and the decisions of the router, every span of a model call names its
+   slot, and `GET /v1/models` shows the route with the price of each model before the visitor connects a key.
 
 ## The fallback of a run
 
@@ -125,8 +148,8 @@ Four of the rules of the wiring hold here, and they are the rules of the module:
    run.
 
 The caller that holds the provider builds the model of a retry, and the live path of the visitor holds the credential
-of the visitor and not the key of the server, so the live path has no retry at all and keeps the one model of
-ADR-037.
+of the visitor and not the key of the server, so the live path has no retry at all and keeps the frozen route of
+ADR-109.
 
 A turn of the graph that stops because the retry did not happen comes back as a result that names the reason, and
 not as an exception that nobody reads. The result is the answer of a turn that owns the counting, and a turn whose
@@ -175,8 +198,9 @@ The economics of the cohort of the comparison above are published in `data/eval/
 | the cost of a resolved case | 0.005369 dollars | unknown |
 | the cases that went to a person | 0 | 0 |
 
-The money of the arm of the cascade is unknown because the price of `gpt-4.1` was never verified in this repository,
-and unknown is never zero. The cost of a resolved case of the arm of one model is the same number the comparison
+The money of the arm of the cascade is unknown because the price of `gpt-4.1` was not verified when the measurement
+ran, and unknown is never zero. The price verified on 2026-12-08 is not applied backwards to a published measurement.
+The cost of a resolved case of the arm of one model is the same number the comparison
 above publishes, because the denominator is the same: the cases the code resolved with every expected fact found.
 
 The comparison of the two arms publishes no difference, because the money of one of them is unknown, and the artifact
@@ -243,8 +267,9 @@ What the numbers say and what they do not say:
 3. **The tokens and the latency are on the side of the cascade, in this run and in the one before.** The cascade
    used 10161 tokens per correct case against 12243, and its p95 of the latency was 7168 ms against 10520 ms, and
    it made 15 calls less over the same cohort. The tokens were counted, so they can be put side by side.
-4. **The cascade cannot be called cheaper, because its money is unknown.** The price of `gpt-4.1` was never verified
-   in this repository, so the money of the 90 calls of that model is unknown, and unknown is never zero. The
+4. **The cascade cannot be called cheaper, because its money is unknown.** The price of `gpt-4.1` was not verified
+   when this comparison ran, so the money of the 90 calls of that model is unknown in this report, and unknown is
+   never zero. The
    `one_model` arm paid a price that is known, 0.005369 dollars per correct case, and the comparison cannot put the
    two arms side by side in dollars.
 5. **The intents with one or two cases do not decide anything.** `chargeback_status` is a single case that the two
@@ -258,8 +283,9 @@ What the numbers say and what they do not say:
    deterministic one with the stub of the NLI of the repository, and the client of the exchange runs on the
    fixtures of the repository. The report carries the judge in the field `judge`, and the two arms of the
    comparison are the ones that are comparable with each other.
-8. **The live path is not measured here.** The live mode of a visitor keeps one model, and the comparison is a
-   measurement of the routing over the cohort of the evaluation and not of the live mode.
+8. **The live path is not measured here.** The live mode of a visitor now runs this route with a fifth slot for the
+   check of the claims ([ADR-109](decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md)), and the comparison is a measurement of the routing over the cohort of the evaluation
+   and not of the live mode.
 
 The comparison is a hypothesis until it is measured, and
 [ADR-083](decisions/ADR-083-the-routing-is-measured-against-one-model-over-the-same-cases-and-every-number-carries-its-set.md)

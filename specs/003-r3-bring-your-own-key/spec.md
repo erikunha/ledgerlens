@@ -26,8 +26,10 @@ mode `live_agent`, and the visitor sees the budget being consumed.
 
 **Acceptance Scenarios**:
 
-1. **Given** the visitor is on the live mode page, **When** they choose a provider, a model and paste a key, **Then**
-   the interface shows the cost disclosure and the budget fields before anything is sent.
+1. **Given** the visitor is on the live mode page, **When** they open the settings and paste a key, **Then** the
+   interface shows the route the server chose, the price of each model of it, the cost disclosure and the budget
+   fields before anything is sent. The visitor chooses no model (ADR-109, which supersedes the choice of a model in
+   this scenario).
 2. **Given** a key was accepted, **When** the visitor sets a maximum of 4 model calls and starts the run, **Then** the
    run stops at the 5th attempt to call the model, and the interface says the budget was the reason.
 3. **Given** a run in progress, **When** the visitor clicks "Forget key", **Then** the key is dropped, the next call
@@ -84,25 +86,28 @@ visitor sees and the telemetry. The key is in none of them.
 
 ---
 
-### User Story 4 - The visitor picks a model that can actually do the job (Priority: P2)
+### User Story 4 - The server routes each step to a model that can actually do the job (Priority: P2)
 
-A visitor picks a model. The catalog only offers models that were tested for the capabilities the agent needs, and a
-model that lacks native tool calling is refused with a readable reason instead of being silently replaced.
+Superseded by ADR-109: the visitor no longer picks a model. The server routes every slot of a live run to a model of
+the allowlist that was tested for the capability the slot needs: `gpt-4.1-mini` plans, rewrites the policy search and
+checks the claims, and `gpt-4.1` writes the SQL and the answer. A route that cannot be built, or that holds a model
+whose price was never verified, is refused with a readable reason before any call, instead of being silently replaced.
 
-**Why this priority**: Silently swapping the model would make the comparison dishonest, and a broken tool call in the
-middle of a run wastes the visitor's money.
+**Why this priority**: Silently swapping a model would make the trace dishonest, a broken tool call in the middle of a
+run wastes the visitor's money, and a route with an unpriced model cannot be held by the cap of the money.
 
-**Independent Test**: A model profile without the `tool_calling` capability is refused at selection time, and the
-message names the missing capability.
+**Independent Test**: A route whose agent model lacks `tool_calling` is refused with the missing capability named, a
+route with an unpriced model is refused with the model named, and a body that names a model is refused as a body that
+does not match the contract.
 
 **Acceptance Scenarios**:
 
-1. **Given** the catalog lists only tested models, **When** the visitor opens the model picker, **Then** each entry
-   shows its tested status and its capabilities.
-2. **Given** a model without native tool calling, **When** the visitor tries to select it, **Then** the selection is
-   refused and the interface names the missing capability.
-3. **Given** a model identifier that is not in the allowlist, **When** it is requested directly, **Then** the request
-   is refused by the server.
+1. **Given** the catalog lists only tested models, **When** the visitor opens the live settings, **Then** the page
+   shows the route of the server: which model does which step and the verified price of each model.
+2. **Given** a route whose model lacks the capability of its slot, **When** a run is requested, **Then** the run is
+   refused and the answer names the missing capability.
+3. **Given** a request body that names a model, **When** it reaches the server, **Then** it is refused with
+   `INVALID_REQUEST` and the answer repeats no value of the body.
 
 ---
 
