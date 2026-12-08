@@ -170,7 +170,6 @@ def _plan(handle: str, *, ledger: LedgerView | None = None, **overrides: Any) ->
     values: dict[str, Any] = {
         "run_id": RUN_ID,
         "session_id": SESSION,
-        "model_profile_id": harness.PROFILE_ID,
         "credential_handle": handle,
         "question": harness.QUESTION,
         "budget": RunBudget(max_model_calls=8, max_tool_calls=8, max_wall_seconds=30, max_output_tokens=512),
@@ -364,7 +363,6 @@ def _run_body(handle: str, **overrides: Any) -> dict[str, Any]:
         "account_id": ACCOUNT,
         "question": harness.QUESTION,
         "variant": "B",
-        "model_profile_id": harness.PROFILE_ID,
         "credential_handle": handle,
         "limits": {
             "max_model_calls": 4,

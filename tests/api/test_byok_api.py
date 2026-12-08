@@ -38,6 +38,7 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -51,6 +52,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from jsonschema import Draft202012Validator  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 
+from ledgerlens.agents.routing import LIVE_SLOTS  # noqa: E402
 from ledgerlens.api import byok as byok_api  # noqa: E402
 from ledgerlens.api.byok import LiveRunRequest, RunLimits, create_app  # noqa: E402
 from ledgerlens.api.live_run import LiveRunCoordinator, LiveRunPlan, ModelCaller  # noqa: E402
@@ -291,7 +293,6 @@ def _run_body(client: TestClient, handle: str, **overrides: object) -> dict[str,
         "account_id": ACCOUNT_ID,
         "question": "What happened to the refund of TX-2048?",
         "variant": "B",
-        "model_profile_id": PROFILE_ID,
         "credential_handle": handle,
         "limits": {
             "max_model_calls": 2,
@@ -503,25 +504,104 @@ def test_the_forget_route_answers_while_the_product_is_offline(
 # --- the run ---------------------------------------------------------------------------------------
 
 
-def test_the_run_route_refuses_a_model_outside_the_allowlist(client: TestClient) -> None:
-    """FR-027: the server refuses the model of a run that is not in the allowlist."""
+@pytest.mark.parametrize("field", ["model_profile_id", "model_id", "model"])
+def test_the_run_route_refuses_a_body_that_names_a_model(client: TestClient, field: str) -> None:
+    """ADR-109: the server routes the run, so a body that names a model is not the contract and starts no run.
+
+    Why the refusal carries no value: the field is not in the contract, and a visitor may have pasted the key of
+    their provider into it (FR-018, SC-001).
+    """
     handle = _credential(client)
 
-    response = client.post("/v1/live-runs", json=_run_body(client, handle, model_profile_id="gpt-9-turbo"))
+    response = client.post("/v1/live-runs", json=_run_body(client, handle, **{field: UNKNOWN_MARKER}))
+
+    assert response.status_code == 422
+    assert response.json()["code"] == byok_api.CODE_INVALID_REQUEST
+    assert UNKNOWN_MARKER not in response.text
+
+
+def test_the_run_route_refuses_a_route_with_a_model_whose_price_is_unknown(
+    online: None, vault: CredentialVault, issuer: SessionIssuer, branch_layer: BranchLayer, tmp_path: Path
+) -> None:
+    """ADR-086, ADR-109: a deployment whose route runs an unpriced model refuses the run before any call.
+
+    The allowlist is the shipped one before the price of `gpt-4.1` was verified, and the refusal names the model.
+    """
+    adapter = _adapter()
+    app = create_app(
+        vault=vault,
+        registry=ProviderRegistry([PRICED, replace(UNPRICED, profile_id="openai-gpt-4.1", model_id="gpt-4.1")]),
+        session_issuer=issuer,
+        adapter_factory=lambda _provider, _key: adapter,
+        branch_layer=branch_layer,
+        executor=_the_light_case,
+        runtime_dir=tmp_path / "runtime",
+    )
+    with TestClient(app) as client:
+        session = client.post("/v1/sessions").json()
+        cast(Any, client).branch_id = _the_branch_of(branch_layer, str(session["id"]))
+        handle = _credential(client)
+
+        response = client.post("/v1/live-runs", json=_run_body(client, handle))
 
     assert response.status_code == 422
     assert response.json()["code"] == byok_api.CODE_MODEL_NOT_ALLOWED
+    assert "gpt-4.1" in response.json()["message"]
+    assert "never verified" in response.json()["message"]
+    assert adapter.calls == []
 
 
-def test_the_run_route_refuses_a_model_without_the_capability_of_the_variant(client: TestClient) -> None:
-    """FR-015: the refusal names the capability that is missing."""
+def test_the_catalog_exposes_the_route_the_server_chooses(client: TestClient) -> None:
+    """ADR-109: the visitor chooses no model, and the catalog says which model runs each slot and at what price."""
+    response = client.get("/v1/models")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["model_selection"] == "server_routed"
+    route = body["route"]
+    assert route["provider"] == "openai"
+    assert {slot["slot"] for slot in route["slots"]} == set(LIVE_SLOTS)
+    for slot in route["slots"]:
+        assert slot["model_id"] == MODEL_ID
+        assert slot["task"]
+    assert [model["model_id"] for model in route["models"]] == [MODEL_ID]
+    assert route["models"][0]["display_name"] == "GPT-4.1 mini"
+    assert route["models"][0]["pricing"]["input_per_1m_usd"] == "0.40"
+    assert route["models"][0]["pricing"]["output_per_1m_usd"] == "1.60"
+
+
+def test_the_catalog_of_the_shipped_allowlist_routes_two_models_with_their_prices() -> None:
+    """ADR-109: the shipped route shows both models of the route, each with its verified price."""
+    app = create_app(registry=ProviderRegistry(), adapter_factory=lambda _p, _k: _adapter())
+    with TestClient(app) as client:
+        route = client.get("/v1/models").json()["route"]
+
+    slots = {slot["slot"]: slot["model_id"] for slot in route["slots"]}
+    assert slots == {
+        "triage": "gpt-4.1-mini",
+        "policy": "gpt-4.1-mini",
+        "verifier": "gpt-4.1-mini",
+        "sql": "gpt-4.1",
+        "agent": "gpt-4.1",
+    }
+    prices = {model["model_id"]: model["pricing"] for model in route["models"]}
+    assert prices["gpt-4.1"]["input_per_1m_usd"] == "2.00"
+    assert prices["gpt-4.1"]["output_per_1m_usd"] == "8.00"
+    assert prices["gpt-4.1-mini"]["input_per_1m_usd"] == "0.40"
+
+
+def test_the_state_of_a_run_carries_its_route_and_the_decisions(client: TestClient) -> None:
+    """ADR-109: the state of a run says that the server chose the models, which ones and why."""
     handle = _credential(client)
+    run_id = client.post("/v1/live-runs", json=_run_body(client, handle)).json()["run_id"]
 
-    response = client.post("/v1/live-runs", json=_run_body(client, handle, model_profile_id=WITHOUT_TOOLS.profile_id))
+    state = _wait_for_the_end(client, run_id)
 
-    assert response.status_code == 422
-    assert response.json()["code"] == byok_api.CODE_CAPABILITY_MISSING
-    assert "tool_calling" in response.json()["message"]
+    assert state["model_selection"] == "server_routed"
+    assert state["route"] == dict.fromkeys(LIVE_SLOTS, MODEL_ID)
+    assert set(state["decisions"]) == set(LIVE_SLOTS)
+    assert state["decisions"]["agent"]["chosen_model"] == MODEL_ID
+    assert "model_profile_id" not in state
 
 
 def test_the_run_route_never_accepts_a_raw_key(client: TestClient) -> None:
@@ -581,23 +661,6 @@ def test_the_cost_route_shows_the_observed_and_the_estimated_apart(client: TestC
     assert body["estimated_cost_usd"] is not None
     assert body["observed_cost_usd"] != body["estimated_cost_usd"]
     assert body["price_known"] is True
-
-
-def test_the_cost_route_shows_no_amount_when_the_price_is_unknown(client: TestClient) -> None:
-    """FR-011: a run whose model has no verified price shows no dollar amount at all."""
-    handle = _credential(client)
-    body = _run_body(client, handle, model_profile_id=UNPRICED_ID)
-    run_id = client.post("/v1/live-runs", json=body).json()["run_id"]
-    _wait_for_the_end(client, run_id)
-
-    response = client.get(f"/v1/live-runs/{run_id}/cost")
-
-    assert response.status_code == 200
-    answer = response.json()
-    assert answer["price_known"] is False
-    assert answer["observed_cost_usd"] is None
-    assert answer["estimated_cost_usd"] is None
-    assert "unknown" in answer["note"]
 
 
 def test_a_run_of_another_session_is_not_readable(client: TestClient) -> None:
@@ -1136,7 +1199,6 @@ def _valid_body() -> dict[str, object]:
         "account_id": "C-0412",
         "question": "What happened to the refund of TX-2048?",
         "variant": "B",
-        "model_profile_id": PROFILE_ID,
         "credential_handle": "a-handle-of-a-credential",
         "limits": {
             "max_model_calls": 2,
@@ -1498,6 +1560,7 @@ _THE_FIELDS_OF_THE_REQUEST = (
     "account_id",
     "question",
     "variant",
+    # Not a field of the contract any more: a body that names a model is refused without the value (ADR-109).
     "model_profile_id",
     "credential_handle",
     "limits.max_model_calls",

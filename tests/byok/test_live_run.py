@@ -1734,3 +1734,51 @@ def test_a_refusal_of_the_key_while_the_access_is_checked_counts_a_failure_of_th
     assert MODEL_ID in (result.error or "")
     assert adapter.calls == []
     assert len(vault) == 0
+
+
+@pytest.mark.parametrize(("status", "error_name"), [(404, "NotFoundError"), (403, "PermissionDeniedError")])
+def test_the_real_adapter_asks_the_list_of_the_models_and_names_a_model_the_key_cannot_use(
+    monkeypatch: pytest.MonkeyPatch, status: int, error_name: str
+) -> None:
+    """ADR-109: the real adapter reads the model from the list of the models of OpenAI, which is not billed.
+
+    The shape of the refusal of a real key was never observed in this repository, so the errors are the classes of
+    the client of OpenAI built by hand, and the mapping is unverified against a real project.
+    """
+    import httpx
+    import openai
+    from openai.resources.models import Models
+
+    from ledgerlens.byok.adapter import LangChainProviderAdapter
+
+    asked: list[str] = []
+
+    def retrieve(self: object, model: str, **_: object) -> object:
+        asked.append(model)
+        request = httpx.Request("GET", f"https://api.openai.com/v1/models/{model}")
+        response = httpx.Response(status, request=request)
+        raise getattr(openai, error_name)(f"no access {MARKER}", response=response, body=None)
+
+    monkeypatch.setattr(Models, "retrieve", retrieve)
+    adapter = LangChainProviderAdapter("openai", MARKER)
+
+    with pytest.raises(ModelUnavailable) as refused:
+        adapter.check_model_access(CAPABLE_ID)
+
+    assert asked == [CAPABLE_ID]
+    assert CAPABLE_ID in str(refused.value)
+    assert MARKER not in str(refused.value)
+
+
+def test_the_real_adapter_lets_a_model_the_key_can_use_through(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ADR-109: a model the list of the models answers is a model the run may call."""
+    from openai.resources.models import Models
+
+    from ledgerlens.byok.adapter import LangChainProviderAdapter
+
+    asked: list[str] = []
+    monkeypatch.setattr(Models, "retrieve", lambda _self, model, **_: asked.append(model))
+
+    LangChainProviderAdapter("openai", MARKER).check_model_access(MODEL_ID)
+
+    assert asked == [MODEL_ID]

@@ -15,7 +15,9 @@ What the routes promise:
 * the open page keeps its key alive with a heartbeat, and the key of a page that was reloaded or closed dies at the end
   of its idle time, because nothing else can reach the session of that page any more (ADR-107);
 * the catalog shows only the models of the allowlist that were tested, with their status and their capabilities
-  (FR-016, FR-030);
+  (FR-016, FR-030), and the route the server chooses for a live run: the model of each slot and the price of each
+  model, because the visitor chooses no model (ADR-109);
+* a body of a run that names a model is not the contract and is refused without the value it carried (ADR-109);
 * the price of a model comes with its provenance and the day it was verified, and a model whose price was never
   verified shows no amount at all (FR-011, FR-031);
 * the route of the run never accepts a raw key: it takes the handle of a credential and nothing else (FR-007);
@@ -87,16 +89,19 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.security import APIKeyCookie
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, model_validator
 
+from ledgerlens.agents.routing import slot_task
 from ledgerlens.api.live_case import DemoCase
 from ledgerlens.api.live_run import (
     LIVE_MODE,
     CaseExecutor,
     LiveModeOffline,
+    MODEL_SELECTION,
+    LiveRoute,
     LiveRunCoordinator,
     LiveRunPlan,
     remove_the_ledger_file,
     remove_the_ledger_of_the_run,
-    resolve_profile,
+    resolve_live_route,
 )
 from ledgerlens.api.sandbox import (
     GENERIC_NOT_FOUND,
@@ -384,7 +389,8 @@ class LiveRunRequest(BaseModel):
 
     Why the body accepts no other field: the request is the published contract, and a field that the contract does
     not have is a field the server does not read. It is also what keeps a raw key out of the route of the run
-    (FR-007).
+    (FR-007), and what refuses a body that names a model: the server routes the run and the visitor chooses no
+    model (ADR-109).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -396,19 +402,18 @@ class LiveRunRequest(BaseModel):
     account_id: str = Field(pattern=r"^(?:C-[0-9]{4}|M-[0-9]{2})$")
     question: str = Field(min_length=1, max_length=2000)
     variant: Literal["A", "B", "C", "D"]
-    model_profile_id: str | None = None
     credential_handle: str | None = None
     limits: RunLimits
 
     @model_validator(mode="after")
-    def _the_live_mode_needs_a_model_and_a_credential(self) -> LiveRunRequest:
-        """The rule of the contract: a live run names a model and a credential.
+    def _the_live_mode_needs_a_credential(self) -> LiveRunRequest:
+        """The rule of the contract: a live run names a credential.
 
         Why it is here and not in the route: a request that does not satisfy the contract is not a request, and the
         answer of the framework says so before the route reads anything (FR-007).
         """
-        if self.mode == "live_agent" and (not self.model_profile_id or not self.credential_handle):
-            raise ValueError("a live run names a model profile and a credential handle")
+        if self.mode == "live_agent" and not self.credential_handle:
+            raise ValueError("a live run names a credential handle")
         return self
 
 
@@ -681,8 +686,21 @@ def build_router(
 
     @router.get("/v1/models")
     def catalog() -> JSONResponse:
-        """The models the visitor may pick: the tested ones, with their status and their capabilities (FR-030)."""
-        body = {"models": [profile.to_contract() for profile in registry.catalog()]}
+        """The tested models of the allowlist and the route of a live run, with the price of each model (FR-030).
+
+        The visitor chooses no model: the server routes every slot of the run (ADR-109). The route is what the
+        interface shows, so the visitor reads which model does what and what each model costs before the first call.
+        A deployment that cannot build a route says why and shows no route.
+        """
+        body: dict[str, Any] = {
+            "models": [profile.to_contract() for profile in registry.catalog()],
+            "model_selection": MODEL_SELECTION,
+        }
+        try:
+            body["route"] = _route_body(registry, resolve_live_route(registry))
+        except ByokError as refusal:
+            body["route"] = None
+            body["route_note"] = str(refusal)
         return JSONResponse(status_code=200, content=body, headers={SCHEMA_VERSION_HEADER: SCHEMA_VERSION})
 
     @router.get("/v1/models/{profile_id}")
@@ -703,24 +721,35 @@ def build_router(
         return JSONResponse(status_code=200, content=body, headers={SCHEMA_VERSION_HEADER: SCHEMA_VERSION})
 
     def admit_run(session: str, payload: LiveRunRequest) -> str:
-        """Snapshot the ledger and register the run under the session lock on a worker thread."""
+        """Snapshot the ledger and register the run under the session lock on a worker thread.
+
+        The route of the run is resolved here, when the run is admitted, and the plan carries it frozen: the model of
+        each slot is the choice of the server and never a field of the request (ADR-109).
+        """
         run_id = f"{RUN_ID_PREFIX}{secrets.token_hex(8)}"
+        budget = _budget_of(payload.limits)
+        # The route is resolved before the ledger is materialized, so a refused route leaves no file behind.
+        try:
+            route = resolve_live_route(registry, variant=payload.variant, case_id=run_id, budget=budget)
+        except ByokError as refusal:
+            code = CODE_CAPABILITY_MISSING if isinstance(refusal, CapabilityMissing) else CODE_MODEL_NOT_ALLOWED
+            raise ContractError(422, code, str(refusal)) from None
         # The ledger of the visitor, materialized in the file of the run. The run never starts without it (ADR-038).
         with coordinator.session_lock(session):
             ledger = _the_ledger_of_the_run(branch_layer, session, payload, the_runtime, run_id)
             plan = LiveRunPlan(
                 run_id=run_id,
                 session_id=session,
-                model_profile_id=payload.model_profile_id or "",
                 credential_handle=payload.credential_handle or "",
                 question=payload.question,
-                budget=_budget_of(payload.limits),
+                budget=budget,
                 account_id=payload.account_id,
                 scenario_id=payload.scenario_id,
                 sandbox_id=payload.sandbox_id,
                 expected_revision=payload.expected_revision,
                 variant=payload.variant,
                 ledger=ledger,
+                route=route,
             )
             try:
                 _start_the_run_that_never_leaves_the_ledger_behind(coordinator, plan, case, ledger)
@@ -766,7 +795,7 @@ def build_router(
                 "this route runs the live mode only, and the deterministic sandbox has its own route",
             ) from None
         _refuse_a_session_that_may_not_run_the_live_mode(session, the_capabilities)
-        _refuse_a_model_the_allowlist_does_not_hold(registry, payload)
+        _refuse_a_route_the_server_cannot_run(registry, payload)
         _refuse_a_run_without_a_case(case)
         run_id = await run_in_threadpool(admit_run, session, payload)
         body = {
@@ -799,8 +828,10 @@ def build_router(
             "best_effort": result.best_effort if result is not None else False,
             "cancel_requested": coordinator.cancel_requested(run_id),
             "provider": result.provider if result is not None else None,
-            "model_profile_id": result.model_profile_id if result is not None else None,
-            "model_id": result.model_id if result is not None else None,
+            # The server chose the model of every slot, and the state says which and why (ADR-109).
+            "model_selection": MODEL_SELECTION,
+            "route": dict(result.route) if result is not None else None,
+            "decisions": dict(result.decisions) if result is not None else None,
         }
         return JSONResponse(
             status_code=200,
@@ -964,17 +995,18 @@ def _the_seconds_left_of_the_session(cookie_value: str | None, issuer: SessionIs
     return float(issuer.ttl_seconds)
 
 
-def _refuse_a_model_the_allowlist_does_not_hold(registry: ProviderRegistry, payload: LiveRunRequest) -> None:
-    """Refuses a model that the server may not run, before the branch of the visitor is even asked (FR-027, FR-015).
+def _refuse_a_route_the_server_cannot_run(registry: ProviderRegistry, payload: LiveRunRequest) -> None:
+    """Refuses a run whose route the server cannot run, before the branch of the visitor is even asked (ADR-109).
 
-    Why the model comes first: the model is a property of the request itself, and a request that names a model the
-    server may not run is refused whatever the branch of the visitor says. The coordinator checks the model again
-    when the run starts, and this check is here so that the answer comes before the branch of the visitor is read.
+    Why the route comes first: the route depends on the allowlist and on the variant of the request, and a route
+    with a model outside the allowlist, without the capability of its slot or without a verified price is refused
+    whatever the branch of the visitor says (FR-015, FR-027, ADR-086). The admission resolves the route again for
+    the plan, and the coordinator checks it once more when the run starts.
 
-    Why the refusal never names the identifier: the identifier is a value the visitor sent (FR-018, SC-001).
+    Why the refusal may name a model: the models of the route come from the server and never from the visitor.
     """
     try:
-        resolve_profile(registry, payload.model_profile_id or "", variant=payload.variant)
+        resolve_live_route(registry, variant=payload.variant)
     except CapabilityMissing as refusal:
         raise ContractError(422, CODE_CAPABILITY_MISSING, str(refusal)) from None
     except ByokError as refusal:
@@ -1287,6 +1319,33 @@ def _budget_of(limits: RunLimits) -> RunBudget:
         max_estimated_usd=limits.max_estimated_usd,
         max_wall_seconds=float(limits.max_wall_seconds),
     )
+
+
+def _route_body(registry: ProviderRegistry, route: LiveRoute) -> dict[str, Any]:
+    """The route of a live run as the catalog shows it: the model of each slot, and each model with its price.
+
+    Why the models are listed once each: two slots may share a model, and the visitor reads the price of a model
+    once. Every model of a route that resolved has a verified price, because a route without one is refused.
+    """
+    models = []
+    for model_id in route.model_ids():
+        profile = registry.require(model_id)
+        models.append(
+            {
+                "model_id": profile.model_id,
+                "profile_id": profile.profile_id,
+                "display_name": profile.display_name,
+                "pricing": profile.pricing.to_contract(),
+                "price_note": _price_note(profile.pricing),
+            }
+        )
+    return {
+        "provider": route.provider,
+        "slots": [
+            {"slot": slot, "task": slot_task(slot).task, "model_id": model_id} for slot, model_id in route.slots.items()
+        ],
+        "models": models,
+    }
 
 
 def _price_note(pricing: Pricing) -> str:

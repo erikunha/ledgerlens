@@ -274,15 +274,20 @@ def test_a_profile_serialises_into_the_contract() -> None:
         validator.validate(profile.to_contract())
 
 
-def test_the_live_run_request_contract_names_the_profile_and_the_handle() -> None:
-    """The request of a live run carries the profile of the allowlist and the opaque handle."""
+def test_the_live_run_request_contract_names_the_handle_and_no_model() -> None:
+    """The request of a live run carries the opaque handle and names no model: the server routes the run (ADR-109).
+
+    A body that names a model is refused by the contract itself, because the contract accepts no other field.
+    """
     schema = json.loads(LIVE_RUN_REQUEST_SCHEMA.read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
 
     properties = set(schema["properties"])
-    assert "model_profile_id" in properties
+    assert not {name for name in properties if "model" in name}
     assert "credential_handle" in properties
     assert "limits" in properties
+    assert schema["additionalProperties"] is False
+    assert schema["allOf"][0]["then"]["required"] == ["credential_handle"]
 
 
 def test_the_limits_of_the_request_agree_with_the_budget_of_the_run_field_for_field() -> None:
