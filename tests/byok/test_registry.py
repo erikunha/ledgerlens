@@ -443,3 +443,21 @@ def test_a_payload_of_the_contract_round_trips_through_the_domain() -> None:
     """FR-031: what the contract carries is what the domain reads, field for field."""
     for profile in ALLOWLIST:
         assert ModelProfile.from_contract(profile.to_contract()) == profile
+
+
+def test_the_shipped_price_of_gpt_4_1_is_the_official_price_of_its_day() -> None:
+    """ADR-086, ADR-109: the live route runs `gpt-4.1`, so the cap of the money needs its verified price.
+
+    Why the amounts are pinned: the transcription is the only source of the number, and a slip of a decimal would
+    let the cap of the money pass ten times what the visitor allowed. The amounts are the standard tier of the page
+    of the model on the site of OpenAI, read on the day the source names.
+    """
+    registry = ProviderRegistry()
+
+    pricing = registry.price_for("gpt-4.1")
+
+    assert pricing is not None, "the price of gpt-4.1 is unknown, so the cap of the money cannot hold a routed run"
+    assert pricing.source == "provider"
+    assert pricing.last_verified == date(2026, 12, 8)
+    assert registry.estimate_usd("gpt-4.1", input_tokens=1_000_000, output_tokens=0) == Decimal("2.00")
+    assert registry.estimate_usd("gpt-4.1", input_tokens=0, output_tokens=1_000_000) == Decimal("8.00")
