@@ -28,6 +28,7 @@ def test_project_explains_execution_and_links_published_results():
         "Deterministic checks",
         "published snapshot",
         "LedgerLens routes each step to a model",
+        "writes the answer; GPT-4.1 writes the SQL only.",
         "OpenAI may charge",
         "?view=case-simulator",
     ):

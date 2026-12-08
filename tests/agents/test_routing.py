@@ -100,11 +100,27 @@ def test_the_light_work_goes_to_the_light_model() -> None:
     assert decisions[SLOT_POLICY].chosen_model == "openai:gpt-4.1-mini"
 
 
-def test_the_hard_work_goes_to_the_capable_model() -> None:
-    """The statement and the answer with the tools take the model that reaches their level."""
+def test_only_the_statement_that_reads_the_ledger_goes_to_the_capable_model() -> None:
+    """ADR-110: the SQL takes the model that reaches its level, and the answer with the tools stays on the light one.
+
+    The price verified on 2026-12-08 made the capable model in two slots cost 3.4 times the light model for the same
+    accuracy on the published cohort, so only the statement keeps it. The capability of the answer is still gated:
+    the next test shows that a cascade without a light model that calls tools sends the answer up.
+    """
     decisions = route(_candidates(), case_id="case-1")
     assert decisions[SLOT_SQL].chosen_model == "openai:gpt-4.1"
+    assert decisions[SLOT_AGENT].chosen_model == "openai:gpt-4.1-mini"
+
+
+def test_the_answer_still_needs_a_model_that_calls_tools_whatever_its_level() -> None:
+    """A light model that cannot call tools never takes the answer: the capability gate comes before the level."""
+    candidates = [
+        ModelCandidate(name="openai:chat-only", capabilities=frozenset({"chat"})),
+        _candidates()[1],
+    ]
+    decisions = route(candidates, case_id="case-1")
     assert decisions[SLOT_AGENT].chosen_model == "openai:gpt-4.1"
+    assert decisions[SLOT_TRIAGE].chosen_model == "openai:chat-only"
 
 
 def test_a_cascade_of_one_model_sends_every_slot_to_it() -> None:
@@ -130,7 +146,7 @@ def test_a_task_that_no_model_may_run_is_refused_before_the_run() -> None:
 def test_the_decision_says_what_was_allowed_and_why() -> None:
     """The decision carries the models it was made among, the reason, the budget and the confidence."""
     decisions = route(_candidates(), case_id="case-7", case_type="refund_discrepancy", risk_tier=TIER_STANDARD)
-    decision = decisions[SLOT_AGENT]
+    decision = decisions[SLOT_SQL]
     assert decision.case_id == "case-7"
     assert decision.case_type == "refund_discrepancy"
     assert decision.risk_tier == TIER_STANDARD
@@ -143,7 +159,7 @@ def test_the_decision_says_what_was_allowed_and_why() -> None:
 def test_a_price_that_was_never_verified_is_unknown_and_not_zero() -> None:
     """The price of the model nobody checked is absent, because a zero would say the call was free."""
     decisions = route(_candidates(), case_id="case-1")
-    assert decisions[SLOT_AGENT].price_snapshot is None
+    assert decisions[SLOT_SQL].price_snapshot is None
     assert decisions[SLOT_TRIAGE].price_snapshot == "0.40/1.60 usd per million tokens"
 
 
@@ -197,7 +213,7 @@ def test_the_live_route_sends_the_check_of_the_claims_to_the_light_model() -> No
     decisions = route(_candidates(), case_id="case-1", slots=LIVE_SLOTS)
 
     assert models_of(decisions) == {
-        SLOT_AGENT: "openai:gpt-4.1",
+        SLOT_AGENT: "openai:gpt-4.1-mini",
         SLOT_TRIAGE: "openai:gpt-4.1-mini",
         SLOT_SQL: "openai:gpt-4.1",
         SLOT_POLICY: "openai:gpt-4.1-mini",
