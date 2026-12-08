@@ -21,7 +21,7 @@ What the bridge does with a turn, in one line each:
 - the answer of the provider becomes the message of LangChain: the text of the provider is the content, and every
   call the provider asked for becomes a tool call with its identifier and its arguments read as a mapping, because
   the client of LangChain refuses a text;
-- the model of the request is always the model of the run, never a model of the bridge (FR-013).
+- the model of the request is the model the route of the run gives the slot of the bridge (FR-013, ADR-109).
 
 Why the arguments of a call travel as a text and not as a mapping: the providers send the arguments of a call as a
 JSON text, and the domain keeps them as that text. A number the provider wrote with two decimals would come back as
@@ -60,8 +60,12 @@ rewrites the question of the policy search in `ledgerlens/tools/policies.py`. Th
 the agent, so none of the three is ever taken, and a test proves it by making the fallback raise.
 
 Policy retrieval and case memory use deterministic word-count embeddings by default. Verification compares
-amounts against the branch ledger. OpenAI live runs classify cited text through a fifth metered bridge. Other runs
-use deterministic text rules. Callers can supply both dependencies.
+amounts against the branch ledger. OpenAI live runs classify cited text through a fifth metered bridge, the slot of
+the verifier. Other runs use deterministic text rules. Callers can supply both dependencies.
+
+Why each bridge asks for the model of its slot: the server routes the live run, and the route gives every slot the
+model that fits its task. The bridge of a slot reads its model from the route of the caller and names its slot in
+every call, so the caller refuses a call that would leave the route (ADR-109).
 
 The cancellation of the run is not swallowed: the caller raises `RunCancelled` before the next call, and the case
 turns any failure of a cancelled run back into the cancellation, so the run ends as cancelled and not as a mystery
@@ -106,6 +110,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import Field
 
 from ledgerlens.agents.budget import TurnBudget
+from ledgerlens.agents.routing import SLOT_AGENT, SLOT_POLICY, SLOT_SQL, SLOT_TRIAGE, SLOT_VERIFIER
 from ledgerlens.agents.integrator import Integrator, _tool_failure_content, build_integrator, investigate
 from ledgerlens.api.live_run import LIVE_MODE, LiveRunError, LiveRunPlan, ModelCaller, RunCancelled
 from ledgerlens.byok import arguments_text
@@ -130,6 +135,7 @@ __all__ = [
     "SLOT_POLICY",
     "SLOT_SQL",
     "SLOT_TRIAGE",
+    "SLOT_VERIFIER",
     "BridgeChatModel",
     "DemoAgent",
     "DemoCase",
@@ -140,14 +146,9 @@ __all__ = [
     "wrap_tool",
 ]
 
-# The four model slots of the agent of the demo. FR-012 names the triage model, the generator of the SQL and any
-# judge model, and the model of the agent is the fourth one: it is the model that picks the tools and writes the
-# answer, and its calls are the calls of the run all the same.
-SLOT_AGENT = "agent"
-SLOT_TRIAGE = "triage"
-SLOT_SQL = "sql"
-SLOT_POLICY = "policy"
-SLOT_VERIFIER = "verifier"
+# The model slots of the agent of the demo are the slots of the router. FR-012 names the triage model, the generator
+# of the SQL and any judge model, and the model of the agent is the one that picks the tools and writes the answer.
+# The verifier is the fifth slot, and only an OpenAI live run speaks through it (ADR-109).
 
 _OPENAI_PROVIDER = "openai"
 _VERIFICATION_UNAVAILABLE = "Verification could not be completed."
@@ -211,9 +212,9 @@ class BridgeChatModel(BaseChatModel):
     caller. The bridge is the object that is both, and it is the only place where the turn of the agent and the turn
     of the domain meet (FR-012).
 
-    Why the model of the request is the model of the run: a run that asked the provider for another model would
-    compare two models under one identifier, and the trace of the run would lie about what ran (FR-013). The bridge
-    asks the caller and never decides the model itself.
+    Why the model of the request is the model the route gives the slot: the server routes the run, and a slot that
+    asked the provider for another model would run outside the route, and the trace of the run would lie about what
+    ran (FR-013, ADR-109). The bridge names its slot in every call, and the caller refuses a call outside the route.
 
     Why the requests are kept: a reader of a run has to be able to see which slot spoke and what it asked for, and
     the list is the evidence of that (FR-012).
@@ -224,7 +225,7 @@ class BridgeChatModel(BaseChatModel):
 
     # The caller of the run. It is the only way this model reaches the provider.
     caller: Any
-    # The model of the run, the mirror of the model of the caller.
+    # The model the route of the run gives the slot of this bridge.
     model_id: str = ""
     # The slot of the agent of the demo that speaks through this bridge.
     slot: str = SLOT_AGENT
@@ -257,7 +258,7 @@ class BridgeChatModel(BaseChatModel):
         """One generation of the bridge: one call of the caller of the run."""
         request = self._request_of(messages)
         self._remember(request)
-        response = self.caller.complete(request)
+        response = self.caller.complete(request, slot=self.slot)
         _refuse_the_unknown_tools(response, self.bound_tools)
         return ChatResult(generations=[ChatGeneration(message=_answer_of(response))])
 
@@ -274,12 +275,11 @@ class BridgeChatModel(BaseChatModel):
     def _request_of(self, messages: Sequence[BaseMessage]) -> ProviderRequest:
         """The turn of LangChain as the request of the run.
 
-        Why the model of the caller and not the model of the bridge: the request may not carry another model than the
-        one of the run, and the caller is the one that knows it (FR-013).
+        Why the model of the bridge: the bridge was built with the model the route gives its slot, and the caller
+        checks it against the route again before the call (FR-013, ADR-109).
         """
-        model_id = getattr(self.caller, "model_id", "") or self.model_id
         return ProviderRequest(
-            model_id=model_id,
+            model_id=self.model_id,
             messages=tuple(_provider_message_of(message) for message in messages),
             tools=tuple(_schema_of(tool) for tool in self.bound_tools),
         )
@@ -395,14 +395,15 @@ def build_demo_agent(
     case_memory: CaseMemory | None = None,
     run_context: RunContext | None = None,
 ) -> DemoAgent:
-    """The agent of the demo, with the bridge of the run in each of its four model slots.
+    """The agent of the demo, with the bridge of the run in each of its model slots.
 
-    The four slots are the ones FR-012 names: the model of the agent, the model that writes the SQL, the policy
-    model and the triage model. All four are the bridge over the caller of the run, so every call of the agent is
-    reserved, counted, traced and capped by the budget of the run (FR-012).
+    The slots are the ones FR-012 names: the model of the agent, the model that writes the SQL, the policy model and
+    the triage model. Each is the bridge over the caller of the run with the model the route gives that slot, so
+    every call of the agent is reserved, counted, traced and capped by the budget of the run (FR-012, ADR-109).
 
-    The default verifier checks the same ledger the investigation reads. OpenAI live runs use the visitor's
-    selected model for cited text classification.
+    The default verifier checks the same ledger the investigation reads. OpenAI live runs classify cited text with
+    the model the route gives the slot of the verifier, and those calls use the key of the visitor and count toward
+    the limits of the run (ADR-109).
 
     Why the graph is built twice: `build_integrator` does not take the tools, so the tools it built are wrapped
     here and the graph of the agent is bound over the wrapped tools. The agent itself is not rewritten: the same
@@ -414,12 +415,12 @@ def build_demo_agent(
     tool where the visitor of the demo path reads an answer (the contract of the tools).
     """
     bridges = {
-        slot: BridgeChatModel(caller=caller, model_id=caller.model_id, slot=slot)
+        slot: BridgeChatModel(caller=caller, model_id=caller.model_of(slot), slot=slot)
         for slot in (SLOT_AGENT, SLOT_TRIAGE, SLOT_SQL, SLOT_POLICY)
     }
     if verifier is None:
         if caller.provider == _OPENAI_PROVIDER and not offline():
-            judge = BridgeChatModel(caller=caller, model_id=caller.model_id, slot=SLOT_VERIFIER)
+            judge = BridgeChatModel(caller=caller, model_id=caller.model_of(SLOT_VERIFIER), slot=SLOT_VERIFIER)
             bridges[SLOT_VERIFIER] = judge
             verifier = partial(_verify_openai_result, classifier=EvidenceClassifier(judge), ledger_db=db_path)
         else:
@@ -617,7 +618,6 @@ class DemoCase:
             account_id=plan.account_id,
             branch_id=plan.sandbox_id,
             branch_revision=plan.expected_revision,
-            model_profile_id=plan.model_profile_id,
         )
         return replace(context, memory_dir=context.resolve_memory_dir(self._runtime_dir))
 
