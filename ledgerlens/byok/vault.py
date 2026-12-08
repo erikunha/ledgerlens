@@ -288,7 +288,8 @@ class CredentialVault:
                     self._drop_locked(handle, kind="expired", reason=reason)
                     raise CredentialExpired(reason)
                 self._sweep_locked(now)
-                # A use is a sign of life, so the key of a run never dies of idleness while the run reads it.
+                # A use is a sign of life and moves the idle deadline.
+                # A run keeps its own copy of the key after this read.
                 self._keep_alive_locked(entry, now)
                 return entry.secret.read()
             # The handle is unknown, or it belongs to another session. The two answers are the same, so a visitor
