@@ -58,7 +58,8 @@ from ledgerlens.api.live_case import (
     demo_executor,
     wrap_tool,
 )
-from ledgerlens.api.live_run import LIVE_MODE, LiveRunCoordinator, LiveRunPlan, ModelCaller
+from ledgerlens.agents.routing import LIVE_SLOTS, SLOT_VERIFIER
+from ledgerlens.api.live_run import LIVE_MODE, LiveRoute, LiveRunCoordinator, LiveRunPlan, ModelCaller
 from ledgerlens.byok.adapter import FakeProviderAdapter, ProviderAdapter, ProviderResponse
 from ledgerlens.byok.budget import BudgetCoordinator
 from ledgerlens.byok.errors import ProviderCallFailed
@@ -110,6 +111,24 @@ PRICED = ModelProfile(
     ),
 )
 
+# The capable model of the live route, priced the way the registry ships it (ADR-109).
+CAPABLE_ID = "gpt-4.1"
+PRICED_CAPABLE = ModelProfile(
+    profile_id="openai-gpt-4.1",
+    provider="openai",
+    model_id=CAPABLE_ID,
+    display_name="GPT-4.1",
+    capabilities=("chat", "tool_calling"),
+    status="tested",
+    enabled_in_public_demo=True,
+    pricing=Pricing(
+        source="provider",
+        last_verified=date(2026, 12, 8),
+        input_per_1m_usd=Decimal("2.00"),
+        output_per_1m_usd=Decimal("8.00"),
+    ),
+)
+
 # The answer of the triage: a plan with the two tools the case runs, so the agent does not get a follow-up.
 TRIAGE_ANSWER = json.dumps(
     {
@@ -149,8 +168,13 @@ NOT_JSON_ARGUMENTS = "this is not json at all"
 
 
 def registry() -> ProviderRegistry:
-    """The allowlist of the tests: one model with a price."""
+    """The allowlist of the tests: one model with a price, so the route sends every slot to it."""
     return ProviderRegistry([PRICED])
+
+
+def routed_registry() -> ProviderRegistry:
+    """The allowlist of the shipped route: the light model and the capable model, both priced (ADR-109)."""
+    return ProviderRegistry([PRICED, PRICED_CAPABLE])
 
 
 def _plan(handle: str, **overrides: Any) -> LiveRunPlan:
@@ -162,7 +186,6 @@ def _plan(handle: str, **overrides: Any) -> LiveRunPlan:
     values: dict[str, Any] = {
         "run_id": "run-case",
         "session_id": SESSION,
-        "model_profile_id": PROFILE_ID,
         "credential_handle": handle,
         "question": QUESTION,
         "budget": RunBudget(max_model_calls=8, max_tool_calls=8, max_wall_seconds=30, max_output_tokens=512),
@@ -179,10 +202,11 @@ def _coordinator(
     vault: CredentialVault,
     *,
     executor: Any = None,
+    the_registry: ProviderRegistry | None = None,
 ) -> LiveRunCoordinator:
     """A coordinator over the fake provider of the test, with no socket anywhere."""
     return LiveRunCoordinator(
-        registry=registry(),
+        registry=the_registry if the_registry is not None else registry(),
         vault=vault,
         adapter_factory=lambda _provider, _key: adapter,
         executor=executor,
@@ -213,7 +237,7 @@ def _caller(
         trace=TraceEventStream("run-case", sink if sink is not None else InMemoryTraceSink(), mode=LIVE_MODE),
         cancel=cancel if cancel is not None else threading.Event(),
         provider=provider,
-        model_id=MODEL_ID,
+        route=LiveRoute(provider=provider, slots=dict.fromkeys(LIVE_SLOTS, MODEL_ID)),
         call_timeout=lambda: None,
     )
 
@@ -1183,7 +1207,7 @@ def test_the_failure_of_a_tool_that_raises_is_named_in_the_result_of_the_live_pa
         trace=TraceEventStream("run-case", InMemoryTraceSink(), mode=LIVE_MODE),
         cancel=threading.Event(),
         provider="openai",
-        model_id=MODEL_ID,
+        route=LiveRoute(provider="openai", slots=dict.fromkeys(LIVE_SLOTS, MODEL_ID)),
         call_timeout=lambda: None,
         max_output_tokens=512,
     )
@@ -1346,3 +1370,40 @@ def test_the_coordinator_of_the_run_is_the_budget_of_the_agent_and_the_calls_are
     assert usage, "the result of the agent carries no usage"
     assert usage["model_calls"] == len(adapter.calls)
     assert result.report.model_calls == len(adapter.calls)
+
+
+def test_each_bridge_of_the_agent_asks_for_the_model_of_its_slot(
+    cited_case: tuple[DemoCase, FakeProviderAdapter],
+) -> None:
+    """ADR-109: the plan and the check of the claims run on the light model, the SQL and the answer on the capable one.
+
+    The whole agent of the demo runs on the bridges, so the request of every slot, the verifier included, is the
+    evidence of the model the route gave it, and the budget counts each model at its own price.
+    """
+    case, adapter = cited_case
+    adapter.script_answer("entailment", input_tokens=41, output_tokens=2)
+    vault = CredentialVault()
+    the_case, kept = _the_case_that_remembers_the_bridges(case)
+    coordinator = _coordinator(adapter, vault, executor=the_case, the_registry=routed_registry())
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+
+    coordinator.start(_plan(handle.handle))
+    result = coordinator.wait("run-case", timeout=20.0)
+
+    assert result is not None
+    assert result.status == "completed", result.error
+    bridges = kept[0]
+    expected = {
+        SLOT_TRIAGE: MODEL_ID,
+        SLOT_VERIFIER: MODEL_ID,
+        SLOT_SQL: CAPABLE_ID,
+        SLOT_AGENT: CAPABLE_ID,
+    }
+    for slot, model_id in expected.items():
+        assert bridges[slot].requests, slot
+        assert {request.model_id for request in bridges[slot].requests} == {model_id}, slot
+    assert bridges[SLOT_POLICY].model_id == MODEL_ID
+    # The provider was asked for each model by the slot that owns it, and the report counts both models.
+    assert [call.model_id for call in adapter.calls] == [MODEL_ID, CAPABLE_ID, CAPABLE_ID, CAPABLE_ID, MODEL_ID]
+    assert result.report.calls_by_model == {MODEL_ID: 2, CAPABLE_ID: 3}
+    assert result.report.price_known is True

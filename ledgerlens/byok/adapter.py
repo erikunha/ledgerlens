@@ -46,6 +46,11 @@ reads them with it, because a copy of the rule that is more forgiving would let 
 
 The fake answers the way a real client answers: the parsed call and the raw text of its arguments, side by side.
 The domain reads the raw text, because the parsed call has already lost the decimals of an amount (FR-012).
+
+The adapter also answers whether the key of the run may use a model, before the first paid call of the run. The live
+route runs more than one model, and a key whose project cannot use one of them would fail in the middle of the run,
+after the money of the earlier calls was spent. The real adapter asks the list of the models of the provider for
+that one model, which costs nothing, and the fake answers what the test scripted (ADR-109).
 """
 
 from __future__ import annotations
@@ -81,6 +86,7 @@ __all__ = [
     "EndpointVerdict",
     "FakeProviderAdapter",
     "LangChainProviderAdapter",
+    "ModelUnavailable",
     "ProviderAdapter",
     "ProviderMessage",
     "ProviderRequest",
@@ -127,6 +133,19 @@ _ROLE_USER = "user"
 _ROLE_ASSISTANT = "assistant"
 _ROLE_TOOL = "tool"
 _ROLE_SYSTEM = "system"
+
+
+class ModelUnavailable(ByokError):
+    """The key of the run cannot use a model of the route, so the run stops before its first paid call (ADR-109).
+
+    Why it is not a refusal of the key: the key works, and the project of the visitor does not reach that model. A
+    key that works must not die because a model is out of its reach, so the bound of the failures of the credential
+    never counts this refusal (FR-023).
+
+    Why the message may name the model: the model comes from the route of the server and never from the visitor.
+    """
+
+    reason = "the key cannot use a model of the route"
 
 
 class EndpointRefused(ByokError):
@@ -601,6 +620,14 @@ class ProviderAdapter(ABC):
     def chat_model(self, model_id: str) -> BaseChatModel:
         """The chat model of this run for the given model, with the credential of the run inside it."""
 
+    def check_model_access(self, model_id: str) -> None:
+        """Raise `ModelUnavailable` when the key of the run cannot use the model, before any paid call (ADR-109).
+
+        Why the base answers nothing: an adapter that has no way to ask its provider says nothing about the model,
+        and the first call of the run is then the check. The real adapter and the fake of the tests both ask.
+        """
+        return None
+
     def scrub(self, text: str) -> str:
         """The text without the credential of the run."""
         if self._credential is None:
@@ -716,6 +743,10 @@ def validate_endpoint(provider: str, endpoint: str, *, public_mode: bool = True)
     return endpoint
 
 
+# The seconds the check of the access of a key may take. It is one short read of the list of the models.
+_ACCESS_CHECK_TIMEOUT_SECONDS = 10.0
+
+
 class LangChainProviderAdapter(ProviderAdapter):
     """The adapter of a real provider, built for one run with the credential of that run.
 
@@ -745,6 +776,45 @@ class LangChainProviderAdapter(ProviderAdapter):
             if endpoint is not None:
                 options["base_url"] = endpoint
             return init_chat_model(f"{self.provider}:{model_id}", **options)
+        except Exception as error:
+            # The key is handed to the client of the provider, so an error of the client may carry it (FR-018).
+            raise self._scrub_error(error) from None
+
+    def check_model_access(self, model_id: str) -> None:
+        """Ask the provider whether the key of the run may use the model, with the list of the models (ADR-109).
+
+        The request reads one entry of the list of the models of the provider, and OpenAI does not bill it. A key whose
+        project cannot use the model answers `404` or `403`, and the run stops with the name of the model before
+        it spends anything. Any other error travels as it is, scrubbed, and the coordinator reads it the way it
+        reads the error of a call.
+
+        The shape of the refusal of a real key was not observed in this repository: no paid call and no call with
+        a real key ran for this check. The mapping of `404` and `403` follows the error classes of the client of
+        OpenAI, and it is unverified against a real project that lacks the model.
+        """
+        if self.provider != "openai":
+            # Only OpenAI is in the live route. A provider whose list of models this adapter cannot read says
+            # nothing, and its first call is the check.
+            return
+        from openai import NotFoundError, OpenAI, PermissionDeniedError
+
+        endpoint = self._endpoint
+        if endpoint is not None:
+            endpoint = validate_endpoint(self.provider, endpoint, public_mode=self._public_mode)
+        try:
+            options: dict[str, Any] = {
+                "api_key": self._credential.text if self._credential else "",
+                # The check is one short read, so a provider that does not answer fails it fast and once.
+                "timeout": _ACCESS_CHECK_TIMEOUT_SECONDS,
+                "max_retries": 0,
+            }
+            if endpoint is not None:
+                options["base_url"] = endpoint
+            OpenAI(**options).models.retrieve(model_id)
+        except (NotFoundError, PermissionDeniedError):
+            raise ModelUnavailable(
+                f"the key cannot use the model '{model_id}', so the run stops before its first paid call"
+            ) from None
         except Exception as error:
             # The key is handed to the client of the provider, so an error of the client may carry it (FR-018).
             raise self._scrub_error(error) from None
@@ -956,6 +1026,21 @@ class FakeProviderAdapter(ProviderAdapter):
         super().__init__(provider, api_key)
         self.script: list[_ScriptedAnswer] = []
         self.calls: list[ProviderRequest] = []
+        # The models whose access was checked, in order, and the error the check of a model raises.
+        self.access_checks: list[str] = []
+        self._access_errors: dict[str, BaseException] = {}
+
+    def script_model_access(self, model_id: str, error: BaseException) -> FakeProviderAdapter:
+        """Make the check of the access to a model raise the error, and return the adapter (ADR-109)."""
+        self._access_errors[model_id] = error
+        return self
+
+    def check_model_access(self, model_id: str) -> None:
+        """The check of the fake: every model is reachable unless the test scripted an error for it."""
+        self.access_checks.append(model_id)
+        error = self._access_errors.get(model_id)
+        if error is not None:
+            raise self._scrub_error(error) from None
 
     def script_answer(
         self,
