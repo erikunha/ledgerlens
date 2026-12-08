@@ -59,11 +59,14 @@ a route that sends that check to another model would run a classifier nobody mea
    cached input tokens and 8.00 US$ per million output tokens. The registry carries no cached price, so a cached token
    is counted at the full input price, which can only overestimate.
 7. **The key is checked before the first paid call.** The coordinator asks the adapter, for each model of the route,
-   whether the key may use it; the real adapter reads the model from the list of the models of OpenAI, which is not
-   billed. A model the key cannot use ends the run with the name of the model. That refusal is not a refusal of the
-   key and does not count toward the bound of the failures of the credential; any other error of the check is read
-   the way the error of a call is read. The shape of the refusal of a real project that lacks a model was not observed
-   in this repository and is unverified.
+   whether the project of the key reaches it; the real adapter reads the model from the list of the models of OpenAI,
+   which is not billed. Reading a model is not calling it, so only two answers decide: `404` ends the run with the
+   name of the model, and `401` with the code `invalid_api_key` ends it as a refused key. Any other `401` and every
+   `403`, the answer of a restricted key without the scope `api.model.read` for example, makes the check unavailable
+   for that model, and the first paid call is the check, as before this record. A check that broke, a `500` or a
+   timeout, stops the run without saying that the key cannot use the model. Only `invalid_api_key` counts toward the
+   bound of the failures of the credential. These shapes were not observed with a real key in this repository and
+   are unverified.
 8. **The request names no model.** `model_profile_id` leaves the request and its published schema. A body that names a
    model is refused with `INVALID_REQUEST`, and the answer repeats no value of the body.
 9. **The interface has no picker.** The settings of the live run say "LedgerLens routes each step to a model: GPT-4.1

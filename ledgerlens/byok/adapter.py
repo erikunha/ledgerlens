@@ -69,7 +69,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import PrivateAttr, SecretStr
 
-from ledgerlens.byok.errors import ByokError, ProviderCallFailed, UnknownProvider
+from ledgerlens.byok.errors import ByokError, CredentialRefused, ProviderCallFailed, UnknownProvider
 from ledgerlens.observability.callbacks import redact
 
 log = logging.getLogger(__name__)
@@ -145,6 +145,17 @@ class ModelUnavailable(ByokError):
     """
 
     reason = "the key cannot use a model of the route"
+
+
+class AccessCheckFailed(ByokError):
+    """The check of the access of the key to a model of the route broke, so the run stops before its first paid call.
+
+    Why it is not `ModelUnavailable`: a provider that broke or did not answer in time says nothing about the model,
+    and the message may not blame the key. Why it never counts toward the bound of the failures of the credential:
+    only an unambiguous invalid key does (FR-023, ADR-109).
+    """
+
+    reason = "the access of the key to a model of the route could not be checked"
 
 
 class EndpointRefused(ByokError):
@@ -745,8 +756,15 @@ def validate_endpoint(provider: str, endpoint: str, *, public_mode: bool = True)
 # The seconds the check of the access of a key may take. It is one short read of the list of the models.
 _ACCESS_CHECK_TIMEOUT_SECONDS = 10.0
 # The statuses with which OpenAI answers the read of a model the project of the key cannot use: not found, or
-# forbidden. Unverified against a real project that lacks the model (ADR-109).
-_MODEL_OUT_OF_REACH_STATUSES = frozenset({403, 404})
+# The status with which OpenAI answers the read of a model the project of the key cannot reach. Unverified against a
+# real project that lacks the model (ADR-109).
+_MODEL_OUT_OF_REACH_STATUS = 404
+# The statuses of a key that may not read the list of the models. A restricted key without the scope
+# `api.model.read` answers one of them and may still call the model, so the check is unavailable for that model and
+# the first paid call is the check, as it was before the check existed (ADR-109).
+_CHECK_UNAVAILABLE_STATUSES = frozenset({401, 403})
+# The one code that says without ambiguity that the key itself is wrong.
+_INVALID_KEY_CODE = "invalid_api_key"
 
 
 class LangChainProviderAdapter(ProviderAdapter):
@@ -783,21 +801,32 @@ class LangChainProviderAdapter(ProviderAdapter):
             raise self._scrub_error(error) from None
 
     def check_model_access(self, model_id: str) -> None:
-        """Ask the provider whether the key of the run may use the model, with the list of the models (ADR-109).
+        """Ask the provider whether the project of the key reaches the model, with the list of the models (ADR-109).
 
-        The request reads one entry of the list of the models of the provider, and OpenAI does not bill it. A key whose
-        project cannot use the model answers `404` or `403`, and the run stops with the name of the model before
-        it spends anything. Any other error travels as it is, scrubbed, and the coordinator reads it the way it
-        reads the error of a call.
+        The request reads one entry of the list of the models of the provider, and OpenAI does not bill it. Reading a
+        model is not calling it, so only two answers decide anything:
 
-        The shape of the refusal of a real key was not observed in this repository: no paid call and no call with
-        a real key ran for this check. The mapping of `404` and `403` follows the statuses of the errors of the client
-        of OpenAI, and it is unverified against a real project that lacks the model.
+        * `404`: the project of the key does not reach the model, and the run stops with its name (`ModelUnavailable`);
+        * `401` with the code `invalid_api_key`: the key itself is wrong (`CredentialRefused`), and only this answer
+          counts toward the bound of the failures of the credential.
+
+        Any other `401` and every `403` is a key that may not read the list, a restricted key without the scope
+        `api.model.read` for example. The check is unavailable for that model and the first paid call is the check,
+        as before. Any other error is `AccessCheckFailed`, which blames neither the key nor the model.
+
+        Every refusal is raised after the error of the provider is gone, so no cause and no context of it travel with
+        the refusal, and the error of the provider may carry the key (FR-018).
+
+        The shapes of these answers were not observed with a real key in this repository: they follow the error
+        classes of the client of OpenAI and the bodies OpenAI documents, and they are unverified.
         """
         if self.provider != "openai":
             # Only OpenAI is in the live route. A provider whose list of models this adapter cannot read says
             # nothing, and its first call is the check.
             return
+        status: object = None
+        code: object = None
+        failure = ""
         try:
             # The client of OpenAI is the one the chat model of the run holds, built with the key of the run and the
             # checked endpoint, so the check reaches the same project and the same address as the calls.
@@ -805,13 +834,22 @@ class LangChainProviderAdapter(ProviderAdapter):
             if client is None:
                 return
             client.with_options(timeout=_ACCESS_CHECK_TIMEOUT_SECONDS, max_retries=0).models.retrieve(model_id)
-        except Exception as error:
-            if getattr(error, "status_code", None) in _MODEL_OUT_OF_REACH_STATUSES:
-                raise ModelUnavailable(
-                    f"the key cannot use the model '{model_id}', so the run stops before its first paid call"
-                ) from None
-            # The key is handed to the client of the provider, so an error of the client may carry it (FR-018).
-            raise self._scrub_error(error) from None
+            return
+        except Exception as error:  # noqa: BLE001 - the answer is classified below, outside the handler
+            status = getattr(error, "status_code", None)
+            code = getattr(error, "code", None)
+            # The key is handed to the client of the provider, so the text of its error may carry it (FR-018).
+            failure = f"{type(error).__name__}: {self.scrub(str(error))}"
+        if status == 401 and code == _INVALID_KEY_CODE:
+            raise CredentialRefused(f"the provider refused the key while the model '{model_id}' was checked")
+        if status in _CHECK_UNAVAILABLE_STATUSES:
+            log.info("the key may not read the model %s, so its first call is the check", model_id)
+            return
+        if status == _MODEL_OUT_OF_REACH_STATUS:
+            raise ModelUnavailable(
+                f"the key cannot use the model '{model_id}', so the run stops before its first paid call"
+            )
+        raise AccessCheckFailed(f"the model '{model_id}' could not be checked: {failure}")
 
     def complete(self, request: ProviderRequest) -> ProviderResponse:
         """One call of the provider, with the tokens it counted.

@@ -122,8 +122,11 @@ def test_live_consent_budget_cancel_and_forget(monkeypatch):
                     "route": {
                         "provider": "openai",
                         "slots": [
-                            {"slot": "triage", "task": "plan", "model_id": "fixture-light"},
                             {"slot": "agent", "task": "answer", "model_id": "fixture-capable"},
+                            {"slot": "triage", "task": "plan", "model_id": "fixture-light"},
+                            {"slot": "sql", "task": "query", "model_id": "fixture-capable"},
+                            {"slot": "policy", "task": "rewrite", "model_id": "fixture-light"},
+                            {"slot": "verifier", "task": "check", "model_id": "fixture-light"},
                         ],
                         "models": [
                             {
@@ -159,7 +162,12 @@ def test_live_consent_budget_cancel_and_forget(monkeypatch):
         # The server routes the run: there is no picker, and the page says which model does what and its price.
         assert not page.selectbox
         captions = " ".join(item.value for item in page.caption)
-        assert ROUTE_CAPTION in captions
+        # The caption is the route the API returned, not names written into the page.
+        assert (
+            "LedgerLens routes each step to a model: Fixture light plans, rewrites policy searches and checks "
+            "claims; Fixture capable writes the SQL and the answer. These calls use your key and count toward your "
+            "run limits."
+        ) in captions
         assert "Fixture light: USD 0.11 input · USD 0.22 output per million tokens" in captions
         assert "Fixture capable: USD 3.33 input · USD 4.44 output per million tokens" in captions
         assert "verified on 2026-12-08" in captions
@@ -493,6 +501,7 @@ def test_a_reload_drops_the_key_of_the_old_page(tmp_path, monkeypatch):
         page.run()
         page.checkbox[0].check().run()
         next(field for field in page.text_input if field.label == "Provider API key").set_value("marker-key-only")
+        assert ROUTE_CAPTION in " ".join(item.value for item in page.caption)
         _button(page, "Connect key").click().run()
         assert not page.exception
         assert len(vault) == 1

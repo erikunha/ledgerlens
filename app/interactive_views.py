@@ -49,10 +49,17 @@ MISSING_BRANCH = (404, NOT_FOUND_CODE)
 EXPIRED_BRANCH = (410, "BRANCH_EXPIRED")
 STALE_CREDENTIAL_REASONS = {CredentialExpired.reason, CredentialRevoked.reason, CredentialUnknown.reason}
 ACTIVE_RUN = {"running", "cancelling"}
-ROUTE_CAPTION = (
-    "LedgerLens routes each step to a model: GPT-4.1 mini plans, rewrites policy searches and checks claims; "
-    "GPT-4.1 writes the SQL and the answer. These calls use your key and count toward your run limits."
-)
+# What each slot of the route does, in the order the caption tells it. The verb of the two writing slots is shared,
+# so a model that runs both "writes the SQL and the answer".
+ROUTE_STEPS = {
+    "triage": "plans",
+    "policy": "rewrites policy searches",
+    "verifier": "checks claims",
+    "sql": "writes the SQL",
+    "agent": "writes the answer",
+}
+WRITES = "writes "
+ROUTE_CLOSING = "These calls use your key and count toward your run limits."
 CHANGE_TYPES = {
     KIND_FX_ADJUSTMENT: "Adjust refund exchange rate",
     KIND_DUPLICATE: "Simulate duplicate payment",
@@ -525,13 +532,35 @@ def _settings_drawer():
         st.error(str(exc))
 
 
+def _listed(items):
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def route_caption(route):
+    """Tell which model the API routes each step to, from the route the API returned (ADR-109)."""
+    names = {model["model_id"]: model["display_name"] for model in route["models"]}
+    by_slot = {item["slot"]: item["model_id"] for item in route["slots"]}
+    steps = {}
+    for slot, step in ROUTE_STEPS.items():
+        if slot in by_slot:
+            steps.setdefault(by_slot[slot], []).append(step)
+    sentences = []
+    for model_id, phrases in steps.items():
+        written = [phrase.removeprefix(WRITES) for phrase in phrases if phrase.startswith(WRITES)]
+        others = [phrase for phrase in phrases if not phrase.startswith(WRITES)]
+        if written:
+            others.append(WRITES + _listed(written))
+        sentences.append(f"{names.get(model_id, model_id)} {_listed(others)}")
+    return f"LedgerLens routes each step to a model: {'; '.join(sentences)}. {ROUTE_CLOSING}"
+
+
 def _configure_key():
-    st.caption(ROUTE_CAPTION)
     saved = st.session_state.get("live_settings", {})
     route = _request("GET", "/v1/models").json().get("route")
     if not route or route.get("provider") != "openai":
         st.info("Live investigations are not available on this deployment.")
         return False
+    st.caption(route_caption(route))
     provider = route["provider"]
     for model in route["models"]:
         pricing = model["pricing"]
