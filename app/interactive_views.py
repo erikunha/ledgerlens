@@ -12,6 +12,7 @@ import httpx
 import streamlit as st
 
 from ledgerlens.byok.errors import CredentialExpired, CredentialRevoked, CredentialUnknown
+from ledgerlens.byok.vault import DEFAULT_IDLE_SECONDS
 from ledgerlens.config import offline
 from ledgerlens.demo import accounts_of, load_manifest
 from ledgerlens.sandbox.mutation import (
@@ -26,6 +27,9 @@ SESSION = "/v1/sessions"
 SANDBOXES = "/v1/sandboxes"
 RUNS = "/v1/live-runs"
 CREDENTIALS = "/v1/credentials"
+# The open page beats several times inside the idle time of its key, so a missed beat never drops a key in use. A
+# reload or a closed tab stops the beats, and the API drops the key at the end of the idle time (ADR-107).
+KEY_HEARTBEAT_SECONDS = DEFAULT_IDLE_SECONDS // 5
 CASE_SIMULATOR = "case-simulator"
 CASE_SIMULATOR_TITLE = "Case simulator"
 CASE_QUERY = "case"
@@ -463,7 +467,25 @@ def render_live_settings(*, configure: bool = False, active: bool = True) -> boo
         return False
 
 
+@st.fragment(run_every=KEY_HEARTBEAT_SECONDS)
+def _keep_key_alive():
+    # The browser drives the timer of the fragment, so the beats stop when the page is reloaded or closed.
+    credential = st.session_state.get("credential")
+    if not credential:
+        return
+    try:
+        alive = _request("POST", f"{CREDENTIALS}/heartbeat", json={"handle": credential["handle"]}).json()["alive"]
+    except InvestigationAPIError:
+        # A failed beat changes nothing here: the API drops the key on its own when the beats stop.
+        return
+    if not alive:
+        st.session_state.pop("credential", None)
+        st.rerun(scope="app")
+
+
 def _live_settings(configure, active):
+    if st.session_state.get("credential"):
+        _keep_key_alive()
     requested = st.session_state.pop("open_live_settings", False) or configure
     if not active and not requested and not st.session_state.get("live_drawer"):
         return False
@@ -550,7 +572,10 @@ def _configure_key():
     st.caption(f"{financial_limit} · " + (f"{input_limit} input tokens" if input_limit else "No input token cap"))
     st.write(
         "OpenAI may bill your account. An estimated cap depends on verified pricing. "
-        "The investigation API keeps the key in memory. Forgetting the key or letting it expire prevents new runs. "
+        "The investigation API keeps the key in memory while the Investigations page is open. "
+        "Reloading the page, closing it or staying away from Investigations drops the key "
+        f"within {DEFAULT_IDLE_SECONDS // 60} minutes. "
+        "Forgetting the key or letting it expire prevents new runs. "
         "An active run can still use its copy until it finishes or you cancel it. "
         "OpenAI may charge for a request already in progress. Memory erasure cannot be guaranteed."
     )

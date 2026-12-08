@@ -160,6 +160,7 @@ Inicie o Streamlit e a API com `LEDGERLENS_OFFLINE=0`. Na demonstração guiada,
 O modo Live usa a API iniciada no guia acima. O servidor Streamlit compartilha uma sessão de API entre Case simulator e Live para cada visitante.
 
 - o Streamlit encaminha a chave para a API com `POST /v1/credentials`. O cofre a mantém em memória: nem arquivo, nem banco de dados, nem log, nem trace, nem URL. A resposta carrega um handle opaco, o provedor e o prazo de validade, e nunca a chave em si;
+- a página aberta envia um sinal de vida a cada minuto por `POST /v1/credentials/heartbeat`. Uma chave que ninguém usa e que nenhuma página mantém viva por cinco minutos é descartada, então um recarregamento ou uma aba fechada descarta a chave da página antiga em até cinco minutos, em vez do prazo de uma hora ([ADR-107](docs/decisions/ADR-107-a-reload-of-the-page-drops-the-key-of-the-old-page.md));
 - o handle fica preso à sessão do visitante. Um handle de outra sessão é recusado com a mesma mensagem de um handle que nunca existiu;
 - a credencial morre quando o visitante a esquece, quando a sessão termina, quando passa o tempo de vida, quando o cofre enche, quando o servidor reinicia ou quando o provedor recusa a chave vezes demais. Uma credencial nunca sobrevive à sessão que a segura;
 - o modelo vem do catálogo do servidor, que lista apenas os modelos cujo uso de ferramentas foi mesmo testado. Um modelo fora da lista é recusado pelo servidor, e um modelo sem a capacidade de que a arquitetura precisa é recusado com a capacidade que falta nomeada, nunca trocado por outro;

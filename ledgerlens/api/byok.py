@@ -12,6 +12,8 @@ What the routes promise:
 * the answer of the credential route carries the headers that say that nothing is stored, and the disclosure that the
   provider of the visitor may charge the visitor (FR-003, FR-008);
 * the "forget key" action is always there and takes effect at once (FR-014);
+* the open page keeps its key alive with a heartbeat, and the key of a page that was reloaded or closed dies at the end
+  of its idle time, because nothing else can reach the session of that page any more (ADR-107);
 * the catalog shows only the models of the allowlist that were tested, with their status and their capabilities
   (FR-016, FR-030);
 * the price of a model comes with its provenance and the day it was verified, and a model whose price was never
@@ -661,6 +663,21 @@ def build_router(
             "message": "the key is gone" if forgotten else "there was no key to forget",
         }
         return JSONResponse(status_code=200, content=body, headers={SCHEMA_VERSION_HEADER: SCHEMA_VERSION})
+
+    @router.post("/v1/credentials/heartbeat")
+    def keep_credential_alive(
+        payload: ForgetRequest,
+        cookie: Annotated[str | None, Security(SESSION_SCHEME)],
+    ) -> JSONResponse:
+        """Keeps the credential of the handle alive for one more idle time, while the page that holds it is open.
+
+        A reload or a closed tab stops the beats, and the key dies at the end of its idle time instead of its time to
+        live (ADR-107). The body is the one of the "forget key" action, because both name one handle. A handle of
+        another session gets the same answer as a handle that never existed (FR-006).
+        """
+        session = _session_of(cookie, issuer)
+        alive = vault.touch(payload.handle, session_id=session)
+        return JSONResponse(status_code=200, content={"alive": alive}, headers={SCHEMA_VERSION_HEADER: SCHEMA_VERSION})
 
     @router.get("/v1/models")
     def catalog() -> JSONResponse:
