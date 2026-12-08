@@ -755,7 +755,6 @@ def validate_endpoint(provider: str, endpoint: str, *, public_mode: bool = True)
 
 # The seconds the check of the access of a key may take. It is one short read of the list of the models.
 _ACCESS_CHECK_TIMEOUT_SECONDS = 10.0
-# The statuses with which OpenAI answers the read of a model the project of the key cannot use: not found, or
 # The status with which OpenAI answers the read of a model the project of the key cannot reach. Unverified against a
 # real project that lacks the model (ADR-109).
 _MODEL_OUT_OF_REACH_STATUS = 404
