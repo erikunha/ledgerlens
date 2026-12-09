@@ -800,23 +800,24 @@ def render_payments() -> None:
             truth = case["truth"] if case else {}
             if "charge_brl" in truth and "refund_brl" in truth:
                 st.caption(f"Paid BRL {truth['charge_brl']} · Refunded BRL {truth['refund_brl']}")
-            st.button(
-                "Use this question",
-                key="featured",
-                type="primary",
-                on_click=fill_draft,
-                args=(featured, demo.ledger_ids(featured)),
-            )
             payment = (
                 next((rid for rid in featured_case.lines if rid.startswith("TX-")), None) if featured_case else None
             )
-            st.button(
-                "Explore data",
-                key="explore-featured",
-                icon=":material/table_view:",
-                on_click=open_data,
-                args=(payment, CURRENT_ACCOUNT),
-            )
+            with st.container(horizontal=True, gap="small"):
+                st.button(
+                    "Use this question",
+                    key="featured",
+                    type="primary",
+                    on_click=fill_draft,
+                    args=(featured, demo.ledger_ids(featured)),
+                )
+                st.button(
+                    "Explore data",
+                    key="explore-featured",
+                    icon=":material/table_view:",
+                    on_click=open_data,
+                    args=(payment, CURRENT_ACCOUNT),
+                )
     right, left = st.columns([6, 5], gap="large")
     with left:
         render_portal(account, lines, marks)
