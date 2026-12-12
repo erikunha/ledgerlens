@@ -463,3 +463,51 @@ The investigator can make one follow-up request within its turn budget if a poli
 A reviewer scored shuffled answers against their citations, calendar receipts and structured actions without seeing which version produced them. Four additional phrasings yielded three complete answers. The remaining answer cited the responsibility for submitting evidence as support for the event that triggers submission. These are synthetic development measurements. [Answers, judgments, run costs and source digests](../data/eval/reports/policy-resolution-comparison.json)
 
 The [atomic verifier comparison](atomic-verifier-experiment.md) tests current state, historical events and compound claims with paired examples. Its answer review measures completeness alongside factual support.
+
+## Offline evidence from a saved routing comparison
+
+From the repository root, run the diagnostic against the saved three-arm comparison.
+
+```sh
+LEDGERLENS_OFFLINE=1 python -m scripts.report_routing_evidence
+```
+
+The command prints JSON to standard output. To inspect another measurement, pass its case file with
+`--cases` and the recorded comparison with `--measurement`. The report includes the SHA-256 of both inputs.
+The case file must match the cohort digest in the comparison. Each run must contain the same case identities.
+
+The routing section compares each arm on those cases. A fully covered attempt matched every expected text fact.
+For each run, the cost per fully covered attempt divides the cost of **all** attempts by the number fully
+covered. A zero denominator gives an undefined cost. The summary averages the per-run ratios. The p95
+uses the nearest rank over per-case sums of model call times. Overlapping calls can make this sum larger
+than elapsed time. The December measurement has no request timer. Read the three repeats of each case together
+when comparing arms. The single-model arm provides a lower-cost control for the cascades. [Miller, *Adding Error Bars to Evals*](https://arxiv.org/abs/2411.00640)
+and [Chen, Zaharia and Zou, *FrugalGPT*](https://arxiv.org/abs/2305.05176).
+
+The policy section follows each expected policy reference within its original case, arm and run.
+The December measurement records which expected strings were missing. It omits the full answers and traces.
+A missing string leaves several questions open. Did the search return the passage? Did the model receive it?
+Did the answer cite it for the claim, and does it support that claim? A replay of the same question cannot
+answer those questions for an earlier attempt. The other cases still count in every arm's routing totals.
+[Gao et al., *Enabling Large Language Models to Generate Text with Citations*](https://aclanthology.org/2023.emnlp-main.398/).
+
+To investigate a disagreement, compare complete answers on held-out cases. Have independent reviewers
+label factual support and citation for each claim before they see the arm or its text score. An alternative
+passage can go to review while the original reference stays available for comparison.
+
+### Paired answer review
+
+Two independent AI readers scored eight complete answers to four matching questions about duplicates, deadlines, refunds and payouts. Each reader saw the question, the answer and evidence from that run. Readers could consult five project policies when judging factual support, including the chargeback and refund rules. The report pins those files by hash. The catalog names were hidden and the order was shuffled. A sentence counted as factually supported when the evidence supported every material assertion. It passed the citation check when the sources cited in that sentence also supported those assertions. This distinction follows the citation entailment criterion in [Gao et al., 2023](https://aclanthology.org/2023.emnlp-main.398/).
+
+| Recorded answers | Sentences | Factually supported | Supported by their citations |
+|---|---:|---:|---:|
+| Scripted replay | 12 | 8 | 7 |
+| Recorded live replay | 8 | 7 | 4 |
+
+The readers agreed on all 20 factual judgments and 19 citation judgments. In the disputed refund sentence, the cited calculation established a zero difference. A separate transaction record established which refund the calculation described. The final citation judgment requires both.
+
+One payout sentence can be read two ways. Both readers interpreted “is scheduled” as a current status, while the record gives the status as paid. If it refers to the expected date, both the scheduled date and payment date are supported. Under that reading, the live recording scores 8/8 factually and 5/8 on citations.
+
+In the scripted deadline answer, the agent retrieved the policy but called the merchant response deadline a card network deadline. In the recorded live answer, the cited row supported the date and stage but did not establish the submission obligation. Retrieving a rule, stating it correctly and citing evidence for it are three distinct checks.
+
+These four development questions have different answer lengths across catalogs and compare different execution modes. They cannot establish how a routing change would perform on unseen complaints. The [complete answers, judgments and trace hashes](../data/eval/reports/paired-answer-review.json) identify the evidence behind each count.
