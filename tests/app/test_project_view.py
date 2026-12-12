@@ -56,3 +56,13 @@ def test_evaluation_research_quotes_link_to_the_original_sources():
     assert research.count("> “") == 4
     for source in ("aclanthology.org", "arxiv.org/abs/2406.12045", "oreilly.com", "cambridge.org"):
         assert source in research
+
+
+def test_project_evaluation_exposes_the_paired_answer_review():
+    page = AppTest.from_string(
+        "from app.project_view import render_project\nrender_project()", default_timeout=30
+    ).run()
+    evaluation = "\n".join(item.value for item in page.tabs[1].markdown)
+    assert "Paired answer review" in evaluation
+    assert "4 questions" in evaluation
+    assert "paired-answer-review.json" in evaluation

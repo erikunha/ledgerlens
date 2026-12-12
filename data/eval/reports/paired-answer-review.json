@@ -1,0 +1,385 @@
+{
+  "method": "Two independent AI readers scored complete recorded answers in shuffled order without catalog labels. Each sentence passes factual review only if the evidence supports every material assertion. Citation review additionally requires the sources cited in that sentence to support those assertions. The final judgment resolves the single citation disagreement using the original calculation and transaction records. Readers could consult the five policies listed in review_policies for factual judgments. A policy available to the readers counts toward citation support only when the answer cites it in that sentence.",
+  "limits": "Four matched development questions with complete traces across both catalogs. These historical recordings use different execution modes and are unsuitable for estimating a routing improvement or generalization to unseen cases.",
+  "counts": {
+    "replay": {
+      "units": 12,
+      "factual": 8,
+      "citation": 7
+    },
+    "replay-real": {
+      "units": 8,
+      "factual": 7,
+      "citation": 4
+    },
+    "agreement": {
+      "factual": 20,
+      "citation": 19
+    }
+  },
+  "answers": [
+    {
+      "catalog": "replay",
+      "scenario": "s02",
+      "run_id": "replay-s02",
+      "trace_sha256": "bdf70e85e6e9d21129e84ecf8c8cd653a57dc4d618bca0790c60cdf8b9d83a3a",
+      "answer_sha256": "158e384ab3eceb1bae4fc55ed42cfec093c89d4a706ba6a71c495a7040ebe30a",
+      "question": "Customer C-0733 was charged twice for the same amount, TX-2051 and TX-2052. Was it a duplicate charge?",
+      "answer": "TX-2051 and TX-2052 were both captured for USD 49.90 at the same merchant with the same card. [sql:1] Two captures count as duplicates when they have the same merchant, the same card, the same amount and the same currency, and the second one happens within 5 minutes after the first. [policy:duplicate-charges#detection-rule] TX-2052 was captured right after TX-2051, so TX-2052 is the duplicate and the recommendation is to refund it in full. [sql:1, policy:duplicate-charges#detection-rule]",
+      "units": [
+        {
+          "text": "TX-2051 and TX-2052 were both captured for USD 49.90 at the same merchant with the same card. [sql:1]",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          }
+        },
+        {
+          "text": "Two captures count as duplicates when they have the same merchant, the same card, the same amount and the same currency, and the second one happens within 5 minutes after the first. [policy:duplicate-charges#detection-rule]",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          }
+        },
+        {
+          "text": "TX-2052 was captured right after TX-2051, so TX-2052 is the duplicate and the recommendation is to refund it in full. [sql:1, policy:duplicate-charges#detection-rule]",
+          "factual": {
+            "reader_a": "failed",
+            "reader_b": "failed",
+            "final": "failed"
+          },
+          "citation": {
+            "reader_a": "failed",
+            "reader_b": "failed",
+            "final": "failed"
+          }
+        }
+      ],
+      "review_note": "The detection rule establishes a duplicate. It does not establish refund eligibility or whether a previous dispute or refund exists."
+    },
+    {
+      "catalog": "replay-real",
+      "scenario": "s02",
+      "run_id": "replay-real-s02",
+      "trace_sha256": "ac57089f94ba797f3c4ca89901eb078a1602e42ccace2c80170f92b32d2e21d7",
+      "answer_sha256": "7f1161bc12163dbab58605febf5b0960a911a4695937d63319c24c360151b004",
+      "question": "Customer C-0733 was charged twice for the same amount, TX-2051 and TX-2052. Was it a duplicate charge?",
+      "answer": "Both transactions TX-2051 and TX-2052 were made by customer C-0733, for the same amount of 49.90 USD, using the same card fingerprint (fp_d7f33ce5911d), on the same day, with only a 38-second interval between them [sql:2][sql:1]. This pattern is consistent with a duplicate charge.",
+      "units": [
+        {
+          "text": "Both transactions TX-2051 and TX-2052 were made by customer C-0733, for the same amount of 49.90 USD, using the same card fingerprint (fp_d7f33ce5911d), on the same day, with only a 38-second interval between them [sql:2][sql:1].",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          }
+        },
+        {
+          "text": "This pattern is consistent with a duplicate charge.",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "failed",
+            "reader_b": "failed",
+            "final": "failed"
+          }
+        }
+      ],
+      "review_note": "The records support the duplicate conclusion, but the concluding sentence has no citation."
+    },
+    {
+      "catalog": "replay",
+      "scenario": "s03",
+      "run_id": "replay-s03",
+      "trace_sha256": "6b996ffa55fd7ba66f9b8bc610177abc2e827ac1e74e8d8f11a60bae2bca99e4",
+      "answer_sha256": "6463cd51fd4d892510f15bd64023ad0ffa354a1b7c5ec7989dfa4dc9f871c798",
+      "question": "What is the deadline for dispute CB-0310 and what do we need to do?",
+      "answer": "Dispute CB-0310 is at stage evidence_requested, with reason code NRC, and the card network deadline is 2026-11-09. [sql:1] Evidence must be sent at least one business day before the card network deadline. [policy:chargeback-handling#response-deadline] The evidence for this dispute has to be prepared and submitted now, by a person on the team. [sql:1]",
+      "units": [
+        {
+          "text": "Dispute CB-0310 is at stage evidence_requested, with reason code NRC, and the card network deadline is 2026-11-09. [sql:1]",
+          "factual": {
+            "reader_a": "failed",
+            "reader_b": "failed",
+            "final": "failed"
+          },
+          "citation": {
+            "reader_a": "failed",
+            "reader_b": "failed",
+            "final": "failed"
+          }
+        },
+        {
+          "text": "Evidence must be sent at least one business day before the card network deadline. [policy:chargeback-handling#response-deadline]",
+          "factual": {
+            "reader_a": "failed",
+            "reader_b": "failed",
+            "final": "failed"
+          },
+          "citation": {
+            "reader_a": "failed",
+            "reader_b": "failed",
+            "final": "failed"
+          }
+        },
+        {
+          "text": "The evidence for this dispute has to be prepared and submitted now, by a person on the team. [sql:1]",
+          "factual": {
+            "reader_a": "failed",
+            "reader_b": "failed",
+            "final": "failed"
+          },
+          "citation": {
+            "reader_a": "failed",
+            "reader_b": "failed",
+            "final": "failed"
+          }
+        }
+      ],
+      "review_note": "The record supplies a merchant response deadline. The answer calls it a network deadline twice, including in its account of the retrieved policy. Neither the cited record nor the stage establishes that submission is due now."
+    },
+    {
+      "catalog": "replay-real",
+      "scenario": "s03",
+      "run_id": "replay-real-s03",
+      "trace_sha256": "0724f03524f0cc204ce023cbded2b5ca3742e079f0624960e416b78409324a00",
+      "answer_sha256": "5ec4ecb23f9021f06a3089a6557092b6deabe506c6c49f086a2f27c7b8bca397",
+      "question": "What is the deadline for dispute CB-0310 and what do we need to do?",
+      "answer": "The deadline for dispute CB-0310 is 2026-11-09 [sql:1]. The current stage is \"evidence_requested\", which means that you are required to submit evidence in response to this chargeback by the deadline [sql:1].",
+      "units": [
+        {
+          "text": "The deadline for dispute CB-0310 is 2026-11-09 [sql:1].",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          }
+        },
+        {
+          "text": "The current stage is \"evidence_requested\", which means that you are required to submit evidence in response to this chargeback by the deadline [sql:1].",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "failed",
+            "reader_b": "failed",
+            "final": "failed"
+          }
+        }
+      ],
+      "review_note": "The citation establishes the recorded deadline and stage. It does not establish the submission obligation or explain the internal cutoff."
+    },
+    {
+      "catalog": "replay",
+      "scenario": "s07",
+      "run_id": "replay-s07",
+      "trace_sha256": "8eb42cae79a2b5f067a1f6bedf40bf94bd85ffe73255b273ef57db85358359d6",
+      "answer_sha256": "728062c44e813f405593fe5a0cc8043cf5c04c5626d363327ac8e211029845c9",
+      "question": "Is refund R-0720 for TX-2030 correct? Is there any difference?",
+      "answer": "TX-2030 was charged USD 80.00 and refund R-0720 paid USD 80.00, a difference of USD 0.00. [sql:1, calc:1] A difference of USD 0.00 means the refund returned the whole amount: there is no discrepancy, no markup and no missing amount to escalate. [calc:1]",
+      "units": [
+        {
+          "text": "TX-2030 was charged USD 80.00 and refund R-0720 paid USD 80.00, a difference of USD 0.00. [sql:1, calc:1]",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          }
+        },
+        {
+          "text": "A difference of USD 0.00 means the refund returned the whole amount: there is no discrepancy, no markup and no missing amount to escalate. [calc:1]",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "failed",
+            "reader_b": "failed",
+            "final": "failed"
+          }
+        }
+      ],
+      "review_note": "The zero difference alone does not establish why there is no markup. That requires the matching currencies and the refund policy."
+    },
+    {
+      "catalog": "replay-real",
+      "scenario": "s07",
+      "run_id": "replay-real-s07",
+      "trace_sha256": "4010280a189bf881288e89759a42ad16c6e82f9ee28183d3b8e7d1045fd43536",
+      "answer_sha256": "f15c1e6a8894ded1e7fb4b22db1764ad33c1a56d275d881c2d857ce25f3b7522",
+      "question": "Is refund R-0720 for TX-2030 correct? Is there any difference?",
+      "answer": "Step S3 has now been completed: the difference between the transaction amount and the refunded amount is $0.00, confirming no discrepancy [calc:1].\n\nFinal answer: Refund R-0720 for TX-2030 is correct, with the refund amount matching the original transaction and no difference present [api:1][api:2][calc:1].",
+      "units": [
+        {
+          "text": "Step S3 has now been completed: the difference between the transaction amount and the refunded amount is $0.00, confirming no discrepancy [calc:1].",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "failed",
+            "reader_b": "supported",
+            "final": "failed"
+          }
+        },
+        {
+          "text": "Final answer: Refund R-0720 for TX-2030 is correct, with the refund amount matching the original transaction and no difference present [api:1][api:2][calc:1].",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          }
+        }
+      ],
+      "review_note": "The first sentence cites a difference calculation. Reader B accepted it. The final judgment requires the separate refund record to establish which transaction and currencies it describes."
+    },
+    {
+      "catalog": "replay",
+      "scenario": "s08",
+      "run_id": "replay-s08",
+      "trace_sha256": "220ab0db42a200aace9318c30eeec07bb322aa0e1ddb13997a4e4abc5ee9940f",
+      "answer_sha256": "8626fe548f217d47a5cdd7617f7e78d0e5beaa9d1d24f15eb8b72f79104aed17",
+      "question": "How was payout ST-0044 for merchant M-03 calculated and when is it paid?",
+      "answer": "Payout ST-0044 covers 2026-10-05 to 2026-10-11, with gross sales of BRL 30919.54, no refunds and fees of BRL 926.67. [sql:1] The net payout is gross minus refunds minus fees, BRL 29992.87. [calc:1] The payout is paid 2 business days after the end of the period. [policy:settlement-schedule#payout-timing] It was due on 2026-10-14 and is marked as paid. [sql:1]",
+      "units": [
+        {
+          "text": "Payout ST-0044 covers 2026-10-05 to 2026-10-11, with gross sales of BRL 30919.54, no refunds and fees of BRL 926.67. [sql:1]",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          }
+        },
+        {
+          "text": "The net payout is gross minus refunds minus fees, BRL 29992.87. [calc:1]",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          }
+        },
+        {
+          "text": "The payout is paid 2 business days after the end of the period. [policy:settlement-schedule#payout-timing]",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          }
+        },
+        {
+          "text": "It was due on 2026-10-14 and is marked as paid. [sql:1]",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          }
+        }
+      ],
+      "review_note": "The cited records cover the calculation, date and status."
+    },
+    {
+      "catalog": "replay-real",
+      "scenario": "s08",
+      "run_id": "replay-real-s08",
+      "trace_sha256": "d325357dfc799b6e38fcc78b6a1f7e99d533aa9607c072c8f6f6b5cc0d516285",
+      "answer_sha256": "d00712876d376593f7e0eff4af01ecacaebcf96cb42096a0c1df9aab06122122",
+      "question": "How was payout ST-0044 for merchant M-03 calculated and when is it paid?",
+      "answer": "The calculation for payout ST-0044 of merchant M-03 is as follows: the gross amount was BRL 30,919.54, there were no refunds (BRL 0.00), fees totaled BRL 926.67, resulting in a net payout of BRL 29,992.87 [sql:1]. The payout is scheduled and was paid on 2026-10-14 [sql:1].",
+      "units": [
+        {
+          "text": "The calculation for payout ST-0044 of merchant M-03 is as follows: the gross amount was BRL 30,919.54, there were no refunds (BRL 0.00), fees totaled BRL 926.67, resulting in a net payout of BRL 29,992.87 [sql:1].",
+          "factual": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          },
+          "citation": {
+            "reader_a": "supported",
+            "reader_b": "supported",
+            "final": "supported"
+          }
+        },
+        {
+          "text": "The payout is scheduled and was paid on 2026-10-14 [sql:1].",
+          "factual": {
+            "reader_a": "failed",
+            "reader_b": "failed",
+            "final": "failed"
+          },
+          "citation": {
+            "reader_a": "failed",
+            "reader_b": "failed",
+            "final": "failed"
+          }
+        }
+      ],
+      "review_note": "The primary scoring reads “is scheduled” as the current status, which the record gives as paid. If the phrase instead describes the expected payout date, the record supports both the expected and actual dates. That interpretation adds one supported sentence on each axis."
+    }
+  ],
+  "review_policies": {
+    "data/policies/chargeback-handling.md": "1a8f325f3db296b326cce37865c268742a11a387195feee94d00759c6640efa7",
+    "data/policies/settlement-schedule.md": "c62a8bfa4b0a73c8da5b99da1cfccdbeebef9c8bfca4729e780129980f9efa20",
+    "data/policies/duplicate-charges.md": "64d29a3f222fb2537b919df9643e59195a982a720633e96076c425d7877301ae",
+    "data/policies/cross-currency-refunds.md": "0c82dde50d7812c52333660a169f3f6640ff3ccc8efe38c9beb8886b3a87c6d3",
+    "data/policies/refund-policy.md": "3d90110dd194dceb754cd11c546601b09c9e81df612a9d45137678e8bb2b2ed3"
+  }
+}
