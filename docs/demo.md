@@ -1,5 +1,7 @@
 # Demo recording
 
+[Open the demo on Hugging Face](https://huggingface.co/spaces/erikunha/ledgerlens) and select **Use this question**, then **Send**. The scripted refund case works without an API key.
+
 The [workspace guide](frontend.md) describes the guided demo, its OpenAI mode and the published recordings.
 
 ## Run the current demo locally

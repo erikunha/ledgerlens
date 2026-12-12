@@ -83,7 +83,7 @@ Since [ADR-110](decisions/ADR-110-the-live-route-keeps-gpt-4-1-only-for-the-sql.
 rewrites the policy search, writes the answer and checks the claims, and `gpt-4.1` writes the SQL. The answer still
 needs a model that calls tools, so the capability gate decides before the level does. The route of ADR-109, with
 `gpt-4.1` also in the answer, cost 3.4 times the model alone for the same 21 correct cases of 31 once the price of
-`gpt-4.1` was verified (one run per case). The new route is pending measurement, see the next sections.
+`gpt-4.1` was verified (one run per case). The three-arm comparison below includes the SQL-only upgrade.
 
 1. **The route is frozen.** A second start of the same run with another route is refused, and a call that asks a slot
    for another model is refused before the provider is called. The refusal sticks: every later call is refused and
@@ -322,8 +322,9 @@ cases, the cost per correct case, the total money and the p95 of the latency, ea
 cases behind it. A run with no money, or with no correct case, stays out of the mean of the money and is counted in
 `runs_known`, because unknown is never zero. The report carries the verified price of each model.
 
-The measured result is pending measurement: the three arms have not been run with a real key, and no number of this
-section is a result of the new route.
+Each arm ran three times on 31 cases. Both `one_model` and `cascade_sql` covered all expected facts in 51 of 93 attempts. The corresponding mean costs per fully covered attempt were USD 0.007431 and USD 0.008101. The earlier `cascade_v1` covered all expected facts in 49 attempts, at USD 0.032073 per fully covered attempt. Costs use the recorded model prices. The p95 measures summed model call time. End-to-end request time was not recorded.
+
+The [three-arm report](../data/eval/routing_comparison_3arms.md) lists every arm. The [offline diagnostic](evaluation.md#offline-evidence-from-a-saved-routing-comparison) explains the paired differences and what matching the expected text can establish.
 
 ## How the comparison is run
 

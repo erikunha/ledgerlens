@@ -10,9 +10,9 @@
 
 Um agente LangChain que investiga reclamações de pagamento. Ele consulta o ledger de transações, busca políticas de operações, compara com uma taxa de câmbio de referência, faz a aritmética em código e verifica cada afirmação da própria resposta contra as evidências que usou. Quando a evidência não é suficiente, a resposta diz o que falta e o caso vai para revisão humana.
 
-O investigador tem quatro tarefas de modelo, e o modelo de cada uma é escolhido pela tarefa: o plano da investigação, a instrução que lê o ledger, a reescrita da busca de políticas e a resposta com as ferramentas ([ADR-078](docs/decisions/ADR-078-the-model-of-each-slot-is-chosen-by-the-work-it-does.md)). A demo guiada usa verificação determinística. No modo OpenAI ao vivo, o LedgerLens encaminha cada etapa para um modelo: GPT-4.1 mini planeja, reescreve as buscas de políticas, verifica as afirmações e escreve a resposta; GPT-4.1 escreve o SQL, dentro dos limites da execução (ADR-109, rota alterada pela [ADR-110](docs/decisions/ADR-110-the-live-route-keeps-gpt-4-1-only-for-the-sql.md), nova medição pendente). Um estúdio de agentes especialistas está em construção atrás de uma flag, e só entra se uma comparação pareada medir um ganho ([ADR-P007](docs/design/adrs/ADR-P007-no-multiagent-by-default.md)).
+[Abrir a demonstração no Hugging Face](https://huggingface.co/spaces/erikunha/ledgerlens). Em **Investigations**, escolha **Use this question** e depois **Send** para investigar o reembolso de TX-2048 sem chave de API. Em **Project details → Evaluation**, veja as respostas avaliadas e as evidências de cada uma.
 
-![LedgerLens Pay em tela cheia em um MacBook Pro de 16 polegadas: o extrato com TX-2048 aberto e marcado "asked about" e "read by assistant", e no Help a pergunta, o resumo do trace e o trace do agente abertos (investigate, triage, prompt, model call, parser, agent)](docs/img/streamlit_hero.png)
+![Tela Investigations com o reembolso de TX-2048, a pergunta sugerida e a atividade da conta de demonstração](docs/img/streamlit_hero.png)
 
 ## Por que um agente
 
@@ -35,7 +35,7 @@ Uma chain fixa ou executa todas as etapas todas as vezes, ou deixa casos de fora
   - `calculate`: uma calculadora construída sobre `Decimal`, de modo que os números nunca vêm do modelo;
   - `recall_cases`: memória de casos de longo prazo.
 - Mantém o histórico da sessão e recupera casos passados semelhantes por significado.
-- Verifica cada afirmação da resposta: um modelo de NLI (inferência de linguagem natural) julga as afirmações de texto, e código confere números, taxas e datas de câmbio contra a evidência citada.
+- Verifica as afirmações contra as evidências citadas. A demonstração usa verificações determinísticas. No modo OpenAI, um modelo verifica o texto. O avaliador de NLI também está disponível para avaliar a relação entre texto e evidência. O código confere valores, taxas e datas de câmbio.
 - Escala para revisão humana por regra: prazo de disputa perto de expirar, texto suspeito em um registro, fonte de taxa de câmbio fora do ar, afirmações sem evidência.
 - Retorna um `InvestigationResult`: a resposta, cada afirmação com sua evidência, um veredito por afirmação (`supported`, `contradicted`, `not_enough_evidence`), o que falta e se a revisão humana é necessária.
 - Nunca altera dados. O agente apenas recomenda.
@@ -46,7 +46,7 @@ O roadmap deste repositório é o pacote de design importado em [`docs/design/`]
 
 - **O modelo de cada tarefa é escolhido pela tarefa.** As quatro tarefas do investigador são o plano da investigação, a instrução que lê o ledger, a reescrita da busca de políticas e a resposta com as ferramentas. Quando o roteamento é definido pelo deployment, ele declara a cascata de modelos que pode rodar, do mais leve ao mais capaz, e cada slot pega o modelo mais barato da cascata que cabe na tarefa e que realmente chama as ferramentas quando a tarefa precisa ([ADR-078](docs/decisions/ADR-078-the-model-of-each-slot-is-chosen-by-the-work-it-does.md)). A decisão é escrita antes da execução começar e publicada com a gravação, então quem lê vê qual modelo fez cada parte.
 - **Um estúdio de agentes especialistas está sendo construído, e ele é experimental.** O dispatcher dos especialistas, os checkpoints do grafo e o orçamento que os limita estão especificados em [`specs/013-r11-multiagent-orchestration-studio/`](specs/013-r11-multiagent-orchestration-studio/). O plano de um caso, o registo dos especialistas, o dispatcher e o scheduler estão construídos em [`ledgerlens/orchestration/`](ledgerlens/orchestration/), atrás de uma flag que está desligada na configuração publicada, e a comparação que a abriria foi registada antes de correr ([`docs/orchestration/baseline.md`](docs/orchestration/baseline.md)). O sistema principal usa um único agente de investigação, e o estúdio só vira o padrão quando uma comparação pareada sobre os mesmos casos medir um ganho ([ADR-P007](docs/design/adrs/ADR-P007-no-multiagent-by-default.md)). Essa medição ainda não existe, e este README não afirma que ela existe.
-- **O roteamento da inferência foi medido contra um modelo só.** O roteador que a ADR-078 inicia, o orçamento que segura a execução e o preço de cada modelo com o dia em que foi verificado estão especificados em [`specs/016-r15-inference-routing-and-finops/`](specs/016-r15-inference-routing-and-finops/). A comparação das duas rotas sobre os mesmos 31 casos está publicada em [`docs/routing.md`](docs/routing.md): sobre esse conjunto o braço de um modelo só foi o mais exacto, a cascata usou menos tokens por caso certo e um p95 de latência menor, e as duas execuções da comparação discordaram sobre a exactidão, portanto a diferença da exactidão não está estabelecida. Uma execução por caso faz dos números uma tendência e não uma significância estatística, e o dinheiro da cascata é desconhecido, porque o preço do `gpt-4.1` nunca foi verificado neste repositório ([ADR-083](docs/decisions/ADR-083-the-routing-is-measured-against-one-model-over-the-same-cases-and-every-number-carries-its-set.md)). Um modelo que falha uma tarefa só é tentado de novo com outro modelo da cascata quando o deployment consentiu nisso e o orçamento que resta cobre a tentativa, e o padrão do deployment é nenhuma tentativa ([ADR-084](docs/decisions/ADR-084-the-fallback-of-a-run-happens-only-with-a-consent-of-the-deployment-and-with-the-budget-that-is-left.md)). A tentativa está ligada ao triage da execução e ao modelo do grafo, e o caminho vivo do visitante continua com o seu único modelo ([ADR-085](docs/decisions/ADR-085-the-retry-of-a-failed-model-is-wired-into-the-triage-of-the-run-and-into-the-model-of-the-graph.md)).
+- **Roteamento no modo OpenAI.** O GPT-4.1 escreve o SQL. O GPT-4.1 mini planeja a investigação, reformula a busca de políticas, responde e verifica as afirmações. Em três repetições de 31 casos, tanto essa rota quanto o mini sozinho cobriram todos os fatos esperados em 51 de 93 tentativas. [Medição e limites](docs/routing.md).
 - **A economia de um coorte é calculada e nunca medida a partir de uma adivinhação.** O custo por caso que foi mesmo resolvido, o dinheiro de uma revisão e a perda que uma decisão errada carrega estão especificados em [`specs/011-r9-cost-per-case-and-decision-utility/`](specs/011-r9-cost-per-case-and-decision-utility/) e construídos em [`ledgerlens/economics/`](ledgerlens/economics/). O módulo lê os resultados das execuções que já aconteceram e nunca chama um modelo, cada montante é um `Decimal`, e um preço que nunca foi verificado ou uma probabilidade que nunca foi calibrada continua desconhecida e nunca é zero ([ADR-086](docs/decisions/ADR-086-the-economics-module-computes-and-never-calls-a-model-and-an-unknown-stays-unknown.md)).
 - **Um caso que precisa de uma pessoa é uma tarefa tipada, e o agente nunca a decide.** A tarefa, a tabela dos seus estados e a rota que toma a decisão estão especificados em [`specs/012-r10-human-review-and-approval/`](specs/012-r10-human-review-and-approval/) e construídos em [`ledgerlens/review/`](ledgerlens/review/), e a página que diz o que a revisão é e o que ela recusa está em [`docs/review.md`](docs/review.md). A identidade do revisor é a sessão do pedido e nunca o conteúdo do caso, o histórico é só de acréscimo, uma decisão sobre uma revisão desatualizada é um conflito, e uma recusa não revela nada da tarefa. A fila da revisão ainda não existe: o que existe é um simulador dela, cujos padrões são fictícios e cuja capacidade nunca é um plano de equipa ([ADR-087](docs/decisions/ADR-087-the-review-is-a-typed-task-the-identity-of-the-reviewer-is-the-session-and-the-agent-never-decides.md), [ADR-088](docs/decisions/ADR-088-the-queue-of-the-review-is-a-simulation-with-fictional-defaults-and-its-capacity-is-never-a-plan-of-a-team.md), [`docs/queue.md`](docs/queue.md)).
 
@@ -68,7 +68,7 @@ flowchart TB
   TL --> T4["get_reference_fx: Frankfurter, ECB"]
   TL --> T5["calculate: Decimal"]
   TL --> T6["recall_cases: case memory"]
-  A --> V["Verifier: NLI, numbers and coherence"]
+  A --> V["Verifier: cited claims, numbers and coherence"]
   V --> O["InvestigationResult with verdicts"]
   O --> W["Write to case memory"]
 ```
@@ -93,7 +93,7 @@ sequenceDiagram
 
 O integrador vem em duas versões com as mesmas ferramentas, o mesmo prompt e o mesmo verificador: `create_agent` (LangChain 1.x, com checkpointer) e `AgentExecutor` com `RunnableWithMessageHistory` sobre um histórico em SQLite. As APIs legadas ficam ao lado das equivalentes atuais, para comparação ([ADR-010](docs/decisions/ADR-010-modern-integrator-legacy-as-demonstration.md)).
 
-Os detalhes estão em [`docs/architecture.md`](docs/architecture.md), [`docs/tools.md`](docs/tools.md) e nos [registros de decisão (ADRs)](docs/decisions/). A [auditoria de prontidão para 2027](docs/readiness-2027.md) lê os oito componentes do sistema e diz o que cada um ainda precisa provar, com o arquivo e a linha por trás de cada afirmação.
+Os detalhes estão em [`docs/architecture.md`](docs/architecture.md), [`docs/tools.md`](docs/tools.md) e nos [registros de decisão (ADRs)](docs/decisions/). A [auditoria de prontidão para 2027](docs/readiness-2027.md) examina doze áreas do sistema e diz o que cada um ainda precisa provar, com o arquivo e a linha por trás de cada afirmação.
 
 ## Dados
 
@@ -118,6 +118,7 @@ Precisa de Python 3.12 e do [uv](https://docs.astral.sh/uv/).
 ```bash
 uv sync --extra dev --extra app --extra api
 export LEDGERLENS_OFFLINE=1
+uv run python -c 'from ledgerlens.eval.dataset import build_sample_ledger; build_sample_ledger("data/ledger.db")'
 bash scripts/gate.sh        # ruff and pytest, all offline
 ```
 
@@ -147,7 +148,7 @@ uv run ledgerlens-demo --port 8010
 
 O vídeo abaixo é o app de demonstração rodando online com um modelo real, gravado em 2026-11-11: a pergunta, o trace do agente desenhado ao vivo enquanto o agente trabalha, e a resposta com as citações das fontes usadas.
 
-![LedgerLens Pay rodando online: a pergunta no painel Help, o trace do agente crescendo com as chamadas de modelo e as chamadas de ferramenta, e a resposta com as citações das fontes](docs/img/ledgerlens_demo.mp4)
+[Assistir à gravação de 28 segundos (MP4)](docs/img/ledgerlens_demo.mp4)
 
 [docs/demo.md](docs/demo.md) tem as notas da gravação: o modo, o que o vídeo mostra, os números na tela e como ele foi gravado.
 
@@ -204,7 +205,7 @@ O relatório completo está em [`data/eval/report_online.md`](data/eval/report_o
 
 ## Testes e gate
 
-`bash scripts/gate.sh` executa `ruff check` e `pytest -q` com `LEDGERLENS_OFFLINE=1`. É o mesmo comando que o CI executa ([`.github/workflows/gate.yml`](.github/workflows/gate.yml)). Os testes cobrem a guarda de SQL, a calculadora, as ferramentas, o verificador e o escalonamento, os dois integradores com scripts determinísticos, o simulador e a avaliação. O banco `data/ledger.db` é gerado a partir da amostra versionada e não é necessário para o gate.
+`bash scripts/gate.sh` executa `ruff check` e `pytest -q` com `LEDGERLENS_OFFLINE=1`. É o mesmo comando que o CI executa ([`.github/workflows/gate.yml`](.github/workflows/gate.yml)). Os testes cobrem a guarda de SQL, a calculadora, as ferramentas, o verificador e o escalonamento, os dois integradores com scripts determinísticos, o simulador e a avaliação. O CI gera `data/ledger.db` a partir da amostra versionada antes de executar o gate.
 
 ## Estrutura
 
