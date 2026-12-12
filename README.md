@@ -8,9 +8,9 @@
 
 A LangChain agent that investigates payment complaints. It queries a transaction ledger, searches operations policies, compares against a reference exchange rate, does the arithmetic in code, and checks every claim in its own answer against the evidence it used. When the evidence is not enough, the answer says what is missing and the case goes to human review.
 
-The investigator has four model tasks, and the model of each one is chosen by the task: the plan of the investigation, the statement that reads the ledger, the rewrite of the search of the policies and the answer with the tools ([ADR-078](docs/decisions/ADR-078-the-model-of-each-slot-is-chosen-by-the-work-it-does.md)). The scripted demo uses deterministic verification. In live OpenAI mode, LedgerLens routes each step to a model: GPT-4.1 mini plans, rewrites policy searches, checks claims and writes the answer; GPT-4.1 writes the SQL, within the run budget ([ADR-109](docs/decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md), route changed by [ADR-110](docs/decisions/ADR-110-the-live-route-keeps-gpt-4-1-only-for-the-sql.md), re-measure pending). A studio of specialist agents is under construction behind a flag, and it ships only if a paired comparison measures a gain ([ADR-P007](docs/design/adrs/ADR-P007-no-multiagent-by-default.md)).
+[Try LedgerLens on Hugging Face](https://huggingface.co/spaces/erikunha/ledgerlens). In **Investigations**, select **Use this question**, then **Send** to investigate the TX-2048 refund without an API key. Open **Project details → Evaluation** to inspect the scored answers and their evidence.
 
-![LedgerLens Pay full screen on a MacBook Pro 16-inch: the statement with TX-2048 open and marked "asked about" and "read by assistant", and in Help the question, the trace summary and the agent trace opened (investigate, triage, prompt, model call, parser, agent)](docs/img/streamlit_hero.png)
+![Investigations showing the TX-2048 refund, the suggested question and activity for the demo account](docs/img/streamlit_hero.png)
 
 ## Why an agent
 
@@ -33,7 +33,7 @@ A fixed chain either runs every step every time or leaves cases out. The agent p
   - `calculate`: a calculator built on `Decimal`, so numbers never come from the model;
   - `recall_cases`: long-term case memory.
 - Keeps the session history and retrieves similar past cases by meaning.
-- Verifies every claim in the answer: an NLI (natural language inference) model judges the text claims, and code checks numbers, rates and exchange-rate dates against the cited evidence.
+- Checks claims against cited evidence. The scripted demo uses deterministic checks. In OpenAI mode a model checks text claims. The NLI (natural language inference) verifier is also available for evaluating textual support. Code checks amounts, rates and exchange-rate dates.
 - Escalates to human review by rule: a dispute deadline close to expiring, suspicious text in a record, an exchange-rate source that is down, claims with no evidence.
 - Returns an `InvestigationResult`: the answer, each claim with its evidence, a verdict per claim (`supported`, `contradicted`, `not_enough_evidence`), what is missing, and whether human review is needed.
 - Never changes data. The agent only recommends.
@@ -44,7 +44,7 @@ The roadmap of this repository is the design package imported in [`docs/design/`
 
 - **The model of each task is chosen by the task.** The four investigation slots are the plan of the investigation, the statement that reads the ledger, the rewrite of the search of the policies and the answer with the tools. For deployment-managed routing, the deployment declares the cascade of models it may run, from the lightest to the most capable, and every slot takes the cheapest model of the cascade that fits its task and that really calls the tools when the task needs it ([ADR-078](docs/decisions/ADR-078-the-model-of-each-slot-is-chosen-by-the-work-it-does.md)). The decision is written before the run starts and published with the recording, so a reader sees which model did which part.
 - **A studio of specialist agents is being built, and it is experimental.** The dispatcher of the specialists, the checkpoints of the graph and the budget that bounds them are specified in [`specs/013-r11-multiagent-orchestration-studio/`](specs/013-r11-multiagent-orchestration-studio/). The plan of a case, the registry of the specialists, the dispatcher and the scheduler are built in [`ledgerlens/orchestration/`](ledgerlens/orchestration/), behind a flag that is off in the shipped configuration, and the comparison that would open it was registered before it ran ([`docs/orchestration/baseline.md`](docs/orchestration/baseline.md)). The main runtime uses one investigation agent, and the studio only becomes the default when a paired comparison over the same cases measures a gain ([ADR-P007](docs/design/adrs/ADR-P007-no-multiagent-by-default.md)). No such measurement exists yet, and this README does not claim one.
-- **The routing of the inference has been measured against one model.** The router that ADR-078 starts, the budget that holds the run and the price of each model with the day it was verified are specified in [`specs/016-r15-inference-routing-and-finops/`](specs/016-r15-inference-routing-and-finops/). The comparison of the two routes over the same 31 cases is published in [`docs/routing.md`](docs/routing.md): over that cohort the arm of one model was the more accurate one, the cascade used fewer tokens per correct case and a lower p95 of the latency, and the two runs of the comparison disagreed about the accuracy, so the difference of the accuracy is not established. One run per case makes the numbers a trend and not a statistical significance, and the money of the cascade is unknown, because the price of `gpt-4.1` was never verified in this repository ([ADR-083](docs/decisions/ADR-083-the-routing-is-measured-against-one-model-over-the-same-cases-and-every-number-carries-its-set.md)). A model that fails a task is retried with another model of the cascade only when the deployment consented to it and the remaining budget covers it, and the default of the deployment is no retry at all ([ADR-084](docs/decisions/ADR-084-the-fallback-of-a-run-happens-only-with-a-consent-of-the-deployment-and-with-the-budget-that-is-left.md)). The retry is wired into the triage of the run and into the model of the graph, and the live path of the visitor keeps its one model ([ADR-085](docs/decisions/ADR-085-the-retry-of-a-failed-model-is-wired-into-the-triage-of-the-run-and-into-the-model-of-the-graph.md)).
+- **Routing in OpenAI mode.** GPT-4.1 writes the SQL. GPT-4.1 mini plans the investigation, rewrites policy searches, answers and verifies claims. Across three repeats of 31 cases, this route and mini alone each covered all expected facts in 51 of 93 attempts. [Routing measurements and limits](docs/routing.md).
 - **The economics of a cohort is computed and never measured from a guess.** The cost per case that was actually resolved, the money of a review and the loss a wrong decision carries are specified in [`specs/011-r9-cost-per-case-and-decision-utility/`](specs/011-r9-cost-per-case-and-decision-utility/) and built in [`ledgerlens/economics/`](ledgerlens/economics/). The module reads the results of the runs that already happened and it never calls a model, every amount is a `Decimal`, and a price that was never verified or a probability that was never calibrated stays unknown and is never a zero ([ADR-086](docs/decisions/ADR-086-the-economics-module-computes-and-never-calls-a-model-and-an-unknown-stays-unknown.md)).
 - **A case that needs a person is a typed task, and the agent never decides it.** The task, the table of its states and the route that takes the decision are specified in [`specs/012-r10-human-review-and-approval/`](specs/012-r10-human-review-and-approval/) and built in [`ledgerlens/review/`](ledgerlens/review/), and the page that says what the review is and what it refuses to do is [`docs/review.md`](docs/review.md). The identity of the reviewer is the session of the request and never the content of the case, the history is append only, a decision over a stale revision is a conflict, and a refusal discloses nothing about the task. The queue of the review does not exist yet: what exists is a simulator of it, whose defaults are fictional and whose capacity is never a plan of a team ([ADR-087](docs/decisions/ADR-087-the-review-is-a-typed-task-the-identity-of-the-reviewer-is-the-session-and-the-agent-never-decides.md), [ADR-088](docs/decisions/ADR-088-the-queue-of-the-review-is-a-simulation-with-fictional-defaults-and-its-capacity-is-never-a-plan-of-a-team.md), [`docs/queue.md`](docs/queue.md)).
 
@@ -66,7 +66,7 @@ flowchart TB
   TL --> T4["get_reference_fx: Frankfurter, ECB"]
   TL --> T5["calculate: Decimal"]
   TL --> T6["recall_cases: case memory"]
-  A --> V["Verifier: NLI, numbers and coherence"]
+  A --> V["Verifier: cited claims, numbers and coherence"]
   V --> O["InvestigationResult with verdicts"]
   O --> W["Write to case memory"]
 ```
@@ -91,7 +91,7 @@ sequenceDiagram
 
 The integrator comes in two versions with the same tools, the same prompt and the same verifier: `create_agent` (LangChain 1.x, with a checkpointer) and `AgentExecutor` with `RunnableWithMessageHistory` over a SQLite history. The legacy APIs sit next to their current equivalents, for comparison ([ADR-010](docs/decisions/ADR-010-modern-integrator-legacy-as-demonstration.md)).
 
-Details are in [`docs/architecture.md`](docs/architecture.md), [`docs/tools.md`](docs/tools.md) and the [decision records (ADRs)](docs/decisions/). The [readiness audit of 2027](docs/readiness-2027.md) reads the eight components of the system and says what each one still has to prove, with the file and the line behind every claim.
+Details are in [`docs/architecture.md`](docs/architecture.md), [`docs/tools.md`](docs/tools.md) and the [decision records (ADRs)](docs/decisions/). The [readiness audit of 2027](docs/readiness-2027.md) covers twelve areas of the system and says what each one still has to prove, with the file and the line behind every claim.
 
 ## Data
 
@@ -116,10 +116,11 @@ Needs Python 3.12 and [uv](https://docs.astral.sh/uv/).
 ```bash
 uv sync --extra dev --extra app --extra api
 export LEDGERLENS_OFFLINE=1
+uv run python -c 'from ledgerlens.eval.dataset import build_sample_ledger; build_sample_ledger("data/ledger.db")'
 bash scripts/gate.sh        # ruff and pytest, all offline
 ```
 
-Offline mode uses scripted chat, recorded HTTP responses and the committed sample ledger. Policy and case search use deterministic word counts with 64 hash buckets. They require no model download. Online search defaults to OpenAI. Set `LEDGERLENS_EMBEDDINGS=fastembed` and build its index to use FastEmbed explicitly. The offline policy index lives in `data/index/policies_offline/`. Rebuild it with `LEDGERLENS_OFFLINE=1 uv run python scripts/build_index.py`.
+Offline mode uses scripted chat, recorded HTTP responses and a ledger built from the versioned sample data. Policy and case search use deterministic word counts with 64 hash buckets. They require no model download. Online search defaults to OpenAI. Set `LEDGERLENS_EMBEDDINGS=fastembed` and build its index to use FastEmbed explicitly. The offline policy index lives in `data/index/policies_offline/`. Rebuild it with `LEDGERLENS_OFFLINE=1 uv run python scripts/build_index.py`.
 
 ### Demo app (Streamlit)
 
@@ -145,7 +146,7 @@ uv run ledgerlens-demo --port 8010
 
 The video below is the demo app running online with a real model, recorded on 2026-11-11: the question, the agent trace drawn live while the agent works, and the answer with the citations of the sources it used.
 
-![LedgerLens Pay running online: the question in the Help panel, the agent trace growing with the model calls and the tool calls, and the answer with the source citations](docs/img/ledgerlens_demo.mp4)
+[Watch the 28-second recording (MP4)](docs/img/ledgerlens_demo.mp4)
 
 [docs/demo.md](docs/demo.md) has the recording notes: the mode, what the video shows, the numbers on screen and how it was recorded.
 

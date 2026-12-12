@@ -256,3 +256,14 @@ def test_the_roadmap_does_not_wait_for_a_specification_whose_tasks_are_all_check
                 f"{path.name} says that {found.group(1)} is pending and every task of "
                 f"{folder.group(1)} is checked ({checked} of them)"
             )
+
+
+@pytest.mark.parametrize("readme", [README, README_PT], ids=["english", "portuguese"])
+def test_readme_links_to_the_demo_and_recording_and_displays_its_screenshot(readme: Path) -> None:
+    """Each edition gives readers a playable recording, one preview and the live Space."""
+    content = readme.read_text(encoding="utf-8")
+    assert "](https://huggingface.co/spaces/erikunha/ledgerlens)" in content
+    images = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", content)
+    assert images.count("docs/img/streamlit_hero.png") == 1
+    links = re.findall(r"(?<!!)\[[^\]]+\]\(([^)]+)\)", content)
+    assert "docs/img/ledgerlens_demo.mp4" in links

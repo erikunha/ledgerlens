@@ -8,7 +8,7 @@ An agent here is a language model inside a loop that decides, observes and decid
 
 | Block | What it is in LedgerLens | Where it is in the code |
 |---|---|---|
-| Language model | any chat model with tool calling, created by `init_chat_model`; OpenAI by default online; a scripted model offline | `ledgerlens/config.py`, `ledgerlens/offline.py` |
+| Language model | any chat model with tool calling, created by `init_chat_model`; the deployment sets `LEDGERLENS_MODEL` for online CLI runs; offline runs use a scripted model | `ledgerlens/config.py`, `ledgerlens/offline.py` |
 | System message | a prompt in the PTCF format (Persona, Task, Context, Format), with examples and the plan format | `ledgerlens/prompts/system.py` |
 | Memory | short term (session messages, with trimming and summary) and long term (past cases in FAISS) | `ledgerlens/memory/` |
 | Tools | `query_ledger`, `get_ledger_record`, `search_policies`, `get_reference_fx`, `calculate`, `recall_cases` | `ledgerlens/tools/` |
@@ -315,7 +315,7 @@ The live mode is a facade of its own (`ledgerlens/api/byok.py`, `create_app`), w
 | `POST /v1/credentials` | the handle of the accepted key, with the provider and the expiry |
 | `POST /v1/credentials/forget` | whether there was a key to forget |
 | `POST /v1/credentials/heartbeat` | whether the key is still alive; an open page keeps it alive ([ADR-107](decisions/ADR-107-a-reload-of-the-page-drops-the-key-of-the-old-page.md)) |
-| `GET /v1/models` | the catalogue of the models the visitor may pick |
+| `GET /v1/models` | the server-selected route and the prices of its models |
 | `GET /v1/models/{profile_id}` | the price of a model, with its provenance and the day it was verified |
 | `POST /v1/live-runs` | the identifier of a run that starts |
 | `GET /v1/live-runs/{run_id}` | the state of a run, its answer and the reason it ended |
@@ -323,7 +323,7 @@ The live mode is a facade of its own (`ledgerlens/api/byok.py`, `create_app`), w
 | `POST /v1/live-runs/{run_id}/cancel` | the end of a run, and whether the cancellation was a best effort |
 | `GET /v1/live-runs/{run_id}/cost` | what the run consumed, with the two costs apart |
 
-The route of the run never accepts a raw key: its body carries the handle of a credential and nothing else, and it is checked against the published contract `specs/003-r3-bring-your-own-key/contracts/live-run-request.schema.json` before the route reads anything. A run of another session is refused with the answer of a run that does not exist (`_own_run`), and a handle of another session is refused with the answer of a handle that never existed.
+The route of the run never accepts a raw key: its body identifies the credential by its handle alongside the case, question and run limits, and it is checked against the published contract `specs/003-r3-bring-your-own-key/contracts/live-run-request.schema.json` before the route reads anything. A run of another session is refused with the answer of a run that does not exist (`_own_run`), and a handle of another session is refused with the answer of a handle that never existed.
 
 The repository serves the demo with the wired application of the demo (`ledgerlens/api/wiring.py`, `build_wired_app`) and the console script `ledgerlens-demo`, and the command is one: `uv run ledgerlens-demo --port 8010`. The wired application mounts the two routers of the demo in one application over one session issuer, one store of branches, one base resolver, one branch layer, one vault of the credentials and one runtime folder, so the visitor is one visitor over the two facades (the section [the wired application](#75-the-wired-application-of-the-demo) says how).
 
@@ -409,7 +409,7 @@ Four rules hold the budget:
 3. **The observed cost and the estimated cost are two numbers.** The observed cost is what the provider counted and the estimated cost is what the run planned, and the report carries them apart (`CostReport` in `ledgerlens/byok/budget.py`). When the registry has no verified price for a model of the run, neither of them is a number, the report says that the price is unknown and no amount appears anywhere. A run that called no model shows no amount either, because a zero would read as "the model was free".
 4. **A call of a tool reserves one call of the budget of the run, exactly like a call of the model.** `ModelCaller.call_tool` reserves it, and the run stops when the cap of the tools is reached.
 
-A call whose model differs from the model of the run is refused before anything is reserved, because a run that compared two models under one identifier would make its own trace lie. The cancellation stops the calls that have not started: the caller of the provider reads the flag before every call and raises `RunCancelled`. A call that is already at the provider cannot be stopped, and the run says so: the answer of the route of the cancellation calls it a best effort, and the flag travels with the run and with the trace.
+The coordinator refuses a call that requests a different model from the one assigned to its step in the frozen route. The cancellation stops the calls that have not started: the caller of the provider reads the flag before every call and raises `RunCancelled`. A call that is already at the provider cannot be stopped, and the run says so: the answer of the route of the cancellation calls it a best effort, and the flag travels with the run and with the trace.
 
 Every run carries the mode `live_agent`, and a replay is never labelled live. Whatever happens, the run ends with exactly one terminal event, `run.completed`, `run.failed` or `run.cancelled`, and the trace of the run lives in the memory of the process: no file, no log, no telemetry, and therefore no place where the key could land.
 
