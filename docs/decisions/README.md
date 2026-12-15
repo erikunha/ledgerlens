@@ -27,7 +27,7 @@ by hand: run `uv run python scripts/build_docs_index.py` and commit the result.
 | 017 | [ADR-017: The bundle declares its commit and the export publishes artifacts the interface accepts](ADR-017-export-contract-and-provenance.md) | accepted | 2026-11-14 |
 | 018 | [ADR-018: The branch layer sits behind a store interface and the base of a branch is a canonical hash](ADR-018-branch-layer-and-store-interface.md) | accepted | 2026-11-14 |
 | 019 | [ADR-019: The sandbox facade follows the versioned OpenAPI contract and the session is a cookie](ADR-019-sandbox-facade-contract.md) | accepted | 2026-11-14 |
-| 020 | [ADR-020: The branch data lives in Postgres and the file backed store is the fallback](ADR-020-postgres-store-and-container.md) | accepted | 2026-11-14 |
+| 020 | [ADR-020: Store simulator branches in PostgreSQL](ADR-020-postgres-store-and-container.md) | accepted | 2026-11-14 |
 | 021 | [ADR-021: A mutation is a typed command, the sandbox owns its own domain, and the commit is atomic](ADR-021-typed-mutation-and-atomic-commit.md) | accepted | 2026-11-14 |
 | 022 | [ADR-022: The reset returns the base, and a generation marks the answers that went stale](ADR-022-reset-and-staleness.md) | accepted | 2026-11-14 |
 | 023 | [ADR-023: The facade serves the routes the specification of the feature requires and the design package does not declare](ADR-023-facade-routes-beyond-the-package.md) | accepted | 2026-11-14 |
@@ -47,11 +47,11 @@ by hand: run `uv run python scripts/build_docs_index.py` and commit the result.
 | 037 | [ADR-037: The case of the demo runs on a bridge over the caller of the run](ADR-037-the-case-of-the-demo-runs-on-a-bridge-over-the-caller.md) | accepted | 2026-11-15 |
 | 038 | [ADR-038: The live run reads the ledger of the branch of the visitor](ADR-038-the-live-run-reads-the-ledger-of-the-branch-of-the-visitor.md) | accepted | 2026-11-21 |
 | 039 | [ADR-039: The wired application of the demo, one command, one issuer, one store and one vault](ADR-039-the-wired-application-of-the-demo.md) | accepted | 2026-11-21 |
-| 040 | [ADR-040: The live mode of the demo lives on the origin of the backend, and the recorded demo stays a static export](ADR-040-the-live-mode-on-the-origin-of-the-backend.md) | accepted | 2026-11-21 |
+| 040 | [ADR-040: Credentialed requests to the demo API](ADR-040-the-live-mode-on-the-origin-of-the-backend.md) | accepted | 2026-11-21 |
 | 041 | [ADR-041: The interactive diagrams are rendered outside the repository](ADR-041-the-interactive-diagrams-are-rendered-outside-the-repository.md) | accepted | 2026-11-21 |
 | 042 | [ADR-042: The site of the demo serves the artifacts the repository publishes](ADR-042-the-site-of-the-demo-serves-the-published-artifacts.md) | accepted | 2026-11-21 |
 | 043 | [ADR-043: The public site of the design package is complete](ADR-043-the-public-site-of-the-design-package-is-complete.md) | accepted | 2026-11-21 |
-| 044 | [ADR-044: The interface of the sandbox of the visitor lives in the frontend, on the origin of the backend](ADR-044-the-interface-of-the-sandbox-in-the-frontend.md) | accepted | 2026-11-22 |
+| 044 | [ADR-044: The interface of the sandbox of the visitor lives in the frontend, on the origin of the backend](ADR-044-the-interface-of-the-sandbox-in-the-frontend.md) | superseded | 2026-11-22 |
 | 045 | [ADR-045: The ledger of the recorded demo is a published artifact of the site](ADR-045-the-ledger-of-the-recorded-demo.md) | accepted | 2026-11-22 |
 | 046 | [ADR-046: The architecture tour of the public site](ADR-046-the-architecture-tour-of-the-public-site.md) | accepted | 2026-11-22 |
 | 047 | [ADR-047: The lifecycle of the branch travels as a stream, and the limits of the branch answer with a code](ADR-047-the-lifecycle-and-the-limits-of-the-branch.md) | accepted | 2026-11-22 |
@@ -117,3 +117,4 @@ by hand: run `uv run python scripts/build_docs_index.py` and commit the result.
 | 107 | [ADR-107: A reload of the page drops the key of the old page](ADR-107-a-reload-of-the-page-drops-the-key-of-the-old-page.md) | accepted | 2026-12-07 |
 | 109 | [ADR-109: The live run is routed by the server and the visitor chooses no model](ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md) | accepted | 2026-12-08 |
 | 110 | [ADR-110: The live route keeps gpt-4.1 only for the SQL](ADR-110-the-live-route-keeps-gpt-4-1-only-for-the-sql.md) | accepted | 2026-12-08 |
+| 111 | [ADR-111: A supervisor releases independently audited payment evidence](ADR-111-audited-payment-supervisor.md) | accepted | 2026-12-12 |

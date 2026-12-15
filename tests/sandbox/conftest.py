@@ -9,20 +9,16 @@ test session is enough. Every test then reads the same bytes and the same canoni
 and the immutability tests need.
 
 The store lives in a temporary folder of the test, never in the repository: a test must not leave a branch behind.
-The database store lives in the database of the sandbox, and every test starts with a database that holds nothing,
-the way the file backed store starts with an empty folder of the test.
-
-The database case is skipped with an explicit reason when the driver or the container is not there. A skip is never
-silent, because a suite that quietly stops testing half of the protocol is a suite that lies (ADR-020).
+Every database store starts in an empty schema created for that test. The suite connects through the test DSN
+or the local Compose default and removes only the schema it created.
 """
 
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import os
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -42,6 +38,8 @@ from ledgerlens.sandbox.store import (
 )
 from ledgerlens.sim.events import canonical_json
 
+from .postgres_tools import TEST_DATABASE_URL_ENV, scratch_schema
+
 SCENARIO_ID = "S01"
 OTHER_SCENARIO_ID = "S02"
 # The first session has uppercase letters on purpose: the canonical form of the identifier is what names the folder.
@@ -49,12 +47,11 @@ SESSION_ID = "Visitor-A"
 OTHER_SESSION_ID = "visitor-b"
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-# The published artifacts of the repository. The manifest of the scenarios is tracked and the ledger is not, so on a
-# fresh checkout the ledger is absent and the guard has to hold in that case as well.
-PUBLISHED_FILES = (PROJECT_ROOT / "data" / "scenarios.json", PROJECT_ROOT / "data" / "ledger.db")
+# The scenario manifest and the reference to the published generation must survive branch operations.
+PUBLISHED_FILES = (PROJECT_ROOT / "data" / "scenarios.json", PROJECT_ROOT / "data" / "ledger.ref.json")
 
-# The setting that names the database of the store, and the fallback of the container of `docker-compose.yml`.
-DATABASE_URL_ENV = "LEDGERLENS_SANDBOX_DATABASE_URL"
+FILE_STORE = "file"
+POSTGRES_STORE = "postgres"
 
 # The tests that read the layout of the store on the disk. The layout is a property of the file backed store alone,
 # so the database case of them is skipped with an explicit reason.
@@ -77,40 +74,20 @@ def _digest(path: Path) -> str | None:
 PUBLISHED_DIGESTS_AT_IMPORT = {path.name: _digest(path) for path in PUBLISHED_FILES}
 
 
-def _database_url() -> str:
-    """The url of the database of the store: the setting first, the container of `docker-compose.yml` otherwise."""
-    return os.environ.get(DATABASE_URL_ENV, "").strip() or DEFAULT_DATABASE_URL
-
-
-def _database_store(root: Path) -> BranchStore:
-    """The database store of the contract suite.
-
-    The folder the file backed store would use is not used here: the branches of every test live in the database,
-    and the test empties it before it starts.
-
-    Why the skip: a machine without the driver or without the container cannot run this half of the suite. The reason
-    is explicit, because a skip that says nothing is a suite that pretends to have tested both implementations.
-    """
-    url = _database_url()
-    if importlib.util.find_spec("psycopg") is None:
-        pytest.skip("the driver of the sandbox store is not installed; install the extra 'api'")
+@pytest.fixture(scope="session")
+def sandbox_test_dsn() -> str:
+    """Connect to the dedicated test server or the local Compose database."""
+    psycopg = pytest.importorskip("psycopg", reason="the driver of the sandbox store is unavailable")
+    configured = os.environ.get(TEST_DATABASE_URL_ENV, "").strip()
+    dsn = configured or DEFAULT_DATABASE_URL
     try:
-        apply_schema(url)
-        store = PostgresBranchStore(url)
-        # The database starts empty for every test, the way the folder of the file backed store does.
-        store.truncate()
-    except Exception as exc:
-        pytest.skip(f"the database of the sandbox is not reachable at {url}: {exc}")
-    return store
-
-
-# The implementations of the `BranchStore` protocol that the contract suite runs against. The suite is written once
-# and every implementation inherits it, so the two are compared by one suite (FR-040, SC-015).
-STORE_IMPLEMENTATIONS: list[tuple[str, Callable[[Path], BranchStore]]] = [
-    ("file", lambda root: FileBranchStore(root)),
-    ("postgres", _database_store),
-]
-
+        with psycopg.connect(dsn, connect_timeout=3):
+            pass
+    except psycopg.OperationalError:
+        if configured:
+            pytest.fail(f"could not connect using {TEST_DATABASE_URL_ENV}")
+        pytest.skip(f"local PostgreSQL is unavailable; set {TEST_DATABASE_URL_ENV}")
+    return dsn
 
 
 class FakeClock:
@@ -163,15 +140,12 @@ def base_snapshot(base_resolver: BaseResolver) -> BaseSnapshot:
     return base_resolver(SCENARIO_ID)
 
 
-@pytest.fixture(params=STORE_IMPLEMENTATIONS, ids=[name for name, _ in STORE_IMPLEMENTATIONS])
-def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[BranchStore]:
+@pytest.fixture(params=(FILE_STORE, POSTGRES_STORE))
+def store(request: pytest.FixtureRequest, tmp_path: Path) -> BranchStore:
     """The branch store of the contract suite, once for every implementation of the protocol."""
-    _, factory = request.param
-    implementation = factory(tmp_path / "sandbox")
-    yield implementation
-    close = getattr(implementation, "close", None)
-    if callable(close):
-        close()
+    if request.param == POSTGRES_STORE:
+        return request.getfixturevalue("database_store")
+    return FileBranchStore(tmp_path / "sandbox")
 
 
 @pytest.fixture
@@ -181,13 +155,15 @@ def file_store(tmp_path: Path) -> BranchStore:
 
 
 @pytest.fixture
-def database_store(tmp_path: Path) -> Iterator[BranchStore]:
-    """The database store alone, for the test that compares the two implementations."""
-    implementation = _database_store(tmp_path / "sandbox_database")
-    yield implementation
-    close = getattr(implementation, "close", None)
-    if callable(close):
-        close()
+def database_store(sandbox_test_dsn: str) -> Iterator[PostgresBranchStore]:
+    """Apply the production schema to a new schema for this test alone."""
+    with scratch_schema(sandbox_test_dsn) as (_, dsn):
+        apply_schema(dsn)
+        implementation = PostgresBranchStore(dsn)
+        try:
+            yield implementation
+        finally:
+            implementation.close()
 
 
 @pytest.fixture

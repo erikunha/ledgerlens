@@ -16,7 +16,7 @@ The system Python on the development machine is 3.15.0, too new for some of the 
 
 - Python 3.12, managed by `uv`, with `requires-python = ">=3.12,<3.13"` and `.python-version`.
 - Dependencies in `pyproject.toml`, locked in `uv.lock`.
-- `pyproject.toml` sets `[tool.uv] exclude-newer = "2026-11-08T00:00:00Z"`. Tested: the project value wins over the user value and `uv lock` resolves `langchain` 1.4.9. The value only moves forward when the lock is refreshed on purpose.
+- The project sets the dependency cutoff in `pyproject.toml` so contributors resolve the same releases. A lock refresh advances it when an integration requires a newer release.
 - The repository's check scripts use only the standard library and run on any Python 3.9 or newer, with `python3 -I`.
 
 ## Alternatives considered

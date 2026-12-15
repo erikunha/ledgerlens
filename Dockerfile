@@ -47,8 +47,8 @@ COPY --chown=ledgerlens:ledgerlens app/ ./app/
 COPY --chown=ledgerlens:ledgerlens site/ ./site/
 COPY --chown=ledgerlens:ledgerlens docs/design/contracts/ ./docs/design/contracts/
 COPY --chown=ledgerlens:ledgerlens .streamlit/config.toml ./.streamlit/config.toml
-COPY --chown=ledgerlens:ledgerlens specs/003-r3-bring-your-own-key/contracts/live-run-request.schema.json ./specs/003-r3-bring-your-own-key/contracts/live-run-request.schema.json
 COPY --chown=ledgerlens:ledgerlens data/ ./data/
+COPY --chown=ledgerlens:ledgerlens profiles/ ./profiles/
 # The tools of the repository and its suite travel with the image: the schema of the store is applied from the
 # container with `scripts/apply_sandbox_schema.py`, and the suite of the store runs in it against the database
 # of the compose, the way the plan of R2 describes.

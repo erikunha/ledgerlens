@@ -42,6 +42,7 @@ def test_committed_files_stay_under_the_size_limit():
         *(DATA / "fixtures").rglob("*"),
         DATA / "sample" / "invoices_sample.jsonl",
         DATA / "scenarios.json",
+        DATA / "ledger.ref.json",
         DATA / "sources.lock.json",
     ]
     for path in committed_files:
@@ -78,8 +79,11 @@ def test_sample_metadata_carries_the_license_and_the_source_checksum():
 
 def test_the_sample_rebuilds_the_committed_ledger_and_manifest_exactly(committed):
     result = build_ledger(SimConfig(source="sample"))
-    assert result.manifest["db_canonical_sha256"] == committed["db_canonical_sha256"]
-    assert result.manifest == committed, "regenerate data/scenarios.json with `ledgerlens-sim --source sample`"
+    try:
+        assert result.manifest["db_canonical_sha256"] == committed["db_canonical_sha256"]
+        assert result.manifest == committed, "regenerate data/scenarios.json with `ledgerlens-sim --source sample`"
+    finally:
+        result.conn.close()
 
 
 def test_the_manifest_records_the_measured_cancellation_matching_rate():

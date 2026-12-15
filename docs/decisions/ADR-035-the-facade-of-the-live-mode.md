@@ -189,7 +189,7 @@ credential lives at least one second, so the only gap is the last second of a se
 
 **The body of the request is the published contract, and the server checks it before it does anything.** The body of
 the route of the run is checked against the published schema of the request
-(`specs/003-r3-bring-your-own-key/contracts/live-run-request.schema.json`), and the model of the request is the
+(`ledgerlens/api/contracts/live-run-request.schema.json`), and the model of the request is the
 second layer that turns the body into the typed request (FR-007, FR-025). A cap of money is never negative and the
 counts are integers, so a body that carries `max_estimated_usd: -1` or `max_model_calls: "4"` never starts a run.
 The test of the facade compares the model with the schema, cap by cap and body by body, so the two cannot drift

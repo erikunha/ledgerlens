@@ -10,12 +10,13 @@ Everything here runs offline, with no key and with no network.
 
 from __future__ import annotations
 
-import sqlite3
 from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
 
+from ledgerlens.classic_store import open_projection
+
 ROOT = Path(__file__).resolve().parents[2]
-LEDGER = ROOT / "data" / "ledger.db"
+LEDGER = ROOT / "data" / "ledger.ref.json"
 FEES = ROOT / "data" / "policies" / "fees-and-pricing.md"
 CROSS = ROOT / "data" / "policies" / "cross-currency-refunds.md"
 
@@ -34,8 +35,7 @@ def test_the_shipped_ledger_holds_a_settlement_with_an_exact_half_cent_tie() -> 
     The fee of the settlement is 2.9 percent of the gross volume rounded half to even: a tie is a gross
     volume whose fee before the rounding ends in half a cent, and the even digit settles it.
     """
-    conn = sqlite3.connect(LEDGER)
-    conn.row_factory = sqlite3.Row
+    conn = open_projection(LEDGER, named=True)
     try:
         rows = conn.execute("SELECT id, gross_minor, fees_minor FROM settlements").fetchall()
     finally:

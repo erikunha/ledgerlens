@@ -25,15 +25,15 @@ other one is a script that drifts from it.
 
 from __future__ import annotations
 
-import hashlib
-import sqlite3
 import subprocess
 from collections.abc import Sequence
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 from ledgerlens import demo
 from ledgerlens.api.accounts import scoped_ledger
+from ledgerlens.classic_store import open_projection
 
 __all__ = [
     "CaptureError",
@@ -44,7 +44,6 @@ __all__ = [
     "first_customer",
     "git",
     "planted_question",
-    "sha256_of",
     "visible_records",
 ]
 
@@ -159,11 +158,6 @@ def ensure_clean_tree(root: Path, out: Path | None = None) -> None:
         )
 
 
-def sha256_of(path: Path) -> str:
-    """The hash of a file, to identify the ledger the execution read."""
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def planted_question(manifest: dict[str, Any], scenario_id: str) -> tuple[str, str | None]:
     """The planted question of the scenario and the account of the run, when the scenario names one.
 
@@ -191,11 +185,8 @@ def first_customer(ledger: Path) -> str:
     reads, and the manifest of the scenarios does not list them. The customer is the one that can sign in, because
     the ledger of a merchant holds the payouts and the ledger of a customer holds the payments.
     """
-    connection = sqlite3.connect(f"file:{ledger}?mode=ro", uri=True)
-    try:
+    with closing(open_projection(ledger)) as connection:
         row = connection.execute("SELECT id FROM customers ORDER BY id LIMIT 1").fetchone()
-    finally:
-        connection.close()
     if row is None:
         raise CaptureError("the ledger holds no customer, so the capture has no account to sign in")
     return str(row[0])
@@ -208,18 +199,15 @@ def visible_records(account_db: Path, ids: Sequence[str]) -> int:
     of a merchant holds the payouts and no payment of another merchant. A recording that signs in as the wrong kind
     of account reads nothing, and then the answer of the recording is a claim with no evidence behind it.
     """
-    connection = sqlite3.connect(f"file:{account_db}?mode=ro", uri=True)
-    try:
+    with closing(open_projection(account_db)) as connection:
         seen = 0
         for identifier in ids:
             table = _TABLE_OF_PREFIX.get(identifier.split("-", 1)[0])
             if table is None:
                 continue
-            row = connection.execute(f"SELECT 1 FROM {table} WHERE id = ?", (identifier,)).fetchone()
+            row = connection.execute(f"SELECT 1 FROM {table} WHERE id = %s", (identifier,)).fetchone()
             seen += 1 if row is not None else 0
         return seen
-    finally:
-        connection.close()
 
 
 def account_that_holds(manifest: dict[str, Any], scenario_id: str, base: Path, work_root: Path) -> str:
@@ -242,7 +230,7 @@ def account_that_holds(manifest: dict[str, Any], scenario_id: str, base: Path, w
     best_account = ""
     best_seen = -1
     for index, account_id in enumerate(demo.accounts_of(manifest, scenario_id)):
-        candidate = scoped_ledger(base, account_id, work_root / f"candidate-{index}.db")
+        candidate = scoped_ledger(base, account_id, work_root / f"candidate-{index}.json")
         seen = visible_records(candidate, ids)
         if seen > best_seen:
             best_account, best_seen = account_id, seen

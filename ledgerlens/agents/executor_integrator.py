@@ -8,15 +8,15 @@ and a checkpointer, ADR-010); this module is the twin on the legacy API. Both ve
 rule for saving the case. Flow of one question::
 
     question -> triage (intent, entities, plan)
-             -> RunnableWithMessageHistory (loads the session history from SQLite)
+             -> RunnableWithMessageHistory (loads the session history from PostgreSQL)
              -> AgentExecutor (model + six tools, a loop of calling a tool and reading the observation)
              -> intermediate_steps turned into messages -> `_assemble` (trace, evidence, gaps)
              -> verifier -> if every verdict was supported, saves the case -> final result
 
 What changes compared with `create_agent`:
 
-- **History**: lives in the project's SQLite file (`ledgerlens/memory/history.py`), per `session_id`, and so
-  survives a new process. `create_agent` keeps the state in the checkpointer, inside the process.
+- **History**: PostgreSQL keeps messages by scope and `session_id` so a new process can recover the
+  conversation. `create_agent` keeps its state in the checkpointer.
 - **What the history keeps**: only the question and the final answer of each turn. The tool rounds of a
   turn do not come back to the next turn's prompt, because `AgentExecutor` keeps them in `agent_scratchpad`, which
   lasts one call. The checkpointer also keeps the tool messages. Facts from old turns stay
@@ -139,10 +139,9 @@ def build_executor_integrator(
 ) -> ExecutorIntegrator:
     """Builds the legacy integrator. The tool arguments are those of `build_integrator`.
 
-    `db_path` is the ledger the tools read; `history_db_path` is the history SQLite file (without it, the
-    `history.db` in the configured runtime folder). A new object over the same `history_db_path` recovers
-    the sessions already saved. `triage_model` reads the question and writes the agent's plan (without it, the
-    configured model). `run_context` is the identity and the scope of the execution; with it, the case memory lives in
+    The tools read the ledger selected by `db_path`. The `history_db_path` argument selects a legacy scope in
+    PostgreSQL. Omitting it uses the deployment's default scope. `triage_model` reads the question and writes
+    the agent's plan, using the configured model by default. With a `run_context`, the case memory lives in
     the session folder instead of the global folder of the configuration.
     """
     # Without a context the memory stays in the global folder of the configuration, as it always was. With a context it

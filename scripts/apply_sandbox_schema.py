@@ -1,15 +1,8 @@
 #!/usr/bin/env python3
-"""Applies the schema of the store of the sandbox to the configured database.
+"""Prepare PostgreSQL to store the case simulator's branches, events and command receipts.
 
-Why it exists: the shape of the data of the branches travels with the code, in `ledgerlens/sandbox/schema.sql`, and a
-deployment has to be able to bring its database to that shape with one command. The command is safe to run twice:
-every statement of the schema carries `IF NOT EXISTS`, so a database that already has the shape is left as it is.
-
-Where the database comes from: the setting `LEDGERLENS_SANDBOX_DATABASE_URL`, and the container of
-`docker-compose.yml` when the setting is empty. The script needs no key and no network beyond the local container.
-
-What it prints: the database it applied the schema to and the tables that are there. The exit code is 0 when the
-schema was applied and 1 when it was not.
+Use the product's configured sandbox database or pass a destination for this command.
+Exit status 1 means the schema could not be applied.
 
 Usage:
 
@@ -21,28 +14,44 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
+from typing import NoReturn
 
-from ledgerlens.config import get_settings
-from ledgerlens.sandbox.postgres_store import DEFAULT_DATABASE_URL, apply_schema
+from ledgerlens.config import DATABASE_ENV, SANDBOX_DATABASE_ENV, ConfigError, get_settings
+from ledgerlens.sandbox.postgres_store import apply_schema
+
+
+class _SchemaArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        # The default parser includes unmatched argument values in its diagnostic.
+        super().error("invalid arguments. See --help for supported options.")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Applies the schema of the sandbox store to the database.")
+    parser = _SchemaArgumentParser(description="Applies the schema of the sandbox store to the database.")
     parser.add_argument(
         "--database-url",
         default=None,
-        help="url of the database (or use LEDGERLENS_SANDBOX_DATABASE_URL, or the container of docker-compose.yml)",
+        help=f"database URL (overrides {SANDBOX_DATABASE_ENV} and {DATABASE_ENV})",
     )
     args = parser.parse_args(argv)
 
-    url = args.database_url or get_settings().sandbox_database_url or DEFAULT_DATABASE_URL
     try:
-        tables = apply_schema(url)
-    except Exception as exc:
-        print(f"apply_sandbox_schema: the schema was not applied: {exc}", file=sys.stderr)
+        url = (args.database_url or "").strip() or get_settings().require_sandbox_database_url()
+    except ConfigError as exc:
+        print(f"apply_sandbox_schema: {exc}", file=sys.stderr)
         return 1
 
-    print(f"schema applied to {url}")
+    try:
+        tables = apply_schema(url)
+    except Exception:
+        # Driver errors can include connection parameters.
+        print(
+            "apply_sandbox_schema: the schema was not applied. Check the database connection and schema setup.",
+            file=sys.stderr,
+        )
+        return 1
+
+    print("sandbox schema applied")
     print("tables: " + ", ".join(tables))
     return 0
 

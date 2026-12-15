@@ -46,7 +46,6 @@ the case, which is the comparison of the projected state with the truth of the s
 from __future__ import annotations
 
 import hashlib
-import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -54,6 +53,9 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+import psycopg
+
+from ledgerlens.classic_store import open_projection
 from ledgerlens.demo import load_manifest
 from ledgerlens.sandbox.snapshot import BaseSnapshot
 from ledgerlens.sandbox.store import SandboxEventRow
@@ -257,7 +259,7 @@ class ProjectedState:
     `branch_hash` so that the branch layer and the interpreter cannot disagree about it (ADR-032).
     """
 
-    conn: sqlite3.Connection
+    conn: psycopg.Connection
     canonical_hash: str
     rows: dict[str, list[dict[str, Any]]]
     derived: DerivedState = field(default_factory=DerivedState)
@@ -495,7 +497,7 @@ def verdict_of(state: ProjectedState, scenario_id: str) -> Verdict:
 # --- the interpreter of the vocabulary -----------------------------------------------------------------------
 
 
-def _apply(conn: sqlite3.Connection, event: SandboxEventRow, derived: DerivedState) -> DerivedState:
+def _apply(conn: psycopg.Connection, event: SandboxEventRow, derived: DerivedState) -> DerivedState:
     """Applies one event of the sandbox to the projected rows and to the derived state of the branch.
 
     Why the derived state travels with the rows: the two are derived from the same log, in the same order, and the
@@ -522,7 +524,7 @@ def _apply(conn: sqlite3.Connection, event: SandboxEventRow, derived: DerivedSta
     raise ProjectionError(f"the sandbox does not know the event {event.event_type}")
 
 
-def _apply_fx_adjustment(conn: sqlite3.Connection, event: SandboxEventRow) -> None:
+def _apply_fx_adjustment(conn: psycopg.Connection, event: SandboxEventRow) -> None:
     """The adjustment of the FX rate of a refund: the payout is recomputed from the new rate.
 
     Why the payout is recomputed and not read from the event: the event carries the rate the visitor asked for,
@@ -531,7 +533,7 @@ def _apply_fx_adjustment(conn: sqlite3.Connection, event: SandboxEventRow) -> No
     """
     payload = event.payload
     refund_id = str(_field_of(payload, "refund_id", event))
-    refund = _one(conn, "SELECT * FROM refunds WHERE id = ?", (refund_id,))
+    refund = _one(conn, "SELECT * FROM refunds WHERE id = %s", (refund_id,))
     if refund is None:
         raise ProjectionError(f"the refund {refund_id} is not in the projection")
     try:
@@ -544,13 +546,13 @@ def _apply_fx_adjustment(conn: sqlite3.Connection, event: SandboxEventRow) -> No
         str(refund["requested_currency"]),
         str(refund["payout_currency"]),
     )
-    conn.execute("UPDATE refunds SET payout_amount_minor = ? WHERE id = ?", (payout_minor, refund_id))
+    conn.execute("UPDATE refunds SET payout_amount_minor = %s WHERE id = %s", (payout_minor, refund_id))
     fx_id = refund["fx_applied_id"]
     if fx_id:
-        conn.execute("UPDATE fx_applied SET applied_rate = ? WHERE id = ?", (canonical_rate(rate), fx_id))
+        conn.execute("UPDATE fx_applied SET applied_rate = %s WHERE id = %s", (canonical_rate(rate), fx_id))
 
 
-def _apply_duplicate(conn: sqlite3.Connection, event: SandboxEventRow) -> None:
+def _apply_duplicate(conn: psycopg.Connection, event: SandboxEventRow) -> None:
     """The duplicate of a payment: the copy of the row of the original, with the identifier the branch can offer.
 
     Why the copy is computed here and not carried by the event: the event carries the published payload of the
@@ -563,7 +565,7 @@ def _apply_duplicate(conn: sqlite3.Connection, event: SandboxEventRow) -> None:
     """
     payload = event.payload
     transaction_id = str(_field_of(payload, "transaction_id", event))
-    original = _one(conn, "SELECT * FROM transactions WHERE id = ?", (transaction_id,))
+    original = _one(conn, "SELECT * FROM transactions WHERE id = %s", (transaction_id,))
     if original is None:
         raise ProjectionError(f"the transaction {transaction_id} is not in the projection")
     elapsed = _elapsed_seconds(payload)
@@ -574,7 +576,7 @@ def _apply_duplicate(conn: sqlite3.Connection, event: SandboxEventRow) -> None:
     conn.execute(
         "INSERT INTO transactions (id, merchant_id, customer_id, amount_minor, currency, method, card_brand,"
         " card_fingerprint, status, created_at, captured_at, origin, source_ref)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (
             identifier,
             original["merchant_id"],
@@ -597,15 +599,15 @@ def _apply_duplicate(conn: sqlite3.Connection, event: SandboxEventRow) -> None:
     )
 
 
-def _apply_deadline_change(conn: sqlite3.Connection, event: SandboxEventRow) -> None:
+def _apply_deadline_change(conn: psycopg.Connection, event: SandboxEventRow) -> None:
     """The change of the deadline of a chargeback: the interpreter writes the deadline and nothing else moves."""
     payload = event.payload
     chargeback_id = str(_field_of(payload, "chargeback_id", event))
-    chargeback = _one(conn, "SELECT id FROM chargebacks WHERE id = ?", (chargeback_id,))
+    chargeback = _one(conn, "SELECT id FROM chargebacks WHERE id = %s", (chargeback_id,))
     if chargeback is None:
         raise ProjectionError(f"the chargeback {chargeback_id} is not in the projection")
     conn.execute(
-        "UPDATE chargebacks SET deadline = ? WHERE id = ?",
+        "UPDATE chargebacks SET deadline = %s WHERE id = %s",
         (str(_field_of(payload, "new_deadline", event)), chargeback_id),
     )
 
@@ -637,7 +639,7 @@ def _apply_fx_outage(derived: DerivedState, event: SandboxEventRow) -> DerivedSt
     return derived.without_outage(TOOL_FX)
 
 
-def _apply_note(conn: sqlite3.Connection, derived: DerivedState, event: SandboxEventRow) -> DerivedState:
+def _apply_note(conn: psycopg.Connection, derived: DerivedState, event: SandboxEventRow) -> DerivedState:
     """The untrusted note of a record of the branch: the note moves and no row of the ledger does.
 
     Why the table of the record is found here: the published payload of the command names the identifier of the
@@ -669,7 +671,7 @@ def _field_of(payload: dict[str, Any], name: str, event: SandboxEventRow) -> Any
     return payload[name]
 
 
-def _holds_the_record_of_the_connection(conn: sqlite3.Connection, record_id: str) -> Callable[[str], bool]:
+def _holds_the_record_of_the_connection(conn: psycopg.Connection, record_id: str) -> Callable[[str], bool]:
     """The lookup that answers whether a table of the case holds the record, read from the connection.
 
     Why the rows and not a query of the identifier: the SQL of the product lives in the store of the sandbox, and
@@ -782,16 +784,12 @@ def canonical_rate(rate: Decimal) -> str:
 # --- the internals -------------------------------------------------------------------------------------------
 
 
-def _copy_of(path: Path) -> sqlite3.Connection:
-    """A copy of the base in memory. The file of the base is opened read only and never written."""
-    source = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
-    target = sqlite3.connect(":memory:")
-    source.backup(target)
-    source.close()
-    return target
+def _copy_of(path: Path) -> psycopg.Connection:
+    """Open a private writable projection of the immutable base on the Supabase connection."""
+    return open_projection(path, writable=True)
 
 
-def _one(conn: sqlite3.Connection, sql: str, params: tuple[Any, ...]) -> dict[str, Any] | None:
+def _one(conn: psycopg.Connection, sql: str, params: tuple[Any, ...]) -> dict[str, Any] | None:
     """The first row of a query, as a map of column to value, or None."""
     cursor = conn.execute(sql, params)
     columns = [column[0] for column in cursor.description]

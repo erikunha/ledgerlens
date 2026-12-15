@@ -51,21 +51,21 @@ branch is decided by the cookie of the session and by the owner of the branch, a
 
 ## The origin of the calls
 
-The calls go to the origin of the backend, and every one of them carries `credentials: "include"`, so the browser
-sends the cookie of the session of that origin. The origin is the public build variable
-`NEXT_PUBLIC_LEDGERLENS_API_BASE_URL`, read by `apps/web/lib/api/config.ts` through `apiBaseUrl()`, with the default
-`http://localhost:8010`. The value is an origin without a trailing slash and without a path.
+The Streamlit portal sends sandbox requests from its server process. Set `LEDGERLENS_API_BASE_URL` in that process
+to the demo API's base URL. The default is `http://127.0.0.1:8010`. See the [workspace guide](../frontend.md) for
+startup commands.
 
-**The identity of the session travels in the cookie `ledgerlens_session` and nowhere else.** The cookie is `HttpOnly`,
-`SameSite=Lax` and `Path=/`, and the origin of the API has to be published on the SAME SITE as the site of the
-interface, with the same scheme, because a cookie of `SameSite=Lax` travels inside its own site and nowhere else.
-The rule is written down in [ADR-040](../decisions/ADR-040-the-live-mode-on-the-origin-of-the-backend.md) and it is
-the same rule that the live mode obeys.
+Each Streamlit session keeps its own HTTP client and cookie jar. The API issues a signed `ledgerlens_session` cookie
+with `HttpOnly`, `SameSite=Lax` and `Path=/`. A valid cookie identifies the API session. The API checks that the
+session owns the requested branch. A branch ID or the session ID returned in the JSON body grants no access on its own.
 
-The session is asked for only when the server says there is none: a call refused with `401 SESSION_REQUIRED` is
-answered with exactly one `POST /v1/sessions` and one retry. A caller that asks for a session on every visit gives the
-visitor a new session every time, and the branch of the previous visit stays on the origin with nobody able to reach
-it.
+The portal calls `POST /v1/sessions` when an action needs a visitor session and the portal has none. On
+`401 SESSION_REQUIRED`, it clears its local visitor state and shows the error. A later action can start a new
+session. The failed action is not retried automatically.
+
+A web client that calls the API directly from a different origin must send credentials. Configure its exact origin
+in `LEDGERLENS_CORS_ORIGINS` and host the client and API on the same site for the browser to send the `SameSite=Lax`
+cookie. See [ADR-040](../decisions/ADR-040-the-live-mode-on-the-origin-of-the-backend.md).
 
 ## The headers of every answer
 
@@ -80,9 +80,8 @@ contract has no field for them:
 | `X-LedgerLens-Branch-State` | the state of the branch, `active` today |
 | `Retry-After` | the wait the server asks for, in seconds, on a refusal of the rate of the requests |
 
-The CORS of the deployment exposes the headers to the browser, so a browser reads them. The commit and the undo
-send two headers of their own, `Idempotency-Key` and `If-Match`, and the browser sends them in the preflight of the
-call.
+For a direct browser client on an allowed origin, CORS exposes these headers. The preflight for commit and undo
+also allows the `Idempotency-Key` and `If-Match` request headers.
 
 **The `Retry-After` is the text of the server and never a number the caller computes.** It says how many seconds the
 caller has to wait before the same request may work, and a caller shows that number as it was sent. A caller that
@@ -193,7 +192,7 @@ capabilities, which belong to the live mode.
 | Body | none |
 | Statuses | `204` with no body |
 | Answer | empty |
-| Refusals | `401` `SESSION_REQUIRED` when the cookie is not a session of the deployment |
+| Refusals | `401 SESSION_REQUIRED` when the cookie does not identify a valid session. In the wired app, `409 RUN_RUNNING` while a live run is active. |
 | Side effect | the answer deletes the cookie, the route deletes the branches of the session, purges the memory of the case and drops the credentials of the session |
 
 ```http
@@ -202,8 +201,8 @@ Host: localhost:8010
 Cookie: ledgerlens_session=...
 ```
 
-The answer is `204` and it carries no body. Whatever the server answers, the caller clears its own state of the
-branch: a state that keeps a branch the visitor no longer owns shows a branch that is not there.
+The portal clears the local visitor state after a successful end or when the API returns `401 SESSION_REQUIRED`.
+If a live run is active, the API leaves the session and its resources available.
 
 In the wired application of the demo, the route that answers is the one of the sandbox, because the wired application
 keeps the end of the session of the sandbox: it is the one that deletes the branches. The route of the live mode drops
@@ -880,7 +879,7 @@ The facade refuses two limits with the SAME code and the SAME status, and only t
 
 | | the cap of the branches of the session | the rate of the requests |
 | --- | --- | --- |
-| the number | five live branches per session | 120 requests per session per minute |
+| default | five live branches per session | 120 requests per session per minute |
 | the setting | `LEDGERLENS_SANDBOX_SESSION_BRANCH_CAP`, the default five | `LEDGERLENS_SANDBOX_RATE_LIMIT_REQUESTS`, the default 120, and `LEDGERLENS_SANDBOX_RATE_LIMIT_WINDOW_SECONDS`, the default 60 |
 | the code | `RESOURCE_LIMIT_EXCEEDED` | `RESOURCE_LIMIT_EXCEEDED` |
 | the status | `429` | `429` |
@@ -896,21 +895,16 @@ must not be refused for branches that are already dead. The reuse rule comes BEF
 the session already holds a live branch for is a reuse and not a creation, it answers `200` with the branch that
 exists, and it is NEVER refused by the cap, because no branch is created.
 
-**The rate is measured over the requests of ONE session, in a sliding window of sixty seconds, and NOT over the address
-of the client.** The facade has no trusted address of the visitor, and the session is the only identity it can trust.
+**The rate limit applies to a single session over a sliding window.** The default window is sixty seconds.
+The API uses the session as the visitor identity.
 The route that issues the session is NOT counted, because a visitor that asks for a session has no session yet. The
 opening of a stream counts as ONE request and the heartbeats of that stream do not count at all.
 
-**The truth of the rate of the requests: it is PER PROCESS.** The counter of the requests lives in the memory of the
-process, and the store of the branches has two implementations, a file backed one and Postgres. A deployment that runs
-the facade with N workers allows N times the quota: the limit of a session is 120 requests per minute in EVERY worker,
-and a visitor whose requests are spread over N workers may make N times 120 requests per minute. The number of workers
-is a decision of the deployment, and this document does not soften it: with four workers the real ceiling of a session
-is 480 requests per minute, and no setting of the repository changes that.
+**Each worker limits requests independently.** At the default settings, each worker allows 120 requests per session per minute.
+Four workers can serve up to 480 requests per minute for one session if the traffic is spread evenly.
 
-**The truth of the cap of the branches: it is GLOBAL.** The count is read from the store of the branches and the store
-is shared, so the cap of five live branches per session is the same five for every worker of the deployment. That is
-the difference with the rate of the requests, and the difference matters.
+**Workers share the branch count.** The API reads the session's live branches from PostgreSQL. All workers that use
+the same database see the same branches when checking the configured limit, which defaults to five.
 
 **The message of the refusal names the count and the cap**, and it never names a value of the visitor: the refusal of
 the cap says how many live branches the session holds and what the cap is, and the refusal of the rate says how many
@@ -1088,9 +1082,8 @@ is not the clock of the server.
    holds no mutation left to take back.
 5. **A refusal of the local interface is not a refusal of the server.** When the caller refuses to send a commit
    because there is no valid preview, it says what it refused and why, in its own words.
-6. **The session is asked for only when the server says there is none.** A call refused with `401 SESSION_REQUIRED`
-   triggers exactly one `POST /v1/sessions` and exactly one retry, and the caller clears its state when the retry
-   fails with `401` again.
+6. **An invalid session clears the visitor state.** After `401 SESSION_REQUIRED`, the portal starts a new session
+   when a later action needs one.
 7. **The two limits are told apart by the flag `retryable` and not by the code.** A refusal with `retryable` at false is
    a refusal that the same request will not fix: the caller does not offer the action again. A refusal with `retryable`
    at true is a refusal that the same request may fix later, and the caller waits the number of seconds of the header

@@ -30,17 +30,22 @@ previous version, key for key, so the files of the two versions are the same byt
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ledgerlens.observability.callbacks import redact
-from ledgerlens.observability.trace_event import TraceEvent, TraceMode, TraceSink
+from ledgerlens.observability.trace_event import SNAPSHOT_PATTERN, TraceEvent, TraceMode, TraceSink
+
+if TYPE_CHECKING:
+    from ledgerlens.replay.postgres import StoredRecording
 
 BUNDLE_SCHEMA_VERSION = "1"
+POSTGRES_SNAPSHOT_KIND = "postgres-projection-v1"
 EVENTS_FILE = "events.jsonl"
 MANIFEST_FILE = "manifest.json"
 DEFAULT_NOTE = (
@@ -103,6 +108,8 @@ class BundleManifest:
     redaction_version: str | None = None
     memory_snapshot_sha256: str | None = None
 
+    snapshot_sha256_kind: str | None = None
+
     def to_dict(self) -> dict[str, Any]:
         """The manifest as a dictionary, with what the reader needs to check it."""
         data: dict[str, Any] = {
@@ -115,6 +122,8 @@ class BundleManifest:
             "created_at": self.created_at,
             "note": self.note,
         }
+        if self.snapshot_sha256_kind:
+            data["snapshot_sha256_kind"] = self.snapshot_sha256_kind
         if self.snapshot_sha256:
             data["snapshot_sha256"] = self.snapshot_sha256
         if self.memory_snapshot_sha256:
@@ -142,6 +151,7 @@ class BundleManifest:
             events=int(data["events"]),
             files=dict(data.get("files") or {}),
             snapshot_sha256=data.get("snapshot_sha256"),
+            snapshot_sha256_kind=data.get("snapshot_sha256_kind"),
             created_at=str(data.get("created_at") or ""),
             note=str(data.get("note") or DEFAULT_NOTE),
             capture_kind=_optional_text(data.get("capture_kind")),
@@ -178,8 +188,6 @@ def _optional_map(value: Any) -> dict[str, str] | None:
 
 def _sha256(path: Path) -> str:
     """The hash of the file, for the manifest."""
-    import hashlib
-
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -189,6 +197,7 @@ def write_bundle(
     *,
     scenario: str,
     snapshot_sha256: str | None = None,
+    snapshot_sha256_kind: str | None = None,
     note: str = DEFAULT_NOTE,
     capture_kind: str | None = None,
     recorded_at: str | None = None,
@@ -217,6 +226,7 @@ def write_bundle(
     the previous version, key for key, so the files of the two versions are the same bytes.
     """
     _check_provenance(capture_kind=capture_kind, recorded_at=recorded_at, code_sha=code_sha)
+    _check_snapshot(snapshot_sha256, snapshot_sha256_kind, events)
     if not events:
         raise BundleError("a bundle with no event at all serves nothing")
     modes = {event.mode for event in events}
@@ -278,6 +288,7 @@ def write_bundle(
         events=len(events),
         files=files,
         snapshot_sha256=snapshot_sha256,
+        snapshot_sha256_kind=snapshot_sha256_kind,
         created_at=created_at,
         note=note,
         capture_kind=capture_kind,
@@ -306,40 +317,57 @@ def _check_provenance(*, capture_kind: str | None, recorded_at: str | None, code
         raise BundleError("the recorded_at is not an ISO 8601 moment with a time zone")
 
 
-def load_bundle(directory: Path) -> tuple[BundleManifest, list[TraceEvent]]:
-    """Reads the bundle, checking the hash, the secret and the order. It refuses when something is out of place."""
-    manifest_path = directory / MANIFEST_FILE
-    events_path = directory / EVENTS_FILE
-    if not manifest_path.exists() or not events_path.exists():
-        raise BundleError(f"incomplete bundle in {directory}")
+def _check_snapshot(digest: str | None, kind: str | None, events: list[TraceEvent]) -> None:
+    """Verify the PostgreSQL generation identifier while preserving the historical hash semantics."""
+    if kind is None:
+        # Historical events may omit the hash. When present, it identifies the same snapshot.
+        if digest and any(event.snapshot_sha256 not in (None, digest) for event in events):
+            raise BundleError("event snapshot_sha256 differs from the manifest")
+        return
+    if kind != POSTGRES_SNAPSHOT_KIND:
+        raise BundleError("unsupported snapshot_sha256_kind")
+    if not isinstance(digest, str) or not SNAPSHOT_PATTERN.fullmatch(digest):
+        raise BundleError("invalid snapshot_sha256 for the PostgreSQL projection")
+    if any(event.snapshot_sha256 != digest for event in events):
+        raise BundleError("event snapshot_sha256 differs from the manifest")
 
-    raw_events = events_path.read_text(encoding="utf-8")
-    if redact(raw_events) != raw_events:
-        raise BundleError("the bundle has something that looks like a key inside")
 
-    # The manifest is not hashed by anything inside the directory, so its own text goes through the same secret
-    # check as the events file.
-    raw_manifest = manifest_path.read_text(encoding="utf-8")
-    if redact(raw_manifest) != raw_manifest:
-        raise BundleError("the manifest has something that looks like a key inside")
+def read_bundle_files(directory: Path) -> dict[str, bytes]:
+    """Read the static bundle files, including the original manifest bytes."""
+    files: dict[str, bytes] = {}
+    try:
+        for path in directory.iterdir():
+            if path.name.startswith("."):
+                continue
+            if path.is_symlink() or not path.is_file():
+                raise BundleError(f"invalid bundle entry: {path.name}")
+            files[path.name] = path.read_bytes()
+    except OSError as exc:
+        raise BundleError(f"cannot read bundle in {directory}") from exc
+    return files
 
-    manifest = BundleManifest.from_dict(json.loads(raw_manifest))
-    for name, digest in manifest.files.items():
-        path = directory / name
-        if not path.exists():
-            raise BundleError(f"the manifest cites {name}, which is not in the bundle")
-        if _sha256(path) != digest:
-            raise BundleError(f"the hash of {name} does not match the manifest")
 
-    # The bundle is a sealed package: what the manifest cites, the manifest itself, and nothing else. Dotfiles are
-    # exempt because the desktop writes Finder metadata into folders, and that is not bundle content.
-    expected = {MANIFEST_FILE, *manifest.files}
-    present = {path.name for path in directory.iterdir() if not path.name.startswith(".")}
-    if present != expected:
-        extra = sorted(present - expected)
-        raise BundleError(f"the bundle has extra files the manifest does not declare: {extra}")
-
-    events = [TraceEvent.from_dict(json.loads(line)) for line in raw_events.splitlines() if line.strip()]
+def validate_bundle_files(files: dict[str, bytes]) -> tuple[BundleManifest, list[TraceEvent]]:
+    """Apply the same validation to static bundle bytes and recordings from the database."""
+    try:
+        raw_manifest = files[MANIFEST_FILE].decode("utf-8")
+        raw_events = files[EVENTS_FILE].decode("utf-8")
+        if redact(raw_events) != raw_events:
+            raise BundleError("the bundle has something that looks like a key inside")
+        if redact(raw_manifest) != raw_manifest:
+            raise BundleError("the manifest has something that looks like a key inside")
+        manifest = BundleManifest.from_dict(json.loads(raw_manifest))
+        if EVENTS_FILE not in manifest.files or MANIFEST_FILE in manifest.files:
+            raise BundleError("invalid bundle file manifest")
+        if set(files) != {MANIFEST_FILE, *manifest.files}:
+            raise BundleError("the bundle has missing or extra files")
+        for name, digest in manifest.files.items():
+            if hashlib.sha256(files[name]).hexdigest() != digest:
+                raise BundleError(f"the hash of {name} does not match the manifest")
+        events = [TraceEvent.from_dict(json.loads(line)) for line in raw_events.splitlines() if line.strip()]
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise BundleError("invalid bundle manifest or events") from exc
+    _check_snapshot(manifest.snapshot_sha256, manifest.snapshot_sha256_kind, events)
     if len(events) != manifest.events:
         raise BundleError("the manifest says one number of events and the file has another")
     if [event.seq for event in events] != list(range(1, len(events) + 1)):
@@ -360,18 +388,28 @@ def load_bundle(directory: Path) -> tuple[BundleManifest, list[TraceEvent]]:
     return manifest, events
 
 
-def replay(directory: Path, sink: TraceSink) -> list[TraceEvent]:
-    """Repeats the bundle into a sink, the way a trace read would.
+def load_bundle(source: Path | StoredRecording) -> tuple[BundleManifest, list[TraceEvent]]:
+    """Read and validate a static bundle or a recording from PostgreSQL."""
+    if isinstance(source, Path):
+        return validate_bundle_files(read_bundle_files(source))
 
-    The replay is not an execution: the events that come out here are the recorded ones, with the `mode` the manifest
-    declares.
-    """
-    manifest, events = load_bundle(directory)
+    from ledgerlens.replay.postgres import recording_files
+
+    return validate_bundle_files(recording_files(source))
+
+
+def replay(source: Path | StoredRecording, sink: TraceSink) -> list[TraceEvent]:
+    """Replay the recorded events in their validated order to the supplied sink."""
+    _, events = load_bundle(source)
     for event in events:
         sink.append(event)
     return events
 
 
-def bundle_digest(directory: Path) -> str:
-    """The sha256 of the manifest, which is the summary of the whole bundle."""
-    return _sha256(directory / MANIFEST_FILE)
+def bundle_digest(source: Path | StoredRecording) -> str:
+    """Return the SHA-256 of the original manifest bytes."""
+    if isinstance(source, Path):
+        return _sha256(source / MANIFEST_FILE)
+
+    load_bundle(source)
+    return source.digest

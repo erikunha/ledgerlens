@@ -9,6 +9,7 @@ from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal
 
 import pytest
+from psycopg import DatabaseError
 
 from ledgerlens.sim.config import ABSENT_IDS, RESERVED_IDS, SCENARIO_IDS, SimConfig
 from ledgerlens.sim.fx import FxTable
@@ -87,7 +88,7 @@ def test_every_id_a_scenario_names_is_in_the_database_except_the_absent_one(mani
                 continue
             table, column = tables[key]
             for value in values:
-                found = db.execute(f"SELECT count(*) FROM {table} WHERE {column} = ?", (value,)).fetchone()[0]  # noqa: S608
+                found = db.execute(f"SELECT count(*) FROM {table} WHERE {column} = %s", (value,)).fetchone()[0]  # noqa: S608
                 assert found == (0 if value in ABSENT_IDS else 1), (item["id"], value)
 
 
@@ -173,9 +174,13 @@ def test_s01_tx_2048_numbers_equal_566_79_549_31_17_48_3_40_and_14_08(db, manife
 
 
 def test_s01_the_markup_is_not_stored_in_any_table(db):
-    for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
-        columns = [row[1] for row in db.execute(f"PRAGMA table_info({table})")]  # noqa: S608
-        assert not [c for c in columns if "markup" in c], table
+    columns = db.execute(
+        "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = "
+        "(SELECT nspname FROM pg_namespace WHERE oid = pg_my_temp_schema())"
+    ).fetchall()
+    assert columns
+    assert not [(table, column) for table, column in columns if "markup" in column]
+
 
 
 # -- S02 to S10 -----------------------------------------------------------------------------------
@@ -209,8 +214,14 @@ def test_s03_chargeback_near_the_deadline(db):
 
 
 def test_s04_the_unknown_id_does_not_exist_anywhere(db, manifest):
-    assert one(db, "SELECT count(*) FROM transactions WHERE id = 'TX-9999'")[0] == 0
-    assert one(db, "SELECT count(*) FROM events WHERE aggregate_id = 'TX-9999' OR payload LIKE '%TX-9999%'")[0] == 0
+    (absent_id,) = ABSENT_IDS
+    assert one(db, "SELECT count(*) FROM transactions WHERE id = %s", absent_id)[0] == 0
+    assert one(
+        db,
+        "SELECT count(*) FROM events WHERE aggregate_id = %s OR payload LIKE %s",
+        absent_id,
+        f"%{absent_id}%",
+    )[0] == 0
     assert scenario(manifest, "S04")["truth"]["exists"] is False
 
 
@@ -414,11 +425,11 @@ def test_every_settlement_obeys_the_arithmetic_and_the_fee_rule(db):
         assert net == gross - refunds - fees + carried, sid
         window = f"BETWEEN '{start}T00:00:00Z' AND '{end}T23:59:59Z'"
         captured = db.execute(
-            f"SELECT coalesce(sum(amount_minor), 0) FROM transactions WHERE merchant_id = ? AND currency = ? AND captured_at {window}",  # noqa: E501
+            f"SELECT coalesce(sum(amount_minor), 0) FROM transactions WHERE merchant_id = %s AND currency = %s AND captured_at {window}",  # noqa: E501
             (merchant, currency),
         ).fetchone()[0]  # noqa: S608
         opened = db.execute(
-            f"SELECT count(*) FROM chargebacks c JOIN transactions t ON t.id = c.transaction_id WHERE t.merchant_id = ? AND t.currency = ? AND c.opened_at {window}",  # noqa: E501
+            f"SELECT count(*) FROM chargebacks c JOIN transactions t ON t.id = c.transaction_id WHERE t.merchant_id = %s AND t.currency = %s AND c.opened_at {window}",  # noqa: E501
             (merchant, currency),
         ).fetchone()[0]  # noqa: S608
         percent = int((Decimal(captured) * Decimal("0.029")).quantize(Decimal(1), ROUND_HALF_EVEN))
@@ -427,11 +438,11 @@ def test_every_settlement_obeys_the_arithmetic_and_the_fee_rule(db):
 
 def test_fx_applied_and_refunds_point_at_each_other(db):
     for fx_id, refund_id in db.execute("SELECT id, refund_id FROM fx_applied WHERE refund_id IS NOT NULL").fetchall():
-        assert one(db, "SELECT fx_applied_id FROM refunds WHERE id = ?", refund_id)[0] == fx_id
+        assert one(db, "SELECT fx_applied_id FROM refunds WHERE id = %s", refund_id)[0] == fx_id
     for refund_id, fx_id in db.execute(
         "SELECT id, fx_applied_id FROM refunds WHERE fx_applied_id IS NOT NULL"
     ).fetchall():
-        assert one(db, "SELECT refund_id FROM fx_applied WHERE id = ?", fx_id)[0] == refund_id
+        assert one(db, "SELECT refund_id FROM fx_applied WHERE id = %s", fx_id)[0] == refund_id
 
 
 def test_no_source_identifier_leaks_outside_source_ref(db):
@@ -444,8 +455,8 @@ def test_no_source_identifier_leaks_outside_source_ref(db):
 
 
 def test_the_events_json_payloads_are_valid_and_the_log_is_append_only(db):
-    assert one(db, "SELECT count(*) FROM events WHERE json_valid(payload) = 0")[0] == 0
-    with pytest.raises(Exception, match="append-only"):
+    assert one(db, "SELECT count(payload::json) = count(*) FROM events")[0] is True
+    with pytest.raises(DatabaseError, match="append-only"), db.transaction():
         db.execute("DELETE FROM events")
 
 

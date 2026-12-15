@@ -15,13 +15,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import psycopg
 import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from ledgerlens.agents import integrator as integrator_module
+from ledgerlens.classic_store import DATABASE_ENV
 from ledgerlens.offline import text_message
 from ledgerlens.schemas import InvestigationResult
+from ledgerlens.sim.projector import create_database
 from tests.agents.test_integrator import (  # noqa: F401  (reused fixtures)
     S01,
     cases,
@@ -94,6 +97,122 @@ def test_the_page_starts_empty_with_the_mode_and_examples(at: AppTest) -> None:
     assert "scripted demo · no api charges" in text.lower()
     assert any(QUESTION == b.label for b in at.button)
     assert len(at.chat_message) == 0
+
+
+@pytest.mark.parametrize(
+    ("page", "data_scope", "read", "recovered_control"),
+    [
+        ("investigations", None, "ledgerlens.api.accounts.account_statement", "Signed in as"),
+        ("explore-data", "Full sample database", "app.data_explorer.explore_rows", "Payment scope"),
+        ("explore-data", "Current demo account", "app.data_explorer.explore_rows", "Payment scope"),
+    ],
+)
+def test_portal_recovers_when_postgres_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch, page: str, data_scope: str | None, read: str, recovered_control: str
+) -> None:
+    from importlib import import_module
+
+    module_name, read_name = read.rsplit(".", maxsplit=1)
+    module = import_module(module_name)
+    read_ledger = getattr(module, read_name)
+    available = False
+    connection_detail = "connection failed at test-ledger.invalid:5432"
+
+    def read_during_outage(*args, **kwargs):
+        if not available:
+            raise psycopg.OperationalError(connection_detail)
+        return read_ledger(*args, **kwargs)
+
+    monkeypatch.setattr(module, read_name, read_during_outage)
+    app = AppTest.from_file(str(APP), default_timeout=30)
+    app.query_params["view"] = page
+    if data_scope is not None:
+        app.session_state["data_scope"] = data_scope
+    app.run()
+
+    assert not app.exception, [error.message for error in app.exception]
+    assert len(app.error) == 1
+    assert "Check the PostgreSQL connection" in app.error[0].value
+    assert connection_detail not in app.error[0].value
+    assert not app.button(key="nav-project-details").disabled
+
+    available = True
+    suggestion(app, "Retry").click().run()
+    assert not app.error and not app.exception
+    assert app.query_params["view"] == page
+    assert any(widget.label == recovered_control for widget in app.selectbox)
+    assert not any(button.label == "Retry" for button in app.button)
+
+
+def test_explorer_recovers_after_record_click_when_postgres_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ledgerlens.api import accounts
+
+    read_statement = accounts.account_statement
+    available = True
+    connection_detail = "connection lost at test-ledger.invalid:5432"
+
+    def read_during_outage(*args, **kwargs):
+        if not available:
+            raise psycopg.OperationalError(connection_detail)
+        return read_statement(*args, **kwargs)
+
+    monkeypatch.setattr(accounts, "account_statement", read_during_outage)
+    app = AppTest.from_file(str(APP), default_timeout=30)
+    app.query_params["view"] = "explore-data"
+    app.session_state["data_scope"] = "Current demo account"
+    app.session_state["explore_payment"] = "TX-2048"
+    app.run()
+    record = next(widget for widget in app.selectbox if widget.label == "Record to inspect")
+    record.select("TX-2048").run()
+
+    available = False
+    suggestion(app, "Ask about this record").click().run()
+    assert not app.exception, [error.message for error in app.exception]
+    assert app.query_params["view"] == "explore-data"
+    assert len(app.error) == 1
+    assert "Ask about this record again" in app.error[0].value
+    assert connection_detail not in app.error[0].value
+
+    available = True
+    suggestion(app, "Ask about this record").click().run()
+    assert not app.exception and not app.error
+    assert app.query_params["view"] == "investigations"
+    assert "TX-2048" in draft(app)
+    app.button(key="explore-featured").click().run()
+    assert not app.exception and not app.error
+
+
+@pytest.mark.parametrize("page", ["investigations", "explore-data"])
+def test_portal_handles_unavailable_postgres_configuration(monkeypatch: pytest.MonkeyPatch, page: str) -> None:
+    monkeypatch.delenv(DATABASE_ENV, raising=False)
+    app = AppTest.from_file(str(APP), default_timeout=30)
+    app.query_params["view"] = page
+    app.run()
+
+    assert not app.exception, [error.message for error in app.exception]
+    assert len(app.error) == 1
+    assert "Check the PostgreSQL connection" in app.error[0].value
+    assert not suggestion(app, "Retry").disabled
+
+
+@pytest.mark.parametrize("page", ["investigations", "explore-data"])
+def test_account_pages_show_when_no_demo_accounts_are_available(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, page: str
+) -> None:
+    monkeypatch.setenv(DATABASE_ENV, "postgresql://unused.invalid/demo")
+    monkeypatch.setattr("ledgerlens.eval.dataset.build_sample_ledger", lambda _: tmp_path / "sample.ref.json")
+    monkeypatch.setattr("ledgerlens.api.accounts.load_accounts", lambda *_: [])
+    app = AppTest.from_file(str(APP), default_timeout=30)
+    app.query_params["view"] = page
+    app.session_state["data_scope"] = "Current demo account"
+    app.run()
+
+    assert not app.exception, [error.message for error in app.exception]
+    assert not app.error
+    assert [notice.value for notice in app.warning] == ["No demo accounts are available in the sample ledger."]
+    assert not any(widget.label == "Signed in as" for widget in app.selectbox)
 
 
 def test_a_question_shows_answer_tool_calls_and_verdicts(at: AppTest) -> None:
@@ -184,13 +303,11 @@ def test_suggested_ids_exist_in_the_sample_manifest(at: AppTest) -> None:
 
 
 def test_payments_stays_scripted_when_live_is_enabled(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    import sqlite3
-
     def unexpected(*args, **kwargs):
         pytest.fail("Payments must never request configured inference.")
 
-    configured_db = tmp_path / "operator.db"
-    sqlite3.connect(configured_db).close()
+    configured_db = tmp_path / "operator.ref.json"
+    create_database(configured_db).close()
     monkeypatch.setenv("LEDGERLENS_OFFLINE", "0")
     monkeypatch.setenv("LEDGERLENS_LEDGER_DB", str(configured_db))
     for target in (

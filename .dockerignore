@@ -7,6 +7,8 @@
 # The state of the machine of the author never enters the image.
 .git
 .gitignore
+.local
+.handoff
 .venv
 .pytest_cache
 .ruff_cache
@@ -15,4 +17,5 @@
 
 # The runtime material of the repository is written by the process at run time, never baked in it.
 data/runtime
+.langgraph_api/
 .streamlit/secrets.toml

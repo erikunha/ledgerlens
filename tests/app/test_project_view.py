@@ -25,6 +25,8 @@ def test_project_explains_execution_and_links_published_results():
         "report_heldout.json",
         "policy_journey_review.json",
         "append-only",
+        "an immutable PostgreSQL generation",
+        "read-only views of that generation",
         "Deterministic checks",
         "published snapshot",
         "LedgerLens routes each step to a model",

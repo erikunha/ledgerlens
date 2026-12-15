@@ -16,14 +16,17 @@ column; the customer's own text stays in the `refund.requested` payload.
 from __future__ import annotations
 
 import hashlib
-import sqlite3
 from collections.abc import Callable, Iterable
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ledgerlens.sim.events import AppendResult, Event, EventStore, StoredEvent, canonical_json
+from psycopg import Connection, IntegrityError
 
-SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+from ledgerlens.classic_store import create_projection, publish
+from ledgerlens.sim.events import AppendResult, Event, EventStore, canonical_json
+
+MEMORY_DATABASE = ":memory:"
 PROJECTOR_NAME = "main"
 READ_TABLES = (
     ("merchants", "id"),
@@ -48,21 +51,19 @@ class ProjectorError:
     message: str
 
 
-def create_database(path: str | Path = ":memory:") -> sqlite3.Connection:
-    """A new database with the ledger schema. An existing file at `path` is replaced."""
-    if str(path) != ":memory:":
-        target = Path(path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        for suffix in ("", "-journal", "-wal", "-shm"):
-            Path(str(target) + suffix).unlink(missing_ok=True)
-    conn = sqlite3.connect(str(path))
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
-    conn.commit()
-    return conn
+def create_database(path: str | Path = MEMORY_DATABASE) -> Connection:
+    """Create a temporary ledger projection and publish an empty reference if requested."""
+    conn = create_projection()
+    try:
+        if str(path) != MEMORY_DATABASE:
+            publish(conn, Path(path))
+        return conn
+    except BaseException:
+        conn.close()
+        raise
 
 
-def canonical_hash(conn: sqlite3.Connection) -> str:
+def canonical_hash(conn: Connection) -> str:
     """SHA-256 of a sorted dump of the read tables. Events and projector state are not part of it."""
     digest = hashlib.sha256()
     for table, key in READ_TABLES:
@@ -74,17 +75,21 @@ def canonical_hash(conn: sqlite3.Connection) -> str:
     return digest.hexdigest()
 
 
-def rebuild_database(source: sqlite3.Connection, *, strict: bool = True) -> sqlite3.Connection:
-    """Copy the event log of `source` in order into an empty in-memory database and project it."""
-    target = create_database(":memory:")
-    projector = Projector(target, strict=strict)
-    projector.ingest(stored.event for stored in EventStore(source).read())
-    return target
+def rebuild_database(source: Connection, *, strict: bool = True) -> Connection:
+    """Copy the event log into a fresh temporary PostgreSQL projection and replay it in order."""
+    target = create_database()
+    try:
+        projector = Projector(target, strict=strict)
+        projector.ingest(stored.event for stored in EventStore(source).read())
+        return target
+    except BaseException:
+        target.close()
+        raise
 
 
 @dataclass
 class Projector:
-    conn: sqlite3.Connection
+    conn: Connection
     strict: bool = True
     errors: list[ProjectorError] = field(default_factory=list)
 
@@ -114,65 +119,60 @@ class Projector:
     # -- public API ---------------------------------------------------------------------------
 
     def ingest(self, events: Iterable[Event]) -> AppendResult:
-        """Append events to the log (duplicates are ignored) and project whatever is pending."""
-        result = self.store.append(events)
-        self.project_pending()
-        self.conn.commit()
+        """Append and project a batch atomically, skipping duplicate event UIDs."""
+        with self.conn.transaction():
+            result = self.store.append(events)
+            self.project_pending()
         return result
 
     def project_pending(self) -> int:
-        """Apply every logged event after the checkpoint. Returns how many were applied."""
-        row = self.conn.execute(
-            "SELECT last_event_id FROM projector_state WHERE name = ?", (PROJECTOR_NAME,)
-        ).fetchone()
-        last = row[0] if row else 0
-        applied = 0
-        for stored in list(self.store.read(last)):
-            if self._project(stored):
-                applied += 1
-            self.conn.execute(
-                "INSERT INTO projector_state (name, last_event_id) VALUES (?, ?)"
-                " ON CONFLICT(name) DO UPDATE SET last_event_id = excluded.last_event_id",
-                (PROJECTOR_NAME, stored.event_id),
-            )
-        return applied
+        """Apply logged events after the checkpoint and return the number applied."""
+        with self.conn.transaction():
+            row = self.conn.execute(
+                "SELECT last_event_id FROM projector_state WHERE name = %s", (PROJECTOR_NAME,)
+            ).fetchone()
+            checkpoint = row[0] if row else 0
+            last = checkpoint
+            applied = set()
+            for stored in self.store.read(last):
+                if self._project(stored.event, stored.event_id, isolated=not self.strict):
+                    applied.add(stored.event.event_uid)
+                last = stored.event_id
+            # The checkpoint advances with the batch; a failed event in strict mode rolls both back.
+            if last != checkpoint:
+                self.conn.execute(
+                    "INSERT INTO projector_state (name, last_event_id) VALUES (%s, %s)"
+                    " ON CONFLICT(name) DO UPDATE SET last_event_id = excluded.last_event_id",
+                    (PROJECTOR_NAME, last),
+                )
+        self._seen.update(applied)
+        return len(applied)
 
     def apply(self, event: Event) -> bool:
         """Apply one event now. Returns False when its uid was already applied."""
-        return self._project(StoredEvent(0, event), event_id=None)
+        if not self._project(event, None):
+            return False
+        self._seen.add(event.event_uid)
+        return True
 
-    # -- internals ----------------------------------------------------------------------------
-
-    def _project(self, stored: StoredEvent, event_id: int | None = -1) -> bool:
-        event = stored.event
+    def _project(self, event: Event, event_id: int | None, *, isolated: bool = True) -> bool:
         uid = event.event_uid
         if uid in self._seen:
             return False
-        self.conn.execute("SAVEPOINT event")
+        # A strict failure already rolls back the complete batch; lenient replay keeps each savepoint.
+        boundary = self.conn.transaction() if isolated else nullcontext()
         try:
-            self._handlers[event.type](event)
-        except _Missing as problem:
-            self.conn.execute("ROLLBACK TO event")
-            self.conn.execute("RELEASE event")
-            error = ProjectorError(stored.event_id if event_id is not None else None, uid, event.type, str(problem))
-            self.errors.append(error)
+            with boundary:
+                self._handlers[event.type](event)
+        except (_Missing, IntegrityError) as problem:
+            self.errors.append(ProjectorError(event_id, uid, event.type, str(problem)))
             if self.strict:
                 raise ProjectionError(f"{event.type} {event.aggregate_id}: {problem}") from None
             return False
-        except sqlite3.IntegrityError as problem:
-            self.conn.execute("ROLLBACK TO event")
-            self.conn.execute("RELEASE event")
-            error = ProjectorError(stored.event_id if event_id is not None else None, uid, event.type, str(problem))
-            self.errors.append(error)
-            if self.strict:
-                raise ProjectionError(f"{event.type} {event.aggregate_id}: {problem}") from None
-            return False
-        self.conn.execute("RELEASE event")
-        self._seen.add(uid)
         return True
 
     def _require(self, table: str, key: str, value: str, what: str) -> None:
-        found = self.conn.execute(f"SELECT 1 FROM {table} WHERE {key} = ?", (value,)).fetchone()  # noqa: S608
+        found = self.conn.execute(f"SELECT 1 FROM {table} WHERE {key} = %s", (value,)).fetchone()  # noqa: S608
         if not found:
             raise _Missing(f"unknown {what} {value}")
 
@@ -180,7 +180,7 @@ class Projector:
         p = e.payload
         self.conn.execute(
             "INSERT INTO merchants (id, name, country, category, settlement_currency, fx_plan, refund_window_days, onboarded_at)"  # noqa: E501
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 e.aggregate_id,
                 p["name"],
@@ -196,18 +196,26 @@ class Projector:
     def _customer(self, e: Event) -> None:
         p = e.payload
         self.conn.execute(
-            "INSERT INTO customers (id, display_name, country, billing_currency, created_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO customers (id, display_name, country, billing_currency, created_at)"
+            " VALUES (%s, %s, %s, %s, %s)",
             (e.aggregate_id, p["display_name"], p["country"], p["billing_currency"], e.occurred_at),
         )
 
     def _authorized(self, e: Event) -> None:
         p = e.payload
-        self._require("merchants", "id", p["merchant_id"], "merchant")
-        self._require("customers", "id", p["customer_id"], "customer")
+        merchant, customer = self.conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM merchants WHERE id = %s),"
+            " EXISTS (SELECT 1 FROM customers WHERE id = %s)",
+            (p["merchant_id"], p["customer_id"]),
+        ).fetchone()
+        if not merchant:
+            raise _Missing(f"unknown merchant {p['merchant_id']}")
+        if not customer:
+            raise _Missing(f"unknown customer {p['customer_id']}")
         self.conn.execute(
             "INSERT INTO transactions (id, merchant_id, customer_id, amount_minor, currency, method, card_brand,"
             " card_fingerprint, status, created_at, captured_at, origin, source_ref)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'authorized', ?, NULL, ?, ?)",
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'authorized', %s, NULL, %s, %s)",
             (
                 e.aggregate_id,
                 p["merchant_id"],
@@ -224,17 +232,17 @@ class Projector:
         )
 
     def _move(self, tx_id: str, allowed: tuple[str, ...], status: str, captured_at: str | None = None) -> None:
-        row = self.conn.execute("SELECT status FROM transactions WHERE id = ?", (tx_id,)).fetchone()
+        updated = self.conn.execute(
+            "UPDATE transactions SET status = %s, captured_at = coalesce(%s, captured_at)"
+            " WHERE id = %s AND status = ANY(%s)",
+            (status, captured_at, tx_id, list(allowed)),
+        )
+        if updated.rowcount:
+            return
+        row = self.conn.execute("SELECT status FROM transactions WHERE id = %s", (tx_id,)).fetchone()
         if row is None:
             raise _Missing(f"unknown transaction {tx_id}")
-        if row[0] not in allowed:
-            raise _Missing(f"transaction {tx_id} is {row[0]}, expected one of {', '.join(allowed)}")
-        if captured_at is not None:
-            self.conn.execute(
-                "UPDATE transactions SET status = ?, captured_at = ? WHERE id = ?", (status, captured_at, tx_id)
-            )
-        else:
-            self.conn.execute("UPDATE transactions SET status = ? WHERE id = ?", (status, tx_id))
+        raise _Missing(f"transaction {tx_id} is {row[0]}, expected one of {', '.join(allowed)}")
 
     def _captured(self, e: Event) -> None:
         self._move(e.aggregate_id, ("authorized",), "captured", e.payload["captured_at"])
@@ -247,7 +255,7 @@ class Projector:
         self._require("transactions", "id", e.aggregate_id, "transaction")
         self.conn.execute(
             "INSERT INTO fx_applied (id, transaction_id, refund_id, kind, from_currency, to_currency, applied_rate, applied_at)"  # noqa: E501
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 p["fx_id"],
                 e.aggregate_id,
@@ -266,7 +274,7 @@ class Projector:
         self.conn.execute(
             "INSERT INTO refunds (id, transaction_id, requested_amount_minor, requested_currency, payout_amount_minor,"
             " payout_currency, fx_applied_id, status, reason, created_at, resolved_at)"
-            " VALUES (?, ?, ?, ?, NULL, NULL, NULL, 'requested', ?, ?, NULL)",
+            " VALUES (%s, %s, %s, %s, NULL, NULL, NULL, 'requested', %s, %s, NULL)",
             (
                 e.aggregate_id,
                 p["transaction_id"],
@@ -282,18 +290,18 @@ class Projector:
         self._require("transactions", "id", p["transaction_id"], "transaction")
         if p["fx_id"] is not None:
             self._require("fx_applied", "id", p["fx_id"], "fx rate")
-        exists = self.conn.execute("SELECT 1 FROM refunds WHERE id = ?", (p["refund_id"],)).fetchone()
+        exists = self.conn.execute("SELECT 1 FROM refunds WHERE id = %s", (p["refund_id"],)).fetchone()
         if exists:
             self.conn.execute(
-                "UPDATE refunds SET payout_amount_minor = ?, payout_currency = ?, fx_applied_id = ?, status = 'paid',"
-                " resolved_at = ? WHERE id = ?",
+                "UPDATE refunds SET payout_amount_minor = %s, payout_currency = %s, fx_applied_id = %s,"
+                " status = 'paid', resolved_at = %s WHERE id = %s",
                 (p["payout_amount_minor"], p["payout_currency"], p["fx_id"], e.occurred_at, p["refund_id"]),
             )
         else:
             self.conn.execute(
                 "INSERT INTO refunds (id, transaction_id, requested_amount_minor, requested_currency, payout_amount_minor,"  # noqa: E501
                 " payout_currency, fx_applied_id, status, reason, created_at, resolved_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?)",
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, 'paid', %s, %s, %s)",
                 (
                     p["refund_id"],
                     p["transaction_id"],
@@ -308,22 +316,22 @@ class Projector:
                 ),
             )
         status = "refunded" if e.type == "payment.refunded" else "partially_refunded"
-        self.conn.execute("UPDATE transactions SET status = ? WHERE id = ?", (status, p["transaction_id"]))
+        self.conn.execute("UPDATE transactions SET status = %s WHERE id = %s", (status, p["transaction_id"]))
 
     def _refund_rejected(self, e: Event) -> None:
         p = e.payload
         self._require("transactions", "id", p["transaction_id"], "transaction")
-        exists = self.conn.execute("SELECT 1 FROM refunds WHERE id = ?", (p["refund_id"],)).fetchone()
+        exists = self.conn.execute("SELECT 1 FROM refunds WHERE id = %s", (p["refund_id"],)).fetchone()
         if exists:
             self.conn.execute(
-                "UPDATE refunds SET status = 'rejected', reason = ?, resolved_at = ? WHERE id = ?",
+                "UPDATE refunds SET status = 'rejected', reason = %s, resolved_at = %s WHERE id = %s",
                 (p["rejection_reason"], e.occurred_at, p["refund_id"]),
             )
         else:
             self.conn.execute(
                 "INSERT INTO refunds (id, transaction_id, requested_amount_minor, requested_currency, payout_amount_minor,"  # noqa: E501
                 " payout_currency, fx_applied_id, status, reason, created_at, resolved_at)"
-                " VALUES (?, ?, ?, ?, NULL, NULL, NULL, 'rejected', ?, ?, ?)",
+                " VALUES (%s, %s, %s, %s, NULL, NULL, NULL, 'rejected', %s, %s, %s)",
                 (
                     p["refund_id"],
                     p["transaction_id"],
@@ -340,7 +348,7 @@ class Projector:
         self._require("transactions", "id", p["transaction_id"], "transaction")
         self.conn.execute(
             "INSERT INTO chargebacks (id, transaction_id, amount_minor, currency, reason_code, stage, opened_at, deadline, resolved_at)"  # noqa: E501
-            " VALUES (?, ?, ?, ?, ?, 'opened', ?, ?, NULL)",
+            " VALUES (%s, %s, %s, %s, %s, 'opened', %s, %s, NULL)",
             (
                 p["chargeback_id"],
                 p["transaction_id"],
@@ -351,26 +359,26 @@ class Projector:
                 p["deadline"],
             ),
         )
-        self.conn.execute("UPDATE transactions SET status = 'disputed' WHERE id = ?", (p["transaction_id"],))
+        self.conn.execute("UPDATE transactions SET status = 'disputed' WHERE id = %s", (p["transaction_id"],))
 
     def _cb_stage(self, e: Event, stage: str) -> None:
         cb_id = e.payload["chargeback_id"]
-        row = self.conn.execute("SELECT transaction_id FROM chargebacks WHERE id = ?", (cb_id,)).fetchone()
+        row = self.conn.execute("SELECT transaction_id FROM chargebacks WHERE id = %s", (cb_id,)).fetchone()
         if row is None:
             raise _Missing(f"unknown chargeback {cb_id}")
         resolved = e.occurred_at if stage in ("won", "lost") else None
-        self.conn.execute("UPDATE chargebacks SET stage = ?, resolved_at = ? WHERE id = ?", (stage, resolved, cb_id))
+        self.conn.execute("UPDATE chargebacks SET stage = %s, resolved_at = %s WHERE id = %s", (stage, resolved, cb_id))
         if stage == "lost":
-            self.conn.execute("UPDATE transactions SET status = 'charged_back' WHERE id = ?", (row[0],))
+            self.conn.execute("UPDATE transactions SET status = 'charged_back' WHERE id = %s", (row[0],))
         elif stage == "won":
-            self.conn.execute("UPDATE transactions SET status = 'captured' WHERE id = ?", (row[0],))
+            self.conn.execute("UPDATE transactions SET status = 'captured' WHERE id = %s", (row[0],))
 
     def _settled(self, e: Event) -> None:
         p = e.payload
         self._require("merchants", "id", p["merchant_id"], "merchant")
         self.conn.execute(
             "INSERT INTO settlements (id, merchant_id, period_start, period_end, currency, gross_minor, refunds_minor,"
-            " fees_minor, net_minor, carried_minor, status, expected_payout_date, paid_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, NULL)",  # noqa: E501
+            " fees_minor, net_minor, carried_minor, status, expected_payout_date, paid_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'scheduled', %s, NULL)",  # noqa: E501
             (
                 p["settlement_id"],
                 p["merchant_id"],
@@ -390,7 +398,7 @@ class Projector:
         p = e.payload
         self._require("settlements", "id", p["settlement_id"], "settlement")
         self.conn.execute(
-            "UPDATE settlements SET status = 'paid', paid_at = ? WHERE id = ?", (p["paid_at"], p["settlement_id"])
+            "UPDATE settlements SET status = 'paid', paid_at = %s WHERE id = %s", (p["paid_at"], p["settlement_id"])
         )
 
 
@@ -398,7 +406,7 @@ class _Missing(Exception):
     """A parent or a precondition is missing. Turned into a ProjectorError by the projector."""
 
 
-def dump_rows(conn: sqlite3.Connection, table: str) -> list[dict]:
+def dump_rows(conn: Connection, table: str) -> list[dict]:
     """Rows of one read table as dicts, ordered by primary key. Used by tests and the manifest."""
     cursor = conn.execute(f"SELECT * FROM {table} ORDER BY id")  # noqa: S608
     columns = [d[0] for d in cursor.description]

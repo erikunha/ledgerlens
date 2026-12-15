@@ -1,41 +1,4 @@
-"""SQL guard: decides whether a query written by the model may go to the ledger database.
-
-Why it exists
---------------
-The agent turns a question into SQL (`query_ledger`). A model can make mistakes, or be fooled by
-a text read from a database row, and generate `UPDATE`, `DROP`, a query on the internal tables
-(`events`, `projector_state`, `sqlite_*`) or a dangerous function such as `load_extension`. This guard is
-the first of three layers of defense. The other two live in `sql.py`: the connection opened read-only
-(`mode=ro`) and the 2-second time limit.
-
-How it works (the flow, in order)
----------------------------------
-::
-
-    SQL text
-      |
-      v
-    1. sqlglot parses the text (sqlite dialect). Comments vanish here, because the SQL that goes to the database is
-      |   generated again from the tree, never the original text. Parse error -> "syntax".
-      v
-    2. drops the final semicolon and the empty statements. No statement -> "empty".
-      |   More than one statement -> "multiple_statements".
-      v
-    3. the root must be SELECT or a union/intersect/except of SELECTs, and no write or
-      |   command (INSERT, DROP, PRAGMA, ATTACH...) may appear anywhere -> "not_select".
-      v
-    4. every table cited, in any position (subquery, JOIN, CTE), is on the allowed list.
-      |   A CTE name does not count as a table. A table function or a schema-qualified name -> "table_not_allowed".
-      v
-    5. every function called is on the allowed list -> else "function_not_allowed".
-      v
-    6. the query is wrapped: SELECT * FROM (<query>) LIMIT n. The wrap holds for any
-       shape (UNION included) and limits what the query itself asked for.
-
-A refused query never reaches the database. The reason goes to the model as data (`SqlRejected.rule`), and
-it can try again. The function list needs maintenance: if a legitimate query is
-refused, the reason says which function was missing.
-"""
+"""Validate model-generated PostgreSQL before granting access to payment views."""
 
 from __future__ import annotations
 
@@ -50,32 +13,34 @@ from sqlglot.errors import SqlglotError
 # of "not a SELECT", so the warning is noise.
 logging.getLogger("sqlglot").setLevel(logging.ERROR)
 
-DIALECT = "sqlite"
+DIALECT = "postgres"
 DEFAULT_MAX_ROWS = 50
 
-# The seven readable tables. `events`, `projector_state` and every `sqlite_*` are left out on
-# purpose: the agent sees the ledger's result, never the event log nor the SQLite catalog.
+# The seven readable tables. `events`, `projector_state` and every `pg_catalog` are left out on
+# purpose: the agent sees the ledger's result, never the event log nor the PostgreSQL catalog.
 ALLOWED_TABLES = frozenset(
     {"merchants", "customers", "transactions", "refunds", "chargebacks", "settlements", "fx_applied"}
 )
 
 # Pure aggregate, date, text and conversion functions. Nothing that reads a file, loads an extension or
-# reveals the SQLite version.
-ALLOWED_FUNCTIONS = frozenset(
-    {
-        "count", "sum", "avg", "min", "max", "total", "group_concat",
-        "date", "datetime", "strftime", "julianday",
-        "round", "abs", "coalesce", "ifnull", "nullif",
-        "lower", "upper", "substr", "substring", "length", "printf", "cast",
-    }
-)  # fmt: skip
+# reveals the PostgreSQL version.
+ALLOWED_FUNCTIONS = frozenset({
+    "count", "sum", "avg", "min", "max", "string_agg", "date", "to_char",
+    "date_trunc", "extract", "round", "abs", "coalesce", "nullif",
+    "lower", "upper", "substr", "substring", "length", "cast", "trim",
+})
 
 # Nodes that are syntax (CASE, IF inside CASE, EXISTS) and not a function call: their children
 # are checked on their own.
 _SYNTAX_NODES = (exp.Case, exp.If, exp.Exists)
 
 # Any of these anywhere in the tree means a write, a command or a schema change.
-_FORBIDDEN_NODES = (exp.DML, exp.DDL, exp.Command, exp.Pragma, exp.Attach, exp.Detach)
+_FORBIDDEN_NODES = (
+    exp.DML, exp.DDL, exp.Command, exp.Pragma, exp.Attach, exp.Detach, exp.Into, exp.Lock, exp.Dot, exp.Collate,
+)
+
+CAST_TYPES = frozenset({"INT", "INTEGER", "BIGINT", "DECIMAL", "NUMERIC", "REAL", "DOUBLE PRECISION",
+                        "TEXT", "VARCHAR", "DATE", "TIMESTAMP", "TIMESTAMPTZ", "BOOLEAN"})
 
 _CALL = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 
@@ -89,10 +54,10 @@ class SqlRejected(ValueError):
 
 
 def _function_name(node: exp.Func) -> str | None:
-    """The function name as SQLite would see it, or None if the node is not a call."""
+    """The function name as PostgreSQL would see it, or None if the node is not a call."""
     if isinstance(node, exp.Anonymous):
         return str(node.name).lower()
-    # For the functions sqlglot knows, the name comes from the text it generates for SQLite. That way the
+    # For the functions sqlglot knows, the name comes from the text it generates for PostgreSQL. That way the
     # check holds for what will actually run.
     match = _CALL.match(node.sql(dialect=DIALECT, comments=False))
     return match.group(1).lower() if match else None
@@ -153,10 +118,13 @@ def guard_sql(sql: str, *, max_rows: int = DEFAULT_MAX_ROWS) -> str:
     if not isinstance(root, (exp.Select, exp.SetOperation)) or root.find(*_FORBIDDEN_NODES) is not None:
         raise SqlRejected("not_select", "only a SELECT (or a UNION, INTERSECT or EXCEPT of SELECTs) is allowed")
 
+    for cast_type in root.find_all(exp.DataType):
+        if cast_type.sql(dialect=DIALECT).split("(")[0].upper() not in CAST_TYPES:
+            raise SqlRejected("function_not_allowed", "unsupported conversion")
     _check_tables(root)
     _check_functions(root)
 
     # The SQL that runs is the one generated from the already checked tree, with no comments. There is no way for
-    # the original text to say one thing to the guard and another to SQLite.
+    # the original text to say one thing to the guard and another to PostgreSQL.
     inner = root.sql(dialect=DIALECT, comments=False)
-    return f"SELECT * FROM ({inner}) LIMIT {int(max_rows)}"
+    return f"SELECT * FROM ({inner}) AS ledger_result LIMIT {int(max_rows)}"

@@ -13,16 +13,16 @@ Everything here runs offline, with no key and with no network.
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+from ledgerlens.classic_store import open_projection
 from ledgerlens.sim.fx import FxTable
 from ledgerlens.tools.calculator import CalcError
 
 ROOT = Path(__file__).resolve().parents[2]
-LEDGER = ROOT / "data" / "ledger.db"
+LEDGER = ROOT / "data" / "ledger.ref.json"
 
 # The rounding band of four decimals: the applied rate is rounded to four decimals, so the rounding can move
 # it by half of the last place, and the band of the audit is one whole place of the fourth decimal.
@@ -31,8 +31,7 @@ BAND = Decimal("0.00005")
 
 def _conversions() -> list[dict]:
     """Every conversion of the shipped ledger, with the applied rate and the reference of the same day."""
-    conn = sqlite3.connect(LEDGER)
-    conn.row_factory = sqlite3.Row
+    conn = open_projection(LEDGER, named=True)
     fx = FxTable.from_file()
     try:
         rows = conn.execute(

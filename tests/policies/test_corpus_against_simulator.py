@@ -13,18 +13,18 @@ Everything here runs offline, with no key and with no network.
 from __future__ import annotations
 
 import re
-import sqlite3
 from pathlib import Path
 
+from ledgerlens.classic_store import open_projection
+
 ROOT = Path(__file__).resolve().parents[2]
-LEDGER = ROOT / "data" / "ledger.db"
+LEDGER = ROOT / "data" / "ledger.ref.json"
 POLICY = ROOT / "data" / "policies" / "settlement-schedule.md"
 
 
 def _negative_net_settlements() -> list[dict]:
     """The settlements of the shipped ledger whose net is negative, with the status of each one."""
-    conn = sqlite3.connect(LEDGER)
-    conn.row_factory = sqlite3.Row
+    conn = open_projection(LEDGER, named=True)
     try:
         return [
             dict(row)
@@ -62,13 +62,12 @@ def test_a_negative_net_settlement_agrees_with_the_rule_of_the_corpus() -> None:
         f"the corpus says a negative net gets no payout and the simulator paid {paid}: "
         "the corpus and the simulator disagree (gap 3 of the audit)"
     )
-    conn = sqlite3.connect(LEDGER)
-    conn.row_factory = sqlite3.Row
+    conn = open_projection(LEDGER, named=True)
     try:
         for row in settlements:
             following = conn.execute(
                 "SELECT id, gross_minor, refunds_minor, fees_minor, net_minor FROM settlements WHERE "
-                "merchant_id = ? AND period_start > (SELECT period_end FROM settlements WHERE id = ?) "
+                "merchant_id = %s AND period_start > (SELECT period_end FROM settlements WHERE id = %s) "
                 "ORDER BY period_start LIMIT 1",
                 (row["merchant_id"], row["id"]),
             ).fetchone()

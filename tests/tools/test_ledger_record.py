@@ -15,8 +15,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from ledgerlens.sim.config import SimConfig  # noqa: E402
-from ledgerlens.sim.pipeline import build_ledger  # noqa: E402
+from ledgerlens.eval.dataset import build_sample_ledger
 from ledgerlens.tools.ledger_api import build_get_ledger_record_tool  # noqa: E402
 
 EVIDENCE = re.compile(r"^(sql|api|policy|fx|calc|case):.+$")
@@ -24,8 +23,8 @@ EVIDENCE = re.compile(r"^(sql|api|policy|fx|calc|case):.+$")
 
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    path = tmp_path_factory.mktemp("ledger") / "ledger.db"
-    build_ledger(SimConfig(source="sample"), path).conn.close()
+    path = tmp_path_factory.mktemp("ledger") / "ledger.ref.json"
+    build_sample_ledger(path)
     return path
 
 

@@ -8,6 +8,7 @@ from streamlit.testing.v1 import AppTest
 
 from ledgerlens.api.wiring import build_wired_app
 from ledgerlens.config import Settings
+from ledgerlens.sandbox.store import FileBranchStore
 
 ROUTE_CAPTION = (
     "LedgerLens routes each step to a model: GPT-4.1 mini plans, rewrites policy searches, checks claims and "
@@ -53,7 +54,7 @@ render_live_status()
 
 
 def test_private_branch_preview_commit_undo_reset(tmp_path):
-    with TestClient(build_wired_app(runtime_dir=tmp_path)) as client:
+    with TestClient(build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))) as client:
         page = _page("render_sandbox", client)
         assert "Revision 0 · S01" in page.caption[0].value
         _button(page, "Preview change").click().run()
@@ -83,7 +84,7 @@ def test_private_branch_preview_commit_undo_reset(tmp_path):
 
 
 def test_offline_live_view_accepts_no_key(tmp_path):
-    with TestClient(build_wired_app(runtime_dir=tmp_path)) as client:
+    with TestClient(build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))) as client:
         page = _page("render_live", client)
         assert not page.exception
         assert "offline" in page.info[0].value.lower()
@@ -239,7 +240,7 @@ def test_remote_plaintext_api_cannot_receive_a_key(monkeypatch, origin):
 
 
 def test_visitors_fork_separate_branches(tmp_path):
-    api = build_wired_app(runtime_dir=tmp_path)
+    api = build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))
     with TestClient(api) as first, TestClient(api) as second:
         fork_paths = []
 
@@ -260,7 +261,7 @@ def test_visitors_fork_separate_branches(tmp_path):
 
 def test_switching_cases_reuses_mutated_branches_and_clears_old_views(tmp_path):
     requests = []
-    with TestClient(build_wired_app(runtime_dir=tmp_path)) as client:
+    with TestClient(build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))) as client:
         client.event_hooks["request"].append(requests.append)
         page = _page("render_sandbox", client)
         assert any(button.label == "Preview change" for button in page.button)
@@ -300,7 +301,7 @@ def test_switching_cases_reuses_mutated_branches_and_clears_old_views(tmp_path):
 
 
 def test_browsing_published_cases_does_not_allocate_private_branches(tmp_path):
-    with TestClient(build_wired_app(runtime_dir=tmp_path)) as client:
+    with TestClient(build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))) as client:
         requests = []
         client.event_hooks["request"].append(requests.append)
         page = _page("render_sandbox", client, case="S02")
@@ -319,7 +320,7 @@ def test_browsing_published_cases_does_not_allocate_private_branches(tmp_path):
 
 
 def test_accountless_case_explains_missing_transaction_without_allocating(tmp_path):
-    with TestClient(build_wired_app(runtime_dir=tmp_path)) as client:
+    with TestClient(build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))) as client:
         requests = []
         client.event_hooks["request"].append(requests.append)
         page = _page("render_sandbox", client, case="S04")
@@ -333,7 +334,7 @@ def test_accountless_case_explains_missing_transaction_without_allocating(tmp_pa
 
 def test_case_limit_keeps_switching_and_ending_available(tmp_path):
     settings = Settings(runtime_dir=tmp_path, sandbox_session_branch_cap=1)
-    with TestClient(build_wired_app(settings=settings)) as client:
+    with TestClient(build_wired_app(settings=settings, store=FileBranchStore(tmp_path / "sandbox"))) as client:
         page = _page("render_sandbox", client)
         _button(page, "Preview change").click().run()
         page.selectbox[0].select("S02").run()
@@ -354,7 +355,7 @@ def test_expired_case_ignores_queued_actions_and_waits_to_allocate(tmp_path, mon
     now = datetime.now(UTC)
     monkeypatch.setattr(wiring, "_server_clock", lambda: now)
     requests = []
-    with TestClient(build_wired_app(runtime_dir=tmp_path)) as client:
+    with TestClient(build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))) as client:
         client.event_hooks["request"].append(requests.append)
         page = _page("render_sandbox", client)
         assert any(button.label == "Preview change" for button in page.button)
@@ -494,7 +495,7 @@ def test_a_reload_drops_the_key_of_the_old_page(tmp_path, monkeypatch):
     monkeypatch.setenv("LEDGERLENS_OFFLINE", "0")
     now = [datetime.now(UTC)]
     vault = CredentialVault(clock=lambda: now[0])
-    api = build_wired_app(runtime_dir=tmp_path, vault=vault)
+    api = build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"), vault=vault)
     with TestClient(api, base_url="https://testserver") as old_tab:
         page = _page("render_live", old_tab)
         page.session_state["open_live_settings"] = True

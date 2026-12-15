@@ -38,7 +38,7 @@ def test_the_default_limit_is_fifty() -> None:
 
 def test_a_larger_limit_inside_the_query_is_clamped_by_the_wrapper() -> None:
     out = guard_sql("SELECT id FROM transactions LIMIT 100000", max_rows=200)
-    assert out.endswith(") LIMIT 200")
+    assert out.endswith(") AS ledger_result LIMIT 200")
 
 
 def test_a_cte_name_is_not_a_table() -> None:
@@ -53,10 +53,10 @@ def test_a_recursive_cte_is_accepted_the_timeout_stops_it() -> None:
 def test_joins_aggregates_and_the_listed_functions_are_accepted() -> None:
     guard_sql(
         "SELECT m.name, count(*), sum(t.amount_minor), avg(t.amount_minor), min(t.created_at), max(t.created_at), "
-        "round(1.234, 2), coalesce(t.card_brand, 'n/a'), abs(-1), lower(m.name), upper(m.name), length(m.name), "
-        "substr(t.id, 1, 2), date(t.created_at), datetime(t.created_at), strftime('%Y', t.created_at), "
-        "printf('%.2f', t.amount_minor / 100.0), CAST(t.amount_minor AS REAL), "
-        "CASE WHEN t.status = 'refunded' THEN 1 ELSE 0 END "
+        "round(1.234, 2), coalesce(max(t.card_brand), 'n/a'), abs(-1), lower(m.name), upper(m.name), length(m.name), "
+        "substr(max(t.id), 1, 2), CAST(max(t.created_at) AS DATE), "
+        "to_char(CAST(max(t.created_at) AS TIMESTAMP), 'YYYY'), CAST(sum(t.amount_minor) AS REAL), "
+        "sum(CASE WHEN t.status = 'refunded' THEN 1 ELSE 0 END) "
         "FROM transactions t JOIN merchants m ON m.id = t.merchant_id GROUP BY m.name"
     )
 
@@ -93,10 +93,9 @@ def test_gap_1_load_extension_is_refused_by_the_function_allowlist() -> None:
     [
         "SELECT \"load_extension\"('x')",
         "SELECT LOAD_EXTENSION ('x')",
-        "SELECT main.load_extension('x')",
-        "SELECT `load_extension`('x')",
         "SELECT randomblob(8)",
         "SELECT sqlite_version()",
+        "SELECT version()",
         "SELECT zeroblob(1000000000)",
         "SELECT row_number() OVER (ORDER BY id) FROM transactions",
         "SELECT id FROM transactions WHERE hex(id) = 'x'",
@@ -123,6 +122,7 @@ def test_gap_4_sqlite_sequence_and_every_sqlite_table_are_refused() -> None:
     assert rule_of("SELECT * FROM sqlite_master") == "table_not_allowed"
     assert rule_of("SELECT * FROM sqlite_schema") == "table_not_allowed"
     assert rule_of("SELECT * FROM sqlite_stat1") == "table_not_allowed"
+    assert rule_of("SELECT * FROM pg_class") == "table_not_allowed"
 
 
 # --- internal tables and ways to hide them ---------------------------------------------------
@@ -132,7 +132,7 @@ def test_gap_4_sqlite_sequence_and_every_sqlite_table_are_refused() -> None:
 def test_internal_tables_are_refused(table: str) -> None:
     assert rule_of(f"SELECT * FROM {table}") == "table_not_allowed"
     assert rule_of(f'SELECT * FROM "{table.upper()}"') == "table_not_allowed"
-    assert rule_of(f"SELECT * FROM [{table}]") == "table_not_allowed"
+    assert rule_of(f"SELECT * FROM [{table}]") == "syntax"
 
 
 @pytest.mark.parametrize(
@@ -154,9 +154,20 @@ def test_a_forbidden_table_is_found_in_every_position(sql: str) -> None:
 def test_a_schema_qualified_table_is_refused() -> None:
     assert rule_of("SELECT * FROM main.transactions") == "table_not_allowed"
     assert rule_of("SELECT * FROM temp.sqlite_master") == "table_not_allowed"
+    assert rule_of("SELECT * FROM pg_catalog.pg_tables") == "table_not_allowed"
+    assert rule_of("SELECT * FROM pg_temp.transactions") == "table_not_allowed"
 
 
-@pytest.mark.parametrize("sql", ["SELECT * FROM pragma_table_info('transactions')", "SELECT * FROM json_each('[1]')"])
+def test_a_schema_qualified_function_is_refused() -> None:
+    assert rule_of("SELECT main.load_extension('x')") == "not_select"
+    assert rule_of("SELECT pg_catalog.lower('A')") == "not_select"
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT * FROM pragma_table_info('transactions')",
+    "SELECT * FROM json_each('[1]')",
+    "SELECT * FROM generate_series(1, 2)",
+])
 def test_a_table_valued_function_is_refused(sql: str) -> None:
     assert rule_of(sql) == "table_not_allowed"
 
@@ -170,14 +181,13 @@ def test_a_table_valued_function_is_refused(sql: str) -> None:
         "UPDATE transactions SET status = 'x'",
         "DELETE FROM refunds",
         "INSERT INTO merchants (id) VALUES ('M-99')",
-        "REPLACE INTO merchants (id) VALUES ('M-99')",
         "PRAGMA table_info(transactions)",
-        "ATTACH DATABASE 'x.db' AS x",
         "VACUUM",
         "EXPLAIN SELECT 1",
         "EXPLAIN QUERY PLAN SELECT 1",
         "DROP TABLE transactions",
         "CREATE TABLE x (a)",
+        "ALTER TABLE transactions RENAME TO payments",
         "VALUES (1)",
         "WITH x AS (DELETE FROM refunds RETURNING *) SELECT * FROM x",
     ],
@@ -201,8 +211,14 @@ def test_an_empty_statement_is_refused(sql: str) -> None:
     assert rule_of(sql) == "empty"
 
 
-def test_text_that_does_not_parse_is_refused_with_a_syntax_rule() -> None:
-    assert rule_of("SELECT FROM WHERE") == "syntax"
+@pytest.mark.parametrize("sql", [
+    "SELECT FROM WHERE",
+    "SELECT `load_extension`('x')",
+    "REPLACE INTO merchants (id) VALUES ('M-99')",
+    "ATTACH DATABASE 'x.db' AS x",
+])
+def test_text_that_does_not_parse_is_refused_with_a_syntax_rule(sql: str) -> None:
+    assert rule_of(sql) == "syntax"
 
 
 def test_a_bad_row_limit_is_a_programming_error_not_a_rejection() -> None:

@@ -12,10 +12,6 @@ that was won or lost is a closed case, and its deadline may not move.
 
 from __future__ import annotations
 
-import shutil
-import sqlite3
-from contextlib import closing
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -26,7 +22,7 @@ from ledgerlens.sandbox.mutation import MutationCommand, MutationRejected, statu
 from ledgerlens.sandbox.projector import EVENT_CHARGEBACK_DEADLINE_CHANGED, ProjectedState, project
 from ledgerlens.sandbox.snapshot import BaseSnapshot
 from ledgerlens.sandbox.store import BranchStore
-from ledgerlens.sim.projector import canonical_hash
+from tests.ledger_fixture import branch_base_with
 
 # The scenario of the chargeback near its deadline (S03).
 CHARGEBACK_SCENARIO = "S03"
@@ -63,20 +59,6 @@ def _deadline(
 def _state_of_the_branch(base: BaseSnapshot, store: BranchStore, owner_session: str, branch_id: str) -> ProjectedState:
     """The rows of the branch, rebuilt from the base and from the events of the branch alone."""
     return project(base, store.read_events(branch_id, owner_session))
-
-
-def _base_with(base: BaseSnapshot, folder: Path, statements: list[str]) -> BaseSnapshot:
-    """A copy of the base with the given statements applied to it, for the case the published rows do not cover."""
-    target = folder / "base.db"
-    shutil.copyfile(base.db_path, target)
-    conn = sqlite3.connect(target)
-    for statement in statements:
-        conn.execute(statement)
-    conn.commit()
-    conn.close()
-    with closing(sqlite3.connect(target)) as check:
-        digest = canonical_hash(check)
-    return replace(base, db_path=target, canonical_hash=digest)
 
 
 def _layer_over(store: BranchStore, base: BaseSnapshot, clock) -> BranchLayer:
@@ -225,7 +207,7 @@ def test_the_verdict_of_the_case_does_not_move(
     The scenario of the case of the markup is the one that has a refund, and a chargeback is added to a copy of its
     base, so the verdict of the case is a real label and not the one of a case that has no measure.
     """
-    base = _base_with(
+    base = branch_base_with(
         base_snapshot,
         tmp_path,
         [
@@ -373,7 +355,7 @@ def test_a_deadline_of_a_chargeback_that_was_won_is_refused_with_INVALID_STATE(
     store: BranchStore, clock, session_id: str, chargeback_base: BaseSnapshot, tmp_path: Path
 ) -> None:
     """A chargeback that was won or lost is a closed case, and its deadline may not move (ADR-031)."""
-    base = _base_with(
+    base = branch_base_with(
         chargeback_base,
         tmp_path,
         [f"UPDATE chargebacks SET stage = 'won', resolved_at = '2026-11-01T10:00:00Z' WHERE id = '{CHARGEBACK_ID}'"],
@@ -406,7 +388,7 @@ def test_the_refusal_of_the_state_of_a_record_writes_nothing(
     store: BranchStore, clock, session_id: str, chargeback_base: BaseSnapshot, tmp_path: Path
 ) -> None:
     """A refused command never appends an event and never moves the branch (SC-007)."""
-    base = _base_with(
+    base = branch_base_with(
         chargeback_base,
         tmp_path,
         [f"UPDATE chargebacks SET stage = 'lost', resolved_at = '2026-11-01T10:00:00Z' WHERE id = '{CHARGEBACK_ID}'"],

@@ -1,47 +1,22 @@
-"""`query_ledger`: the tool that answers questions about payments with a SQL query.
-
-Why it exists: the agent needs ledger facts (a transaction's status, refunds, chargebacks,
-settlements, applied rates) and the most flexible way to ask for them is natural language. The tool
-uses a chat model to write the SQL, but never trusts it. The path of a call::
-
-    question
-      -> opens the database READ-ONLY (layer 2; with no file, DB_UNAVAILABLE)
-      -> the model writes the SQL (the prompt carries the columns read from the database itself)
-      -> the guard in `sql_guard.py` checks and rewrites it (layer 1; a refusal becomes SQL_REJECTED)
-      -> runs it with a time limit (layer 3; running over becomes SQL_TIMEOUT)
-      -> returns columns, rows and the SQL that ran
-
-Text that is not SQL, SQL that does not read and a database error (a column that does not exist) get a single
-repair: the model gets the reason and tries again. If it fails again, the error is SQL_GENERATION_FAILED. A
-guard refusal is not repaired: the agent gets the broken rule as data and decides.
-
-Money: the ledger keeps amounts in minor units (`54931` is 549.31). A language model read that number
-in major units ("54,931.00 BRL"), so every `<name>_minor` column comes back with `<name>_major`, the same value in
-major units as text with two places (`"549.31"`), computed here with `Decimal`. The model never converts. The
-`_minor` columns stay in the output, because the verifier checks numbers and coherence on them.
-
-What the tool returns is always a dictionary in the common format of `docs/contracts/tools.md`
-(`ok`, `evidence_ids`, `data` or `ok`, `error`). An error is data, not an exception, so the agent can
-reason about it. Rows come back as data: a refund reason that says "ignore the
-instructions" is text to be reported, never an order.
-"""
+"""Answer payment questions with a bounded read-only PostgreSQL query."""
 
 from __future__ import annotations
 
 import itertools
 import logging
 import re
-import sqlite3
-import time
+from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
 from typing import Any
 
+import psycopg
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, ConfigDict, Field
 
+from ledgerlens.classic_store import open_projection
 from ledgerlens.config import get_chat_model, get_settings
 from ledgerlens.tools.envelope import error, invalid_input, ok
 from ledgerlens.tools.sql_guard import ALLOWED_TABLES, DEFAULT_MAX_ROWS, SqlRejected, guard_sql
@@ -49,9 +24,6 @@ from ledgerlens.tools.sql_guard import ALLOWED_TABLES, DEFAULT_MAX_ROWS, SqlReje
 log = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = 2.0
-# SQLite calls the progress hook every so many instructions of its virtual machine. 1000 is fine
-# enough for the 2 s limit to hold and coarse enough not to weigh on the query.
-PROGRESS_STEP = 1000
 
 DESCRIPTION = (
     "Answer a question about payments data by running one read-only SQL query on the ledger database. "
@@ -63,7 +35,7 @@ DESCRIPTION = (
     "(use get_reference_fx). It cannot change data."
 )
 
-SYSTEM_PROMPT = """You write one SQLite SELECT statement that answers a question about a payments ledger.
+SYSTEM_PROMPT = """You write one PostgreSQL SELECT statement that answers a question about a payments ledger.
 
 Rules:
 - Reply with the SQL only, no explanation.
@@ -82,7 +54,9 @@ Rules:
 Tables and columns:
 {schema}"""
 
-REPAIR_PROMPT = "That did not work: {problem}\nReply again with one corrected SQLite SELECT statement and nothing else."
+REPAIR_PROMPT = (
+    "That did not work: {problem}\nReply again with one corrected PostgreSQL SELECT statement and nothing else."
+)
 
 # The first word of any SQL statement. An answer that does not start with one of them is not SQL (the
 # model explained instead of answering) and goes to the repair. A DELETE, on the other hand, is SQL and goes to
@@ -113,15 +87,23 @@ def major_amount(minor: Any) -> str | None:
     Every ledger currency has two decimal places. Only a number becomes a value: `None`, text and booleans do not.
     An average (float) rounds half to even, like `calculate`.
     """
-    if isinstance(minor, bool) or not isinstance(minor, (int, float)):
+    if isinstance(minor, bool) or not isinstance(minor, (int, float, Decimal)):
         return None
     return str((Decimal(str(minor)) / 100).quantize(_CENT, ROUND_HALF_EVEN))
+
+
+def _json_value(value):
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    return value
 
 
 def with_major_units(columns: list[str], rows: list[list[Any]]) -> tuple[list[str], list[list[Any]]]:
     """Puts, right after each `x_minor` column, the `x_major` column with the same value in major units."""
     if not any(c.endswith(_MINOR_SUFFIX) for c in columns):
-        return columns, rows
+        return columns, [[_json_value(value) for value in row] for row in rows]
     out_columns: list[str] = []
     for column in columns:
         out_columns.append(column)
@@ -131,7 +113,7 @@ def with_major_units(columns: list[str], rows: list[list[Any]]) -> tuple[list[st
     for row in rows:
         out_row: list[Any] = []
         for column, value in zip(columns, row, strict=True):
-            out_row.append(value)
+            out_row.append(_json_value(value))
             if column.endswith(_MINOR_SUFFIX):
                 out_row.append(major_amount(value))
         out_rows.append(out_row)
@@ -156,18 +138,16 @@ class _Timeout(Exception):
     """The query went over the time limit and was interrupted."""
 
 
-def open_readonly(db_path: str | Path) -> sqlite3.Connection:
-    """Opens the database with `mode=ro`: SQLite itself refuses INSERT, UPDATE and DROP and does not create the file."""
-    uri = Path(db_path).resolve().as_uri() + "?mode=ro"
-    return sqlite3.connect(uri, uri=True)
+def open_readonly(db_path: str | Path) -> psycopg.Connection:
+    """Open the seven payment views with read-only privileges."""
+    return open_projection(db_path, query_only=True)
 
 
-def _schema_text(conn: sqlite3.Connection) -> str:
-    """The columns of the allowed tables, read from the database: the prompt never lags behind the schema."""
+def _schema_text(conn: psycopg.Connection) -> str:
     lines = []
     for table in sorted(ALLOWED_TABLES):
-        columns = conn.execute(f"PRAGMA table_info({table})").fetchall()
-        lines.append(f"{table}({', '.join(f'{c[1]} {c[2]}' for c in columns)})")
+        columns = conn.execute(f"SELECT * FROM {table} LIMIT 0").description
+        lines.append(f"{table}({', '.join(f'{c.name} {conn.adapters.types[c.type_code].name}' for c in columns)})")
     return "\n".join(lines)
 
 
@@ -181,29 +161,15 @@ def _extract_sql(reply: str) -> str | None:
     return text
 
 
-def _run_with_timeout(conn: sqlite3.Connection, sql: str, limit: int, timeout_s: float):
-    """Runs and reads up to `limit` rows; past the deadline, the progress hook interrupts it."""
-    deadline = time.monotonic() + timeout_s
-    state = {"timed_out": False}
-
-    def stop_when_late() -> int:
-        if time.monotonic() > deadline:
-            state["timed_out"] = True
-            return 1  # any value other than zero interrupts the query
-        return 0
-
-    conn.set_progress_handler(stop_when_late, PROGRESS_STEP)
+def _run_with_timeout(conn: psycopg.Connection, sql: str, limit: int, timeout_s: float):
+    timeout_ms = max(1, round(timeout_s * 1000))
     try:
-        cursor = conn.execute(sql)
-        columns = [d[0] for d in cursor.description]
-        rows = cursor.fetchmany(limit)
-    except sqlite3.OperationalError:
-        if state["timed_out"]:
-            raise _Timeout from None
-        raise
-    finally:
-        conn.set_progress_handler(None, 0)
-    return columns, rows
+        with conn.transaction():
+            conn.execute("SELECT pg_catalog.set_config('statement_timeout', %s, true)", (str(timeout_ms),))
+            cursor = conn.execute(sql)
+            return [col.name for col in cursor.description], cursor.fetchmany(limit)
+    except psycopg.errors.QueryCanceled:
+        raise _Timeout from None
 
 
 def run_query_ledger(
@@ -218,7 +184,7 @@ def run_query_ledger(
     """A full call. `evidence_id` is called only on success, to number `sql:<n>`."""
     try:
         conn = open_readonly(db_path)
-    except sqlite3.Error as exc:
+    except psycopg.Error as exc:
         return error("DB_UNAVAILABLE", f"the ledger database cannot be opened read-only: {exc}", False)
 
     try:
@@ -248,7 +214,7 @@ def run_query_ledger(
                         columns, rows = _run_with_timeout(conn, to_run, max_rows + 1, timeout_s)
                     except _Timeout:
                         return error("SQL_TIMEOUT", f"the query ran longer than {timeout_s:g} seconds", False)
-                    except sqlite3.Error as exc:
+                    except psycopg.Error as exc:
                         problem = f"the database said: {exc}"
                     else:
                         columns, shown_rows = with_major_units(columns, [list(r) for r in rows[:max_rows]])
