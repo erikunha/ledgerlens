@@ -15,7 +15,7 @@ generated SQL), the plan's single follow-up, verification with one node per clai
 escalation. Each node shows `run_type · name · latency · tokens` and opens the span's JSON; an error shows in red. At
 the end the expanded block shows a summary ("Checked 4 sources in 6.2 s: 3 claims supported, 1 without
 evidence"), the answer appears below it, and the spans are kept with the message, so the trace can still be opened
-in the history. With LangSmith on in the process, the links to the runs sent to it appear under the summary. The
+in the history. Opt-in public telemetry sends only operational metrics. The local
 spans come from `investigate(..., on_event=...)` (`ledgerlens.observability.trace`); the tools run in the graph's
 threads, so the investigation runs in a thread of its own and the page draws the spans that arrive on a queue. The
 answer does not stream token by token: the verifier reads the whole answer and may rewrite it (an unavailable rate
@@ -43,10 +43,12 @@ from functools import partial
 from hashlib import sha256
 from os import environ
 from pathlib import Path
+from time import monotonic_ns
 from typing import Any
 
 import psycopg
 import streamlit as st
+from langsmith import tracing_context
 
 from ledgerlens import demo
 from ledgerlens.agents.integrator import Integrator, build_integrator, investigate
@@ -56,6 +58,7 @@ from ledgerlens.config import ConfigError
 from ledgerlens.embeddings import OfflineEmbeddings
 from ledgerlens.eval.dataset import build_sample_ledger
 from ledgerlens.memory.long_term import CaseMemory
+from ledgerlens.observability.public_trace import queue_investigation
 from ledgerlens.observability.trace import Span
 from ledgerlens.offline import ScriptedChatModel, text_message
 from ledgerlens.prompts.ai_disclosure import AI_DISCLOSURE
@@ -73,6 +76,9 @@ DEFAULT_ACCOUNT = "C-0412"
 PAGE_SIZE = 10
 CHAT_HEIGHT = 420
 LIVE_POLL_SECONDS = 2
+NANOSECONDS_PER_MILLISECOND = 1_000_000
+TOOL_RUN_TYPE = "tool"
+INVESTIGATION_ERROR = "error"
 USER_AVATAR = ":material/person:"
 ASSISTANT_AVATAR = ":material/support_agent:"
 WORKING = "Checking your account"
@@ -384,7 +390,7 @@ def draw_span(span: Span, depth: int) -> None:
     if span.error:
         st.error(span.error, icon=":material/error:")
     sql = ((span.outputs or {}).get("data") or {}).get("sql") if isinstance(span.outputs, dict) else None
-    if span.run_type == "tool" and isinstance(sql, str):
+    if span.run_type == TOOL_RUN_TYPE and isinstance(sql, str):
         st.code(sql, language="sql", wrap_lines=True)
     body = {
         "run_id": span.run_id,
@@ -468,12 +474,17 @@ def investigate_live(
 
     def work() -> None:
         try:
-            outcome["result"] = investigate(agent, question, thread_id=thread_id, context=context, on_event=inbox.put)
+            # The local run tree contains data that cannot leave the demo process.
+            with tracing_context(enabled=False, parent=False):
+                outcome["result"] = investigate(
+                    agent, question, thread_id=thread_id, context=context, on_event=inbox.put
+                )
         except Exception as exc:  # shown on the page; the conversation goes on
             log.exception("the investigation failed")
-            outcome["error"] = exc
+            outcome[INVESTIGATION_ERROR] = exc
 
     worker = threading.Thread(target=work, name="ledgerlens-investigation", daemon=True)
+    started = monotonic_ns()
     worker.start()
     events: list[Span] = []
     status = st.status(WORKING, expanded=True) if show else None
@@ -494,13 +505,20 @@ def investigate_live(
         if spinner is not None:
             spinner.__exit__(None, None, None)
     worker.join()
+    duration_ms = (monotonic_ns() - started) // NANOSECONDS_PER_MILLISECOND
     spans = final_spans(events)
+    queue_investigation(
+        succeeded=INVESTIGATION_ERROR not in outcome,
+        duration_ms=duration_ms,
+        span_count=len(spans),
+        tool_count=sum(span.run_type == TOOL_RUN_TYPE for span in spans),
+    )
     if status is not None:
         label, state = trace_summary(spans)
         status.update(label=label, state=state, expanded=True)
         langsmith_links(spans)
-    if "error" in outcome:
-        error = outcome["error"]
+    if INVESTIGATION_ERROR in outcome:
+        error = outcome[INVESTIGATION_ERROR]
         st.error(f"The investigation failed: {type(error).__name__}: {error}")
         return None, spans
     return outcome["result"], spans

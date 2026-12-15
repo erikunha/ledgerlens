@@ -118,3 +118,4 @@ by hand: run `uv run python scripts/build_docs_index.py` and commit the result.
 | 109 | [ADR-109: The live run is routed by the server and the visitor chooses no model](ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md) | accepted | 2026-12-08 |
 | 110 | [ADR-110: The live route keeps gpt-4.1 only for the SQL](ADR-110-the-live-route-keeps-gpt-4-1-only-for-the-sql.md) | accepted | 2026-12-08 |
 | 111 | [ADR-111: A supervisor releases independently audited payment evidence](ADR-111-audited-payment-supervisor.md) | accepted | 2026-12-12 |
+| 112 | [ADR-112: Demo profiles and hosted data boundaries](ADR-112-demo-providers.md) | accepted | 2026-12-14 |

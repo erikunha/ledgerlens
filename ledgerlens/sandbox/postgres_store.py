@@ -15,8 +15,8 @@ What this module guarantees, and what the contract suite proves:
   has the same bytes in both stores;
 * the answers of a branch are listed in the order of the commits, because the table of the commands has a sequence of
   its own, the same order the file backed store keeps in the lines of its log;
-* the store holds one connection per thread, so two requests of two threads are two sessions of the database and the
-  `FOR UPDATE` of the row of the branch really serialises them (ADR-026).
+* overlapping transactions use separate sessions from a bounded pool, so `FOR UPDATE` serialises writes to the same
+  branch (ADR-026).
 
 The store writes no domain rule and decides nothing: the fork, the owner check, the reuse rule and the expiry live in
 `ledgerlens/sandbox/branch.py`.
@@ -36,7 +36,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ledgerlens.sandbox.store import (
     BranchNotFound,
@@ -48,6 +48,10 @@ from ledgerlens.sandbox.store import (
 )
 from ledgerlens.sim.events import AppendResult, canonical_json
 
+if TYPE_CHECKING:
+    from psycopg import Connection
+    from psycopg_pool import ConnectionPool
+
 # The schema of the store, versioned with the code. The script `scripts/apply_sandbox_schema.py` applies it.
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
@@ -56,6 +60,10 @@ SCHEMA_TABLES = ("sandbox_branches", "sandbox_events", "sandbox_commands")
 
 # Local Compose DSN for direct calls to apply_schema() and the database store tests.
 DEFAULT_DATABASE_URL = "postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_sandbox"
+
+# Leave database sessions available for replay and ledger reads when sandbox requests queue.
+MIN_POOL_SESSIONS = 0
+MAX_POOL_SESSIONS = 4
 
 # The columns of a branch, in the order the queries read them.
 BRANCH_COLUMNS = (
@@ -100,25 +108,12 @@ COMMAND_COLUMNS = (
 
 
 class PostgresBranchStore:
-    """The branch store over a Postgres database.
-
-    The store holds one connection per thread: the connection opens with the first operation of the thread and
-    stays open for the life of the store, so a machine without the driver can still import this module and a test
-    can decide to skip before the first call.
-
-    Why one connection per thread and not one for the store: the store is shared by the threads of the server, and
-    two threads that share one connection share one transaction, so the `FOR UPDATE` of the row of the branch
-    would protect nothing (ADR-026).
-    """
+    """The branch store over Postgres, with one connection checkout per transaction."""
 
     def __init__(self, database_url: str) -> None:
         self.database_url = database_url
-        # The connection of the thread that asks for it. It is kept here and not in the store, because the store is
-        # shared by the threads of the server.
-        self._local = threading.local()
-        # Every connection the store opened, so that closing the store closes all of them.
-        self._connections: list[Any] = []
-        self._connections_lock = threading.Lock()
+        self._pool: ConnectionPool | None = None
+        self._pool_lock = threading.Lock()
 
     # -- the branches ------------------------------------------------------------------------------
 
@@ -271,10 +266,8 @@ class PostgresBranchStore:
         for event in events:
             if event.branch_id != branch_id:
                 raise ValueError(f"the event {event.event_uid} does not belong to the branch {branch_id}")
-        connection = self._connect()
-        with connection.cursor() as cursor:
+        with self._connection_pool().connection() as connection, connection.cursor() as cursor:
             appended = self._insert_events(cursor, branch_id, events)
-        connection.commit()
         return AppendResult(appended, len(events) - appended)
 
     def read_events(self, branch_id: str, owner_session: str) -> list[SandboxEventRow]:
@@ -311,8 +304,7 @@ class PostgresBranchStore:
         the branch is locked while the transaction runs, so the loser of two concurrent commits is refused.
         """
         _safe_name(owner_session)
-        connection = self._connect()
-        try:
+        with self._connection_pool().connection() as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     "SELECT revision FROM sandbox_branches WHERE branch_id = %s AND owner_session = %s FOR UPDATE",
@@ -359,11 +351,6 @@ class PostgresBranchStore:
                         owner_session,
                     ),
                 )
-            connection.commit()
-        except Exception:
-            # The transaction is rolled back, so the branch keeps its revision, its hash and its events.
-            connection.rollback()
-            raise
         return AppendResult(appended, len(events) - appended)
 
     def command_answer(self, branch_id: str, owner_session: str, idempotency_key: str) -> SandboxCommandRow | None:
@@ -402,8 +389,7 @@ class PostgresBranchStore:
         _safe_name(owner_session)
         if event.branch_id != branch_id:
             raise ValueError(f"the event {event.event_uid} does not belong to the branch {branch_id}")
-        connection = self._connect()
-        try:
+        with self._connection_pool().connection() as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     "SELECT revision FROM sandbox_branches WHERE branch_id = %s AND owner_session = %s FOR UPDATE",
@@ -450,11 +436,6 @@ class PostgresBranchStore:
                         owner_session,
                     ),
                 )
-            connection.commit()
-        except Exception:
-            # The transaction is rolled back, so the branch keeps its revision, its hash and its events.
-            connection.rollback()
-            raise
         return branch
 
     def list_commands(self, branch_id: str, owner_session: str) -> list[SandboxCommandRow]:
@@ -485,8 +466,7 @@ class PostgresBranchStore:
         ignored, because a number computed outside the lock loses an increment when two resets cross (ADR-022).
         """
         _safe_name(owner_session)
-        connection = self._connect()
-        try:
+        with self._connection_pool().connection() as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"SELECT {', '.join(BRANCH_COLUMNS)} FROM sandbox_branches"
@@ -521,11 +501,6 @@ class PostgresBranchStore:
                         owner_session,
                     ),
                 )
-            connection.commit()
-        except Exception:
-            # The transaction is rolled back, so the branch keeps its events, its revision and its hash.
-            connection.rollback()
-            raise
         return moved
 
     # -- the maintenance ---------------------------------------------------------------------------
@@ -539,49 +514,43 @@ class PostgresBranchStore:
         self._run("TRUNCATE sandbox_events, sandbox_commands, sandbox_branches RESTART IDENTITY CASCADE")
 
     def close(self) -> None:
-        """Closes every connection the store opened, one per thread."""
-        with self._connections_lock:
-            connections = list(self._connections)
-            self._connections.clear()
-        for connection in connections:
-            if not connection.closed:
-                connection.close()
-        # The connection of this thread is closed, so the next call opens a new one.
-        self._local.connection = None
+        """Close the current pool. The next operation creates a new one."""
+        with self._pool_lock:
+            if self._pool is not None:
+                self._pool.close()
+                self._pool = None
 
     # -- the internals -----------------------------------------------------------------------------
 
-    def _connect(self) -> Any:
-        """The connection of the thread that asks for it, opened with the first call that needs it.
+    def _connection_pool(self) -> ConnectionPool:
+        """Open the pool on demand so importing the sandbox needs no database driver."""
+        with self._pool_lock:
+            if self._pool is None:
+                from psycopg import ProgrammingError
+                from psycopg.conninfo import conninfo_to_dict
+                from psycopg_pool import ConnectionPool
 
-        Why the connection belongs to the thread and not to the store: two requests of two threads have to be two
-        sessions of the database, otherwise they share one transaction and the `FOR UPDATE` of the row of the
-        branch protects nothing (ADR-026).
-        """
-        connection = getattr(self._local, "connection", None)
-        if connection is None or connection.closed:
-            # The driver comes with the `api` extra, so the import is here and not at the top of the module.
-            import psycopg
+                # A pool worker can log the malformed part of the connection string when parsing fails.
+                try:
+                    conninfo_to_dict(self.database_url)
+                except ProgrammingError:
+                    raise ProgrammingError("Invalid sandbox database connection string") from None
 
-            connection = psycopg.connect(self.database_url)
-            with connection.cursor() as cursor:
-                # The moments of the store are read and written in UTC, so the answer of a read does not depend on
-                # the time zone of the server.
-                cursor.execute("SET TIME ZONE 'UTC'")
-            connection.commit()
-            self._local.connection = connection
-            with self._connections_lock:
-                self._connections.append(connection)
-        return connection
+                self._pool = ConnectionPool(
+                    self.database_url,
+                    min_size=MIN_POOL_SESSIONS,
+                    max_size=MAX_POOL_SESSIONS,
+                    configure=_configure_connection,
+                    open=True,
+                )
+            return self._pool
 
     def _run(self, sql: str, params: Sequence[Any] = ()) -> tuple[list[tuple[Any, ...]], int]:
         """Runs one statement, commits it, and returns the rows it read and the number of rows it touched."""
-        connection = self._connect()
-        with connection.cursor() as cursor:
+        with self._connection_pool().connection() as connection, connection.cursor() as cursor:
             cursor.execute(sql, params)
             rows = cursor.fetchall() if cursor.description is not None else []
             touched = cursor.rowcount
-        connection.commit()
         return rows, touched
 
     def _require_branch(self, branch_id: str, owner_session: str) -> None:
@@ -627,6 +596,12 @@ class PostgresBranchStore:
             [value for row in values for value in row],
         )
         return cursor.rowcount
+
+
+def _configure_connection(connection: Connection) -> None:
+    """Keep timestamps in UTC regardless of the server's time zone."""
+    connection.execute("SET TIME ZONE 'UTC'")
+    connection.commit()
 
 
 def _unique_violation(error: Exception) -> bool:
