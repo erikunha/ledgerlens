@@ -56,11 +56,9 @@ customer `C-0412` and the transaction `TX-2048`. The events themselves never nam
 identifier `C-0412` appears zero times in the 57 events, and the identifier `M-17` of the merchant
 appears zero times as well. The transaction `TX-2048` appears 47 times.
 
-**The ledger of that account is frozen with the recording, and the bundle pins it by digest.** The
-capture of `scripts/capture_replay.py` runs the agent against the ledger of the account alone, the
-file `account.db` that `scoped_ledger` of `ledgerlens/api/accounts.py` writes, and the manifest
-declares the sha256 of that file as its `snapshot_sha256`. Rebuilding the very same ledger today
-reproduces the file byte for byte, and the digest is the one the bundle declares:
+**The ledger of that account is frozen with the recording, and the bundle pins it by digest.** The original S01
+capture ran the agent against a scoped SQLite copy named `account.db` and recorded the SHA-256
+of those bytes as `snapshot_sha256`. The original manifest still declares this digest:
 
 ```
 26849ada6f60c63fa30a0b085fd1ff473508d18a5892498cade13b7dc436ee2f
@@ -312,7 +310,7 @@ class LedgerArtifactError(Exception):
     """The artifact cannot be built or does not hold up."""
 
 
-def build_ledger_artifact(bundle_dir: Path, ledger_db: Path) -> dict[str, Any]: ...
+def build_ledger_artifact(source: Path | StoredRecording, ledger_db: Path | None = None) -> dict[str, Any]: ...
 def ledger_artifact_bytes(artifact: dict[str, Any]) -> bytes: ...
 def write_ledger_artifact(path: Path, artifact: dict[str, Any]) -> Path: ...
 def read_ledger_artifact(path: Path) -> dict[str, Any]: ...
@@ -351,30 +349,25 @@ The rules of the module:
 
 #### The producer
 
-The producer is `scripts/build_ledger_artifact.py`, new. It is the only command that writes the
-frozen file `data/eval/replay/ledger/<slug>.json`, and it runs offline, with no key and with no
-network.
+The producer, `scripts/build_ledger_artifact.py`, writes the frozen file
+`data/eval/replay/ledger/<slug>.json`. It needs a PostgreSQL connection and runs without a model API key.
 
-What it does, in this order:
+1. It loads a bundle directory or reads a stored recording from PostgreSQL by its manifest digest.
+   It validates the original bundle files before building the artifact.
+2. It resolves the manifest's `snapshot_sha256` to an immutable PostgreSQL generation.
+   For a historical bundle, it verifies the archived SQLite payload by its original hash and uses
+   the imported generation linked to it. For a new bundle, the recorded hash identifies the
+   PostgreSQL generation directly.
+3. It verifies the generation's content hash and the account named in the manifest. Missing or
+   mismatched evidence stops the build before it writes an artifact.
+4. It writes the ledger artifact with the original manifest's snapshot hash. The public preview
+   reads the exported replay files without a database connection.
 
-1. It opens the bundle with `load_bundle` of the core, so the hashes, the secret and the order of
-   the events are checked before anything is written.
-2. It rebuilds the ledger of the account, the same way the capture did: the base ledger with
-   `build_ledger` of `ledgerlens/sim/pipeline.py` and `SimConfig(source="sample")`, and then the
-   ledger of the account with `scoped_ledger` of `ledgerlens/api/accounts.py`.
-3. **It proves that the ledger it rebuilt is the ledger the recording read.** The sha256 of the
-   file of the ledger has to be the `snapshot_sha256` that the manifest of the bundle declares. A
-   digest that differs is a refusal with a readable reason, and nothing is written.
-4. It builds the artifact with `build_ledger_artifact` and writes it with `write_ledger_artifact`.
+Pass `--bundle` for a bundle directory or `--digest` for a manifest hash in PostgreSQL. Pass
+`--out` to change the output from `data/eval/replay/ledger/`.
 
-The command takes the folder of the bundle and the folder of the output, and it defaults to the
-canonical bundle of `data/eval/replay/` and to `data/eval/replay/ledger/`. The exit code is 0 when
-the artifact was written and 1 when it was refused.
-
-**The capture is not edited.** The capture of `scripts/capture_replay.py` stays as it is, and the
-artifact is produced by the producer, after the capture. The reason is the seal and the
-immutability: the recording is frozen and names the commit it was made from, and a command that
-rewrites one of the two halves of the milestone would put the other half in doubt. The export
+The producer runs after capture and leaves the recorded bundle intact. The recording remains
+sealed with the commit and snapshot it names. The export
 refuses when the artifact of a scenario is missing or when it belongs to another recording, so a
 capture without a producer is a red gate and not a silent hole.
 
@@ -987,14 +980,6 @@ refusal and not a truncation.
 
 ## The debt
 
-- **The identity of the ledger depends on the bytes of a file of SQLite.** The producer rebuilds
-  the ledger of the account and compares the sha256 of the file with the digest that the manifest
-  of the bundle declares. The bytes of a file of SQLite carry the number of the version of the
-  library that wrote it, so the producer refuses on a machine with another version of SQLite, even
-  when the rows are the same rows. What the debt wants: a digest of the CONTENT of the ledger,
-  written by the capture next to the digest of the file, so that the identity of the ledger does
-  not depend on the version of a library. That needs a new version of the contract of the bundle,
-  and the contract of the design package cannot be edited (ADR-023).
 - **The artifact of a scenario is produced by a command that is not the capture.** A capture that
   is not followed by the producer leaves the gate red, and that is the rule and not an accident.
   What the debt wants: the capture that writes the artifact of the scenario it just recorded, from
@@ -1027,3 +1012,9 @@ refusal and not a truncation.
   text written by the capture. The identifier is read with a pattern and the producer refuses a
   bundle whose note names no account, but the rule depends on the note of the capture keeping its
   shape.
+
+## Traceability
+
+| Decision | Behavior | Source |
+|---|---|---|
+| ADR-045 | Archive and current snapshot resolution and ledger artifact publication | `ledgerlens/replay/postgres.py:97`, `ledgerlens/classic_store.py:183`, `ledgerlens/replay/ledger_artifact.py:347`, `scripts/build_ledger_artifact.py:45` |

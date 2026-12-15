@@ -12,7 +12,7 @@ the prompt, an entity said earlier (TX-2048) is still available on the next turn
 the identifier.
 
 Deprecation notice: `ConversationBufferMemory` comes from `langchain-classic` and is deprecated in LangChain
-1.x (ADR-010). Here it is a short demonstration next to the SQLite history, which is the path actually used
+1.x (ADR-010). Here it is a short demonstration next to the PostgreSQL history, which is the path actually used
 in the integrator.
 """
 

@@ -1,0 +1,611 @@
+{
+  "cases": [
+    {
+      "case_id": "EC-01",
+      "account_id": "C-0412",
+      "question": "Por que o reembolso em BRL da TX-2048 foi menor que o pagamento em EUR?",
+      "missing_fx": null
+    },
+    {
+      "case_id": "EC-05",
+      "account_id": "C-0205",
+      "question": "As compras de EUR 75,00 TX-2060 e TX-2061 são uma cobrança duplicada?",
+      "missing_fx": null
+    },
+    {
+      "case_id": "EC-11",
+      "account_id": "C-0412",
+      "question": "Por que o reembolso em BRL da TX-2048 foi menor que o pagamento em EUR?",
+      "missing_fx": "EUR:BRL:2026-10-20"
+    }
+  ],
+  "policies": [
+    {
+      "chunk_id": "chargeback-handling#overview",
+      "document": "chargeback-handling",
+      "section": "Visão geral",
+      "topic": "chargeback",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Visão geral\nUm chargeback é uma contestação aberta pelo portador do cartão junto ao banco emissor, que pede a devolução de um pagamento. A Acme Pagamentos recebe o aviso da bandeira, informa o comerciante e prepara a defesa. Esta política define as etapas, os prazos e as provas exigidas.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "chargeback-handling#reason-codes",
+      "document": "chargeback-handling",
+      "section": "Códigos de motivo",
+      "topic": "chargeback",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Códigos de motivo\nCada contestação tem um código de motivo. `FRD` indica fraude, quando o portador diz que não fez a compra. `NRC` indica produto ou serviço não recebido. `NAD` indica produto diferente do descrito ou com defeito. `DUP` indica cobrança duplicada. `OTH` reúne os demais casos. O código decide quais provas serão pedidas ao comerciante.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "chargeback-handling#response-deadline",
+      "document": "chargeback-handling",
+      "section": "Prazo de resposta",
+      "topic": "chargeback",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Prazo de resposta\nAs provas devem ser enviadas pelo menos um dia útil antes do prazo da bandeira. O prazo da bandeira aparece no campo de prazo da contestação, e o prazo interno da Acme Pagamentos é um dia útil antes dele. Uma resposta enviada depois do prazo da bandeira perde a contestação automaticamente, sem análise do mérito. Quando o prazo cai em uma segunda-feira, o prazo interno é a sexta-feira anterior.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "chargeback-handling#stages",
+      "document": "chargeback-handling",
+      "section": "Etapas de uma contestação",
+      "topic": "chargeback",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Etapas de uma contestação\nUma contestação passa por etapas em ordem. Em `opened`, a bandeira avisou a abertura. Em `evidence_requested`, a Acme pediu as provas ao comerciante. Em `evidence_submitted`, as provas foram enviadas à bandeira. Em `won` ou `lost`, a bandeira decidiu a favor ou contra o comerciante. Uma contestação resolvida não volta a uma etapa anterior.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "cross-currency-refunds#charge-fx-at-capture",
+      "document": "cross-currency-refunds",
+      "section": "Taxa na data da captura",
+      "topic": "fx",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Taxa na data da captura\nNa cobrança, a conversão usa a taxa de referência da data da captura, sem acréscimo. O valor pago pelo cliente é o valor do pagamento multiplicado por essa taxa. A taxa da cobrança fica registrada como uma conversão do tipo cobrança, separada da conversão do tipo reembolso, para que as duas possam ser comparadas.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "cross-currency-refunds#customer-explanation",
+      "document": "cross-currency-refunds",
+      "section": "Explicação para o cliente",
+      "topic": "fx",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Explicação para o cliente\nAo explicar um reembolso menor que o pagamento, o analista deve separar as duas causas: a variação da taxa de câmbio entre as datas e o markup do comerciante, quando existir. A taxa de referência é só uma referência de mercado e não a taxa que o comerciante aplicou, e a resposta precisa deixar essa diferença clara.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "cross-currency-refunds#fx-at-refund-date",
+      "document": "cross-currency-refunds",
+      "section": "Taxa na data do reembolso",
+      "topic": "fx",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Taxa na data do reembolso\nA conversão de um reembolso entre moedas usa a taxa da data do reembolso, e não a taxa da data do pagamento. Por isso o cliente pode receber um valor diferente do que pagou, mesmo quando o reembolso é total na moeda do comerciante. Se a moeda subiu ou caiu entre as duas datas, essa variação aparece no valor devolvido, e isso não é um erro.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "cross-currency-refunds#merchant-fx-markup",
+      "document": "cross-currency-refunds",
+      "section": "Markup do comerciante",
+      "topic": "fx",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Markup do comerciante\nComerciantes no plano `markup` podem aplicar até 3,0% sobre a taxa de referência na hora de converter um reembolso. O markup reduz a taxa aplicada: a taxa aplicada é a taxa de referência da data do reembolso multiplicada por um menos o markup. O markup precisa constar nos termos de liquidação do comerciante, e um markup acima do limite deve ser levado à revisão humana.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "cross-currency-refunds#reading-the-difference",
+      "document": "cross-currency-refunds",
+      "section": "Como ler a diferença",
+      "topic": "fx",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Como ler a diferença\nA diferença entre o que o cliente pagou e o que recebeu tem duas partes. A primeira é a variação da taxa de referência entre a data da cobrança e a data do reembolso. A segunda é o markup do comerciante sobre a taxa de referência do reembolso. A soma das duas partes é igual à diferença total, e o cálculo deve ser feito com a ferramenta de cálculo, nunca de cabeça.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "cross-currency-refunds#rounding",
+      "document": "cross-currency-refunds",
+      "section": "Arredondamento",
+      "topic": "fx",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Arredondamento\nAs taxas aplicadas são arredondadas para quatro casas decimais e os valores para a menor unidade da moeda, sempre pelo método de meio para o par, que arredonda empates para o dígito par. Esse é o mesmo método usado em todas as contas da plataforma. Diferenças de um centavo entre dois cálculos costumam ser efeito de arredondamento.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "cross-currency-refunds#standard-plan",
+      "document": "cross-currency-refunds",
+      "section": "Comerciantes no plano padrão",
+      "topic": "fx",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Comerciantes no plano padrão\nComerciantes no plano `standard` não aplicam markup. Para eles, a taxa aplicada no reembolso é a própria taxa de referência da data do reembolso. Se o analista encontrar uma diferença maior que o arredondamento em um comerciante do plano padrão, a diferença não é markup e o caso deve ser investigado e, se preciso, escalado.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "cross-currency-refunds#unsupported-currencies",
+      "document": "cross-currency-refunds",
+      "section": "Moedas sem taxa de referência",
+      "topic": "fx",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Moedas sem taxa de referência\nNem toda moeda tem taxa de referência publicada. O peso argentino, por exemplo, não está na lista do Banco Central Europeu. Quando não existe taxa de referência, o analista não pode estimar o markup: ele deve dizer que a comparação não é possível, indicar a taxa que faltou e levar o caso à revisão humana.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "duplicate-charges#checks-before-recommending",
+      "document": "duplicate-charges",
+      "section": "O que conferir antes de recomendar",
+      "topic": "duplicate",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "O que conferir antes de recomendar\nAntes de recomendar o reembolso, conferir quatro pontos no registro dos pagamentos: se os dois pagamentos têm o mesmo comerciante, se a impressão digital do cartão é a mesma, se os valores e as moedas são iguais e se o intervalo entre as capturas é de até 5 minutos. Também conferir que a cobrança posterior ainda não foi reembolsada.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "duplicate-charges#detection-rule",
+      "document": "duplicate-charges",
+      "section": "Regra de detecção",
+      "topic": "duplicate",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Regra de detecção\nDuas capturas são consideradas duplicadas quando têm o mesmo comerciante, o mesmo cartão (identificado pela impressão digital do cartão), o mesmo valor e a mesma moeda, e a segunda acontece em até 5 minutos depois da primeira. As quatro condições precisam valer ao mesmo tempo. A regra olha para a diferença entre os horários de captura, e não entre os horários de autorização.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "duplicate-charges#not-duplicates",
+      "document": "duplicate-charges",
+      "section": "O que não é duplicidade",
+      "topic": "duplicate",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "O que não é duplicidade\nDois pagamentos de mesmo valor em comerciantes diferentes não são duplicados, mesmo que o cartão e a hora sejam iguais. Também não são duplicados dois pagamentos no mesmo comerciante com valores diferentes, ou com cartões diferentes. Nesses casos o analista deve perguntar ao cliente de qual pagamento ele fala, em vez de supor uma duplicidade.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "duplicate-charges#time-gap",
+      "document": "duplicate-charges",
+      "section": "Intervalo maior que 5 minutos",
+      "topic": "duplicate",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Intervalo maior que 5 minutos\nSe as duas capturas têm o mesmo comerciante, cartão e valor, mas o intervalo passa de 5 minutos, a regra automática não se aplica. Isso não prova que a compra foi legítima: o analista deve olhar os itens do pedido e, se houver dúvida, escalar para um analista humano. Compras repetidas e legítimas existem, como duas passagens de um mesmo trecho.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "escalation-and-review#missing-data",
+      "document": "escalation-and-review",
+      "section": "Dados ausentes",
+      "topic": "escalation",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Dados ausentes\nHá dados ausentes quando um registro, uma taxa ou uma política necessária não foi encontrado. O sistema deve dizer o que falta e o que resolveria, em vez de supor um valor. Um identificador que não existe no registro é um caso de dado ausente: a resposta diz que o registro não existe e pede outro identificador.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "escalation-and-review#no-guessing",
+      "document": "escalation-and-review",
+      "section": "Sem palpites",
+      "topic": "escalation",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Sem palpites\nQuando a evidência não basta, a resposta diz o que sabe, o que não sabe e o que resolveria a dúvida. Não se preenchem valores ausentes com estimativas, e não se apresentam como fatos inferências sem apoio. Afirmações sem evidência são marcadas como não verificadas ou removidas da resposta.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "escalation-and-review#when-to-escalate",
+      "document": "escalation-and-review",
+      "section": "Quando escalar",
+      "topic": "escalation",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Quando escalar\nEscale o caso para um analista humano quando houver afirmações contraditas pelas evidências, quando houver dados ausentes que impedem a conclusão, quando o prazo de uma contestação estiver a 2 dias ou menos, ou quando qualquer valor envolvido for acima de 5.000. Basta um desses critérios para a revisão humana ser obrigatória.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "fees-and-pricing#fx-markup-is-not-a-fee",
+      "document": "fees-and-pricing",
+      "section": "Markup de câmbio não é tarifa",
+      "topic": "fees",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Markup de câmbio não é tarifa\nO markup que alguns comerciantes aplicam na conversão de reembolsos entre moedas não é uma tarifa da Acme Pagamentos. Ele é uma escolha do comerciante, descrita nos termos de liquidação dele, e não aparece na liquidação como tarifa. A política de reembolsos entre moedas define o limite.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "fees-and-pricing#processing-fee",
+      "document": "fees-and-pricing",
+      "section": "Tarifa de processamento",
+      "topic": "fees",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Tarifa de processamento\nA tarifa de processamento é de 2,9% do volume bruto capturado no período da liquidação. O volume bruto é a soma dos pagamentos capturados na moeda de liquidação durante a semana, antes de reembolsos. A tarifa é calculada sobre o bruto e não é recalculada quando um reembolso é pago depois.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "fx-reference-rates#comparing-with-applied",
+      "document": "fx-reference-rates",
+      "section": "Como comparar com a taxa aplicada",
+      "topic": "fx",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Como comparar com a taxa aplicada\nO markup implícito é um menos a taxa aplicada dividida pela taxa de referência da data do reembolso, expresso em porcentagem. Um resultado perto de zero indica que o comerciante aplicou a taxa de referência. Um resultado positivo até 3,0% é compatível com o plano de markup. Acima de 3,0% o caso deve ser escalado.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "fx-reference-rates#service-unavailable",
+      "document": "fx-reference-rates",
+      "section": "Serviço indisponível",
+      "topic": "fx",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Serviço indisponível\nSe o serviço de taxas estiver fora do ar depois de novas tentativas, o analista informa que a taxa de referência não pôde ser consultada, conclui apenas o que o registro mostra e lista a taxa que faltou, com o par e a data. O caso é marcado para revisão humana e a análise não preenche o número que falta.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "fx-reference-rates#source",
+      "document": "fx-reference-rates",
+      "section": "Fonte oficial",
+      "topic": "fx",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Fonte oficial\nA taxa de referência é a taxa diária do Banco Central Europeu, obtida pelo serviço Frankfurter na versão que usa só essa fonte. Em fins de semana e feriados vale a taxa do dia útil anterior. A taxa de referência é uma referência de mercado e não é a taxa que o comerciante ou o adquirente aplicou: a taxa aplicada fica no registro da conversão.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "fx-reference-rates#weekends-holidays",
+      "document": "fx-reference-rates",
+      "section": "Fins de semana e feriados",
+      "topic": "fx",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Fins de semana e feriados\nO Banco Central Europeu publica taxas só em dias úteis. Para uma data de sábado, domingo ou feriado, a consulta devolve a taxa do último dia útil e informa a data realmente usada. A resposta ao analista deve citar as duas datas, a pedida e a usada, para que ninguém confunda uma taxa de sexta-feira com uma de sábado.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "refund-policy#full-and-partial",
+      "document": "refund-policy",
+      "section": "Reembolso total e parcial",
+      "topic": "refund",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Reembolso total e parcial\nO cliente pode receber de volta o valor inteiro do pagamento ou só uma parte. A soma de todos os reembolsos de um mesmo pagamento nunca pode passar do valor capturado. Quando o reembolso é menor que o valor capturado, o pagamento passa para o status `partially_refunded`. Quando a soma chega ao valor total, o status passa a `refunded`.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "refund-policy#processing-time",
+      "document": "refund-policy",
+      "section": "Tempo para pagar",
+      "topic": "refund",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Tempo para pagar\nDepois que o pedido é aceito, o reembolso é pago no mesmo dia útil ou no dia útil seguinte. O prazo para o dinheiro aparecer na conta do cliente depende do meio de pagamento original e do banco emissor, e a Acme Pagamentos não controla essa etapa. Quando houver câmbio, o valor recebido pelo cliente segue a política de reembolsos entre moedas.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "refund-policy#refund-payment-method",
+      "document": "refund-policy",
+      "section": "Para onde vai o dinheiro",
+      "topic": "refund",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Para onde vai o dinheiro\nO reembolso volta pelo mesmo meio do pagamento original: cartão para cartão, Pix para o Pix de origem e carteira digital para a mesma carteira. Boletos não têm caminho de volta, então o reembolso é feito por transferência bancária para uma conta em nome do cliente. Quando o cliente paga em uma moeda diferente da do comerciante, aplica-se a política de reembolsos entre moedas.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "refund-policy#refund-statuses",
+      "document": "refund-policy",
+      "section": "Situações de um reembolso",
+      "topic": "refund",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Situações de um reembolso\nUm reembolso tem três situações. Em `requested`, o pedido foi registrado e ainda aguarda decisão. Em `paid`, o valor foi devolvido ao cliente e há data de pagamento. Em `rejected`, o pedido foi recusado e o motivo da recusa fica guardado. Um reembolso `requested` por muito tempo merece atenção e pode ser levado à revisão humana.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "refund-policy#refund-window",
+      "document": "refund-policy",
+      "section": "Prazo para pedir reembolso",
+      "topic": "refund",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Prazo para pedir reembolso\nReembolsos são aceitos por 30 dias corridos depois da captura do pagamento, a menos que o comerciante defina outro prazo no campo `refund_window_days`. Um pedido feito depois do prazo é rejeitado com o motivo `outside_refund_window`. O prazo conta da data da captura até a data em que o pedido foi registrado, e não da data do pagamento autorizado.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "settlement-schedule#components",
+      "document": "settlement-schedule",
+      "section": "Componentes",
+      "topic": "settlement",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Componentes\nCada liquidação tem quatro valores, todos na moeda de liquidação do comerciante: o valor bruto, que é o volume capturado no período, os reembolsos pagos no período, as tarifas do período e o valor líquido. As tarifas incluem a tarifa de processamento sobre o volume bruto e a tarifa fixa por chargeback aberto, descritas na política de tarifas e preços.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "settlement-schedule#net-formula",
+      "document": "settlement-schedule",
+      "section": "Valor líquido",
+      "topic": "settlement",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Valor líquido\nO valor líquido é o valor bruto menos os reembolsos menos as tarifas. Essa conta deve fechar exatamente em todas as liquidações. Se a soma não fecha, há erro de dados e o caso deve ser escalado. O valor líquido pode ser negativo quando os reembolsos e as tarifas passam do volume capturado, e o comerciante deve esse saldo à liquidação seguinte.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "settlement-schedule#payout-timing",
+      "document": "settlement-schedule",
+      "section": "Prazo de pagamento",
+      "topic": "settlement",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Prazo de pagamento\nAs liquidações cobrem períodos de segunda a domingo, e o repasse é pago 2 dias úteis depois do fim do período. A contagem pula os fins de semana e os feriados bancários do calendário da moeda de liquidação. O dia em que o período termina não conta como dia útil: o primeiro dia útil é o primeiro dia útil depois do domingo.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "settlement-schedule#period",
+      "document": "settlement-schedule",
+      "section": "Período da liquidação",
+      "topic": "settlement",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Período da liquidação\nCada liquidação cobre uma semana, de segunda a domingo, por comerciante. Um pagamento entra na liquidação da semana em que foi capturado. Um reembolso entra na liquidação da semana em que foi pago, mesmo que o pagamento original seja de uma semana anterior. Uma semana só é liquidada depois de terminar.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    },
+    {
+      "chunk_id": "settlement-schedule#status",
+      "document": "settlement-schedule",
+      "section": "Situação da liquidação",
+      "topic": "settlement",
+      "version": "2026-10-01",
+      "language": "pt-BR",
+      "text": "Situação da liquidação\nUma liquidação está `scheduled` quando já foi calculada e a data prevista ainda não chegou. Passa a `paid` quando o repasse foi feito, e a data real de pagamento fica registrada. Uma liquidação `scheduled` depois da data prevista indica atraso e deve ser levada à revisão humana. Uma liquidação paga nunca é recalculada.",
+      "fiction": "A Acme Pagamentos é uma empresa fictícia criada para este projeto."
+    }
+  ],
+  "quotes": [
+    {
+      "from_currency": "EUR",
+      "to_currency": "BRL",
+      "used_date": "2026-10-15",
+      "source": "BCE (fixture Frankfurter)",
+      "rate": "5.6679"
+    },
+    {
+      "from_currency": "EUR",
+      "to_currency": "BRL",
+      "used_date": "2026-10-20",
+      "source": "BCE (fixture Frankfurter)",
+      "rate": "5.6339"
+    }
+  ],
+  "ledger": {
+    "merchants": [
+      [
+        "M-03",
+        "Casa Verde Foods",
+        "BR",
+        "food",
+        "BRL",
+        "standard",
+        30,
+        "2025-01-03T00:00:00Z"
+      ],
+      [
+        "M-17",
+        "Lumen Travel GmbH",
+        "DE",
+        "travel",
+        "EUR",
+        "markup",
+        30,
+        "2025-01-17T00:00:00Z"
+      ]
+    ],
+    "customers": [
+      [
+        "C-0205",
+        "Katrin Vogel",
+        "DE",
+        "EUR",
+        "2026-09-15T08:00:00Z"
+      ],
+      [
+        "C-0412",
+        "Mariana Albuquerque Costa",
+        "BR",
+        "BRL",
+        "2026-09-20T12:00:00Z"
+      ]
+    ],
+    "transactions": [
+      [
+        "TX-2048",
+        "M-17",
+        "C-0412",
+        10000,
+        "EUR",
+        "card",
+        "visa",
+        "refunded",
+        "2026-10-15T09:12:00Z",
+        "2026-10-15T09:12:04Z",
+        "scenario:S01"
+      ],
+      [
+        "TX-2060",
+        "M-03",
+        "C-0205",
+        7500,
+        "EUR",
+        "card",
+        "mastercard",
+        "captured",
+        "2026-10-30T10:15:00Z",
+        "2026-10-30T10:15:03Z",
+        "scenario:S05"
+      ],
+      [
+        "TX-2061",
+        "M-17",
+        "C-0205",
+        7500,
+        "EUR",
+        "card",
+        "mastercard",
+        "captured",
+        "2026-10-30T10:40:00Z",
+        "2026-10-30T10:40:02Z",
+        "scenario:S05"
+      ]
+    ],
+    "fx_applied": [
+      [
+        "FX-9001",
+        "TX-2048",
+        null,
+        "charge",
+        "EUR",
+        "BRL",
+        "5.6679",
+        "2026-10-15T09:12:04Z"
+      ],
+      [
+        "FX-9002",
+        "TX-2048",
+        "R-0731",
+        "refund",
+        "EUR",
+        "BRL",
+        "5.4931",
+        "2026-10-20T14:30:00Z"
+      ]
+    ],
+    "refunds": [
+      [
+        "R-0731",
+        "TX-2048",
+        10000,
+        "EUR",
+        54931,
+        "BRL",
+        "FX-9002",
+        "paid",
+        "Customer asked for a full booking refund",
+        "2026-10-20T14:05:00Z",
+        "2026-10-20T14:30:00Z"
+      ]
+    ],
+    "chargebacks": [],
+    "events": [
+      [
+        8291,
+        "f0f7d91a349a88ed450fb28bf0a75ab6e64182867be391e37f73ae4640ec162c",
+        "2026-10-15T09:12:00Z",
+        "payment.authorized",
+        "transaction",
+        "TX-2048",
+        "scenario:S01",
+        "2026-10-15T09:12:00Z"
+      ],
+      [
+        8292,
+        "f374ca07b6eacde227d4062014cb8f76c853d5ccb66b1b41446362face89fa54",
+        "2026-10-15T09:12:04Z",
+        "payment.captured",
+        "transaction",
+        "TX-2048",
+        "scenario:S01",
+        "2026-10-15T09:12:04Z"
+      ],
+      [
+        8293,
+        "f1d03cc5795122fdba5d551a797c3ab522ee3f9279cae52e6a91c5723e43437d",
+        "2026-10-15T09:12:04Z",
+        "fx.applied",
+        "transaction",
+        "TX-2048",
+        "scenario:S01",
+        "2026-10-15T09:12:04Z"
+      ],
+      [
+        8294,
+        "b60990e8c399bfd5520c32b99e38e4954bce0d4ddb4b400e2cb0b03b8c0d83af",
+        "2026-10-20T14:05:00Z",
+        "refund.requested",
+        "refund",
+        "R-0731",
+        "scenario:S01",
+        "2026-10-20T14:05:00Z"
+      ],
+      [
+        8295,
+        "7597ff796c6e301db236cdf7648ed1262ea48228b539e46fdb4d7c5d6359bfb6",
+        "2026-10-20T14:30:00Z",
+        "fx.applied",
+        "transaction",
+        "TX-2048",
+        "scenario:S01",
+        "2026-10-20T14:30:00Z"
+      ],
+      [
+        8296,
+        "904a8ef447d8d09f2eaa462f5f5e68801d7a9a22e9fc3ff571f35e4bf67718e7",
+        "2026-10-20T14:30:00Z",
+        "payment.refunded",
+        "refund",
+        "R-0731",
+        "scenario:S01",
+        "2026-10-20T14:30:00Z"
+      ],
+      [
+        8308,
+        "1574db1814b8a2146bbbf57f1b87bce7f12e4601b92e11a60513f9ba0429ac99",
+        "2026-10-30T10:15:00Z",
+        "payment.authorized",
+        "transaction",
+        "TX-2060",
+        "scenario:S05",
+        "2026-10-30T10:15:00Z"
+      ],
+      [
+        8309,
+        "7b761344e6246a28e5e8f43f007b90823b52dc7d4b73389cc670d1a9b65c5d4a",
+        "2026-10-30T10:15:03Z",
+        "payment.captured",
+        "transaction",
+        "TX-2060",
+        "scenario:S05",
+        "2026-10-30T10:15:03Z"
+      ],
+      [
+        8310,
+        "0caabf4c34dcb8bc620582b8581b3445536a47307c442bc9ca4d9672481526fb",
+        "2026-10-30T10:40:00Z",
+        "payment.authorized",
+        "transaction",
+        "TX-2061",
+        "scenario:S05",
+        "2026-10-30T10:40:00Z"
+      ],
+      [
+        8311,
+        "a9d67cda8ce899f02e6b49067716cc84d1e0dc1fa16b2a0d97e91e40c0393a5d",
+        "2026-10-30T10:40:02Z",
+        "payment.captured",
+        "transaction",
+        "TX-2061",
+        "scenario:S05",
+        "2026-10-30T10:40:02Z"
+      ]
+    ]
+  }
+}

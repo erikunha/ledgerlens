@@ -6,14 +6,15 @@ The [workspace guide](frontend.md) describes the guided demo, its OpenAI mode an
 
 ## Run the current demo locally
 
-Start the API and the Streamlit portal in separate terminals:
+From the checkout root, with Docker running, run:
 
 ```bash
-uv run ledgerlens-demo --port 8010
-LEDGERLENS_OFFLINE=1 uv run uvicorn app.server:portal --host 127.0.0.1 --port 8501
+bash scripts/start_demo.sh
 ```
 
-Recordings opens the published investigations. Case simulator and Live use the API.
+Open the printed portal URL. The launcher installs the locked Python dependencies, starts local Supabase PostgreSQL, and loads the ledger, policies and recordings. **Investigations** accepts a payment question. **Explore data** shows the underlying payments. **Recordings** replays stored events. **Case simulator** uses the local API to create a branch of the ledger.
+
+Use `bash scripts/start_demo.sh --check` to start the services, check both HTTP endpoints, and stop the application processes. Use `bash scripts/start_demo.sh --help` for port options. Ctrl+C stops the foreground demo. Its database keeps your local history between runs.
 
 ## Recorded walkthrough
 
@@ -28,7 +29,7 @@ The video shows the interface used for the recording. The current guided demo op
 With the demo API running locally, request the graph for the published synthetic run `replay-s01`:
 
 ```sh
-curl 'http://localhost:8010/evidence/replay-s01?account=C-0412'
+curl 'http://127.0.0.1:8011/evidence/replay-s01?account=C-0412'
 ```
 
 The response includes the graph nodes, edges and the number of evidence items filtered by account. The

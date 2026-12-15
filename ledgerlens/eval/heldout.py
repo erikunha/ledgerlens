@@ -32,7 +32,7 @@ the fact that differs. The folder sits outside the scan of `data/eval/*.jsonl`, 
 manifest until the coordinator declares it.
 
 The ledger the cases come from is the synthetic one of the seed 7301, built with the simulator of the repository and
-read with `sqlite3` in the style of `ledgerlens/eval/dataset.py`. The module never writes to the database and never
+read through PostgreSQL in the style of `ledgerlens/eval/dataset.py`. The module never writes to the database and never
 imports the API.
 
 Usage:
@@ -53,7 +53,6 @@ import json
 import random
 import re
 import shutil
-import sqlite3
 import tempfile
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
@@ -62,6 +61,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import psycopg
+
+from ledgerlens.classic_store import open_projection
 from ledgerlens.config import PROJECT_ROOT
 
 __all__ = [
@@ -256,7 +258,7 @@ def synthetic_ledger(seed: int = HELD_OUT_SEED) -> Path:
 
         work = tempfile.mkdtemp(prefix=f"ledgerlens_heldout_{seed}_")
         _LEDGER_WORK.append(work)
-        path = Path(work) / "ledger.db"
+        path = Path(work) / "ledger.ref.json"
         build_ledger(SimConfig(source="synthetic", seed=seed, days=90, scenarios=()), path).conn.close()
         _LEDGERS[seed] = path
     return _LEDGERS[seed]
@@ -492,7 +494,7 @@ def _policy_text(chunk_id: str) -> str:
 _POLICIES: dict[str, str] = {}
 
 
-def _transaction_evidence(row: sqlite3.Row) -> str:
+def _transaction_evidence(row: dict[str, Any]) -> str:
     """The transaction row as the reader of the set sees it."""
     parts = [
         "ledger/transactions",
@@ -509,7 +511,7 @@ def _transaction_evidence(row: sqlite3.Row) -> str:
     return " | ".join(parts)
 
 
-def _refund_evidence(row: sqlite3.Row) -> str:
+def _refund_evidence(row: dict[str, Any]) -> str:
     """The refund row as the reader of the set sees it: the request and the day it was issued.
 
     Why the status is left out: the compound template needs a premise that carries one of the two facts of the claim
@@ -528,7 +530,7 @@ def _refund_evidence(row: sqlite3.Row) -> str:
     )
 
 
-def _chargeback_evidence(row: sqlite3.Row) -> str:
+def _chargeback_evidence(row: dict[str, Any]) -> str:
     """The chargeback row as the reader of the set sees it."""
     return " | ".join(
         [
@@ -543,7 +545,7 @@ def _chargeback_evidence(row: sqlite3.Row) -> str:
     )
 
 
-def _settlement_evidence(row: sqlite3.Row) -> str:
+def _settlement_evidence(row: dict[str, Any]) -> str:
     """The settlement row as the reader of the set sees it."""
     return " | ".join(
         [
@@ -573,11 +575,11 @@ def _names_tuning(text: str, forbidden: frozenset[str]) -> bool:
 
 
 def _pick(
-    rows: list[sqlite3.Row],
+    rows: list[dict[str, Any]],
     forbidden: frozenset[str],
     rng: random.Random,
     render: Any,
-) -> sqlite3.Row:
+) -> dict[str, Any]:
     """The first row of the list whose rendering names no id of the tuning material.
 
     Why the rendering and not the id of the row: a record names the merchant and the customer that belong to it, and
@@ -640,7 +642,7 @@ def _member(
     }
 
 
-def _transactions(conn: sqlite3.Connection, status: str | None = None) -> list[sqlite3.Row]:
+def _transactions(conn: psycopg.Connection, status: str | None = None) -> list[dict[str, Any]]:
     """The transactions of the ledger, in the order of their ids."""
     query = (
         "SELECT id, merchant_id, customer_id, amount_minor, currency, status, captured_at, card_brand "
@@ -648,12 +650,12 @@ def _transactions(conn: sqlite3.Connection, status: str | None = None) -> list[s
     )
     parameters: tuple[Any, ...] = ()
     if status is not None:
-        query += " WHERE status = ?"
+        query += " WHERE status = %s"
         parameters = (status,)
     return list(conn.execute(query + " ORDER BY id", parameters))
 
 
-def _refunds(conn: sqlite3.Connection, status: str | None = None) -> list[sqlite3.Row]:
+def _refunds(conn: psycopg.Connection, status: str | None = None) -> list[dict[str, Any]]:
     """The refunds of the ledger, in the order of their ids."""
     query = (
         "SELECT id, transaction_id, requested_amount_minor, requested_currency, payout_amount_minor, "
@@ -661,12 +663,12 @@ def _refunds(conn: sqlite3.Connection, status: str | None = None) -> list[sqlite
     )
     parameters: tuple[Any, ...] = ()
     if status is not None:
-        query += " WHERE status = ?"
+        query += " WHERE status = %s"
         parameters = (status,)
     return list(conn.execute(query + " ORDER BY id", parameters))
 
 
-def _chargebacks(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+def _chargebacks(conn: psycopg.Connection) -> list[dict[str, Any]]:
     """The chargebacks of the ledger, in the order of their ids."""
     return list(
         conn.execute(
@@ -675,7 +677,7 @@ def _chargebacks(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     )
 
 
-def _settlements(conn: sqlite3.Connection, negative_net: bool | None = None) -> list[sqlite3.Row]:
+def _settlements(conn: psycopg.Connection, negative_net: bool | None = None) -> list[dict[str, Any]]:
     """The settlements of the ledger, in the order of their ids.
 
     Why the net amount is a filter: a settlement whose net amount is negative is the record of the premise that
@@ -692,7 +694,7 @@ def _settlements(conn: sqlite3.Connection, negative_net: bool | None = None) -> 
     return list(conn.execute(query + " ORDER BY id"))
 
 
-def _hedge_cases(conn: sqlite3.Connection, forbidden: frozenset[str], seed: int) -> list[dict[str, Any]]:
+def _hedge_cases(conn: psycopg.Connection, forbidden: frozenset[str], seed: int) -> list[dict[str, Any]]:
     """The eight cases of the hedge template: four pairs over four transactions.
 
     The pair changes the status the claim hedges about, so one case of the pair is what the record says and the
@@ -701,7 +703,7 @@ def _hedge_cases(conn: sqlite3.Connection, forbidden: frozenset[str], seed: int)
     """
     rng = random.Random(f"{seed}:hedge")
     rows = _transactions(conn)
-    by_status: dict[str, list[sqlite3.Row]] = defaultdict(list)
+    by_status: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
         by_status[row["status"]].append(row)
     wanted = ("refunded", "partially_refunded", "charged_back", "disputed")
@@ -748,7 +750,7 @@ def _hedge_cases(conn: sqlite3.Connection, forbidden: frozenset[str], seed: int)
     return cases
 
 
-def _compound_cases(conn: sqlite3.Connection, forbidden: frozenset[str], seed: int) -> list[dict[str, Any]]:
+def _compound_cases(conn: psycopg.Connection, forbidden: frozenset[str], seed: int) -> list[dict[str, Any]]:
     """The eight cases of the compound template: four pairs over four refunds.
 
     The premise of a case carries the fact of the first half of the claim and not the fact of the second half, so the
@@ -809,7 +811,7 @@ def _compound_cases(conn: sqlite3.Connection, forbidden: frozenset[str], seed: i
     return cases
 
 
-def _negation_cases(conn: sqlite3.Connection, forbidden: frozenset[str], seed: int) -> list[dict[str, Any]]:
+def _negation_cases(conn: psycopg.Connection, forbidden: frozenset[str], seed: int) -> list[dict[str, Any]]:
     """The eight cases of the negation template: four pairs over four captured transactions.
 
     The claim negates the status of the payment, so one case of the pair is what the record says and the other is
@@ -854,7 +856,7 @@ def _negation_cases(conn: sqlite3.Connection, forbidden: frozenset[str], seed: i
     return cases
 
 
-def _relative_period_cases(conn: sqlite3.Connection, forbidden: frozenset[str], seed: int) -> list[dict[str, Any]]:
+def _relative_period_cases(conn: psycopg.Connection, forbidden: frozenset[str], seed: int) -> list[dict[str, Any]]:
     """The eight cases of the relative period template: four pairs over four chargebacks.
 
     The claim holds a relative clause about the window of the dispute, and the pair changes the day the window
@@ -899,7 +901,7 @@ def _relative_period_cases(conn: sqlite3.Connection, forbidden: frozenset[str], 
     return cases
 
 
-def _range_cases(conn: sqlite3.Connection, forbidden: frozenset[str], seed: int) -> list[dict[str, Any]]:
+def _range_cases(conn: psycopg.Connection, forbidden: frozenset[str], seed: int) -> list[dict[str, Any]]:
     """The eight cases of the range template: four pairs over four settlements.
 
     The claim writes the period of the payout as a range of days, and the pair changes the day the range ends, so
@@ -939,7 +941,7 @@ def _range_cases(conn: sqlite3.Connection, forbidden: frozenset[str], seed: int)
     return cases
 
 
-def _two_source_cases(conn: sqlite3.Connection, forbidden: frozenset[str], seed: int) -> list[dict[str, Any]]:
+def _two_source_cases(conn: psycopg.Connection, forbidden: frozenset[str], seed: int) -> list[dict[str, Any]]:
     """The eight cases of the two source template: three pairs over payments and one pair over a settlement.
 
     The premise of a case is the concatenation of two tools at once, the ledger and a policy excerpt, so the premise
@@ -1048,8 +1050,7 @@ def _scatter(templates: list[str], rng: random.Random) -> list[int]:
 def _generate(seed: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The cases and the recipes of the set, in the order of the file."""
     forbidden = tuning_ids()
-    conn = sqlite3.connect(f"file:{synthetic_ledger(seed)}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
+    conn = open_projection(synthetic_ledger(seed), named=True)
     try:
         raw = (
             _hedge_cases(conn, forbidden, seed)

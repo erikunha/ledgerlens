@@ -15,10 +15,6 @@ payment it comes from.
 
 from __future__ import annotations
 
-import shutil
-import sqlite3
-from contextlib import closing
-from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -35,7 +31,7 @@ from ledgerlens.sandbox.projector import (
 )
 from ledgerlens.sandbox.snapshot import BaseSnapshot
 from ledgerlens.sandbox.store import BranchStore
-from ledgerlens.sim.projector import canonical_hash
+from tests.ledger_fixture import branch_base_with
 
 # The scenario of the duplicate: the case of the customer that was charged twice (S02).
 DUPLICATE_SCENARIO = "S02"
@@ -69,20 +65,6 @@ def _duplicate(
 def _state_of_the_branch(base: BaseSnapshot, store: BranchStore, owner_session: str, branch_id: str) -> ProjectedState:
     """The rows of the branch, rebuilt from the base and from the events of the branch alone."""
     return project(base, store.read_events(branch_id, owner_session))
-
-
-def _base_with(base: BaseSnapshot, folder: Path, statements: list[str]) -> BaseSnapshot:
-    """A copy of the base with the given statements applied to it, for the case the published rows do not cover."""
-    target = folder / "base.db"
-    shutil.copyfile(base.db_path, target)
-    conn = sqlite3.connect(target)
-    for statement in statements:
-        conn.execute(statement)
-    conn.commit()
-    conn.close()
-    with closing(sqlite3.connect(target)) as check:
-        digest = canonical_hash(check)
-    return replace(base, db_path=target, canonical_hash=digest)
 
 
 def _layer_over(store: BranchStore, base: BaseSnapshot, clock) -> BranchLayer:
@@ -239,7 +221,7 @@ def test_the_duplicate_of_a_payment_without_a_capture_keeps_no_capture(
     store: BranchStore, clock, session_id: str, base_snapshot: BaseSnapshot, tmp_path: Path
 ) -> None:
     """A payment that was authorized has no capture moment, and the copy of it has none either."""
-    base = _base_with(
+    base = branch_base_with(
         base_snapshot,
         tmp_path,
         ["UPDATE transactions SET status = 'authorized', captured_at = NULL WHERE id = 'TX-2048'"],
@@ -466,7 +448,7 @@ def test_a_duplicate_of_a_failed_payment_is_refused_with_INVALID_STATE(
     store: BranchStore, clock, session_id: str, base_snapshot: BaseSnapshot, tmp_path: Path
 ) -> None:
     """A payment that failed is not charged twice, and the state of a record has its own code (ADR-031)."""
-    base = _base_with(base_snapshot, tmp_path, ["UPDATE transactions SET status = 'failed' WHERE id = 'TX-2048'"])
+    base = branch_base_with(base_snapshot, tmp_path, ["UPDATE transactions SET status = 'failed' WHERE id = 'TX-2048'"])
     layer = _layer_over(store, base, clock)
     branch = layer.fork(session_id, "S01").branch
 
@@ -482,7 +464,7 @@ def test_the_refusal_of_the_state_of_a_record_writes_nothing(
     store: BranchStore, clock, session_id: str, base_snapshot: BaseSnapshot, tmp_path: Path
 ) -> None:
     """A refused command never appends an event and never moves the branch (SC-007)."""
-    base = _base_with(base_snapshot, tmp_path, ["UPDATE transactions SET status = 'failed' WHERE id = 'TX-2048'"])
+    base = branch_base_with(base_snapshot, tmp_path, ["UPDATE transactions SET status = 'failed' WHERE id = 'TX-2048'"])
     layer = _layer_over(store, base, clock)
     branch = layer.fork(session_id, "S01").branch
     before = layer.status(session_id, branch.branch_id)

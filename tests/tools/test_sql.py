@@ -1,21 +1,21 @@
 """`query_ledger`: the scripted model writes the SQL, the guard checks it, the database answers.
 
-The database comes from `build_ledger` with the committed sample (the same one the simulator builds), in a
-temporary folder, so the test does not depend on `data/ledger.db` existing. No test uses the network.
+The database comes from `build_sample_ledger` with the committed sample (the same one the simulator builds), in a
+temporary folder, so the test does not depend on `data/ledger.ref.json` existing. Queries use local PostgreSQL.
 """
 
 from __future__ import annotations
 
 import re
-import sqlite3
 import time
 from pathlib import Path
 
 import pytest
+from psycopg import errors
 
+from ledgerlens.classic_store import open_projection
+from ledgerlens.eval.dataset import build_sample_ledger
 from ledgerlens.offline import ScriptedChatModel
-from ledgerlens.sim.config import SimConfig
-from ledgerlens.sim.pipeline import build_ledger
 from ledgerlens.tools.sql import build_query_ledger_tool, open_readonly
 
 EVIDENCE = re.compile(r"^(sql|api|policy|fx|calc|case):.+$")
@@ -23,14 +23,21 @@ EVIDENCE = re.compile(r"^(sql|api|policy|fx|calc|case):.+$")
 
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    path = tmp_path_factory.mktemp("ledger") / "ledger.db"
-    build_ledger(SimConfig(source="sample"), path).conn.close()
-    return path
+    path = tmp_path_factory.mktemp("ledger") / "ledger.ref.json"
+    return build_sample_ledger(path)
 
 
 def tool_with(script: list[str], db: Path, **kwargs):
     model = ScriptedChatModel(script=script)
     return build_query_ledger_tool(model, db_path=db, **kwargs), model
+
+
+def test_postgres_dates_are_json_values(ledger_db: Path) -> None:
+    sql = "SELECT CAST('2026-10-20' AS DATE), CAST('2026-10-20 15:30:00' AS TIMESTAMP)"
+    tool, _ = tool_with([sql], ledger_db)
+    result = tool.invoke({"question": "TX-2048", "max_rows": 1})
+    assert result["ok"]
+    assert result["data"]["rows"] == [["2026-10-20", "2026-10-20T15:30:00"]]
 
 
 def assert_envelope(result: dict) -> None:
@@ -150,7 +157,7 @@ def test_an_update_is_rejected_and_nothing_changes(ledger_db: Path) -> None:
     assert_envelope(result)
     assert result["error"]["code"] == "SQL_REJECTED" and result["error"]["retryable"] is True
     assert "not_select" in result["error"]["message"]
-    with sqlite3.connect(ledger_db) as conn:
+    with open_projection(ledger_db) as conn:
         assert conn.execute("SELECT status FROM transactions WHERE id = 'TX-2048'").fetchone() == ("refunded",)
 
 
@@ -158,7 +165,7 @@ def test_an_update_is_rejected_and_nothing_changes(ledger_db: Path) -> None:
     ("sql", "rule"),
     [
         ("SELECT * FROM events", "table_not_allowed"),
-        ("SELECT load_extension('x')", "function_not_allowed"),
+        ("SELECT version()", "function_not_allowed"),
         ("SELECT 1; DROP TABLE refunds", "multiple_statements"),
     ],
 )
@@ -178,10 +185,11 @@ def test_a_rejected_statement_is_logged_with_its_reason(ledger_db: Path, caplog:
 def test_the_connection_is_read_only(ledger_db: Path) -> None:
     conn = open_readonly(ledger_db)
     try:
-        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+        assert conn.read_only is True
+        with pytest.raises(errors.ObjectNotInPrerequisiteState, match="cannot insert into view"), conn.transaction():
             conn.execute("INSERT INTO merchants (id) VALUES ('M-99')")
-        with pytest.raises(sqlite3.OperationalError, match="readonly"):
-            conn.execute("DROP TABLE refunds")
+        with pytest.raises((errors.ReadOnlySqlTransaction, errors.InsufficientPrivilege)), conn.transaction():
+            conn.execute("DROP VIEW refunds")
     finally:
         conn.close()
 
@@ -196,10 +204,10 @@ def test_a_slow_query_hits_the_time_limit(ledger_db: Path) -> None:
 
 
 def test_a_missing_database_is_unavailable(tmp_path: Path) -> None:
-    tool, _ = tool_with(["SELECT 1 FROM merchants"], tmp_path / "no-such.db")
+    tool, _ = tool_with(["SELECT 1 FROM merchants"], tmp_path / "missing.ref.json")
     error = tool.invoke({"question": "any merchant"})["error"]
     assert error["code"] == "DB_UNAVAILABLE" and error["retryable"] is False
-    assert not (tmp_path / "no-such.db").exists()  # opening for reading does not create the file
+    assert not (tmp_path / "missing.ref.json").exists()  # opening for reading does not create the file
 
 
 # --- generation and repair --------------------------------------------------------------------
@@ -216,7 +224,7 @@ def test_text_without_sql_gets_one_repair(ledger_db: Path) -> None:
 def test_a_database_error_is_repaired_once_with_its_message(ledger_db: Path) -> None:
     tool, model = tool_with(["SELECT nope FROM merchants", "SELECT id FROM merchants LIMIT 1"], ledger_db)
     assert tool.invoke({"question": "one merchant"})["ok"] is True
-    assert "no such column" in "\n".join(str(m.content) for m in model.calls[1])
+    assert 'column "nope" does not exist' in "\n".join(str(m.content) for m in model.calls[1])
 
 
 def test_two_failed_generations_end_as_generation_failed(ledger_db: Path) -> None:

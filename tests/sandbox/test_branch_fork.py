@@ -28,7 +28,7 @@ from ledgerlens.sandbox.store import (
 
 BRANCH_ID = re.compile(r"^sb_[0-9a-f]{24}$")
 SCENARIOS_PATH = Path(__file__).resolve().parents[2] / "data" / "scenarios.json"
-PUBLISHED_LEDGER_PATH = Path(__file__).resolve().parents[2] / "data" / "ledger.db"
+PUBLISHED_LEDGER_PATH = Path(__file__).resolve().parents[2] / "data" / "ledger.ref.json"
 
 
 def _sha256(path: Path) -> str | None:
@@ -40,7 +40,7 @@ def _published_hashes() -> dict[str, str | None]:
     """The hashes of the published artifacts: the manifest of the scenarios and the published ledger."""
     return {
         "scenarios.json": _sha256(SCENARIOS_PATH),
-        "ledger.db": _sha256(PUBLISHED_LEDGER_PATH),
+        "ledger.ref.json": _sha256(PUBLISHED_LEDGER_PATH),
     }
 
 
@@ -192,7 +192,7 @@ def test_the_published_artifacts_are_unchanged_by_the_forks(
 
 def test_the_published_artifacts_have_a_hash_before_and_after_the_forks(published_digests: dict) -> None:
     assert published_digests["scenarios.json"]
-    assert published_digests["ledger.db"] or not PUBLISHED_LEDGER_PATH.exists()
+    assert published_digests[PUBLISHED_LEDGER_PATH.name]
 
 
 # --- the owner is a session identifier and nothing else ---------------------------------------------

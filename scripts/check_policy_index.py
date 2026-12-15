@@ -17,7 +17,11 @@ __all__ = ["check", "main"]
 
 DEFAULT_POLICIES = PROJECT_ROOT / "data" / "policies"
 INDEX_ROOT = PROJECT_ROOT / "data" / "index"
-DEFAULT_INDEXES = (INDEX_ROOT / "policies_openai", INDEX_ROOT / "policies_offline")
+DEFAULT_INDEXES = (
+    INDEX_ROOT / "policies_openai",
+    INDEX_ROOT / "policies_offline",
+    INDEX_ROOT / "policies_fastembed",
+)
 BUILD_HINT = "rebuild the index with the matching embedding provider"
 
 
@@ -70,7 +74,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """The entry point of the check. The exit code is the answer."""
     parser = argparse.ArgumentParser(description="Checks the committed policy index against the policies on the disk.")
     parser.add_argument("--policies", default=str(DEFAULT_POLICIES), help="the folder with the policy .md files")
-    parser.add_argument("--index", type=Path, help="check only this folder (default: both shipped indexes)")
+    parser.add_argument("--index", type=Path, help="check only this folder (default: all shipped indexes)")
     args = parser.parse_args(argv)
 
     indexes = (args.index,) if args.index else DEFAULT_INDEXES

@@ -1,4 +1,4 @@
-"""Browse local investigation artifacts so recorded results can be inspected offline."""
+"""Display recordings from PostgreSQL alongside published investigation artifacts."""
 
 import ast
 import json
@@ -7,7 +7,11 @@ from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
+import psycopg
 import streamlit as st
+
+from ledgerlens.replay.bundle import EVENTS_FILE, MANIFEST_FILE, BundleError
+from ledgerlens.replay.postgres import StoredRecording, validated_recording
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
@@ -27,6 +31,8 @@ MODULES = {
 def _artifact_errors():
     try:
         yield
+    except (BundleError, psycopg.Error):
+        st.error("Could not load this recording from PostgreSQL. Check the connection and the published catalog.")
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         st.error("The selected artifact is missing or unreadable. Check the files in this installation.")
 
@@ -53,11 +59,20 @@ VERDICT_LABELS = {
 }
 
 
-def _events(catalog, scenario):
-    if catalog not in CATALOG_LABELS or not re.fullmatch(r"S[0-9]+", scenario):
+def _recordings(catalog):
+    if catalog not in CATALOG_LABELS:
         raise ValueError("Unknown recording")
-    bundle = SITE / catalog / scenario.lower()
-    return bundle, [json.loads(line) for line in (bundle / "events.jsonl").read_bytes().splitlines()]
+    return {row["id"]: row for row in _read(SITE / catalog / "index.json")}
+
+
+def _recording(catalog, scenario, record):
+    if not re.fullmatch(r"S[0-9]+", scenario) or record["bundle_path"] != scenario.lower():
+        raise ValueError("Unknown recording")
+    manifest, files = validated_recording(StoredRecording(record["bundle_digest"]))
+    if manifest.scenario != scenario or manifest.run_id != f"{catalog}-{scenario.lower()}":
+        raise BundleError("the recording does not match the selected catalog entry")
+    events = [json.loads(line) for line in files[EVENTS_FILE].splitlines() if line.strip()]
+    return files, events
 
 
 def _tool_results(events):
@@ -98,11 +113,12 @@ def render_replay():
     left, right = st.columns(2)
     catalog = CATALOGS[left.radio("Recording", CATALOGS.keys(), horizontal=True, key="recording_kind")]
     with _artifact_errors():
-        records = {row["id"]: row for row in _read(SITE / catalog / "index.json")}
+        records = _recordings(catalog)
         scenario = right.selectbox("Scenario", records.keys(), key="recording_scenario")
         st.session_state["last_recording"] = (catalog, scenario)
         record = records[scenario]
-        bundle, events = _events(catalog, scenario)
+        files, events = _recording(catalog, scenario, record)
+        bundle = SITE / catalog / record["bundle_path"]
         result = events[-1]["payload"].get("outputs") or {}
         st.subheader(record["question"])
         st.write(result.get("answer") or "This recording has no final answer.")
@@ -131,6 +147,10 @@ def render_replay():
             st.json(_read(bundle / "ledger.json"), expanded=True)
         with st.expander("Recording provenance", expanded=True):
             st.json(_read(bundle / "provenance.json"), expanded=True)
+            st.json(json.loads(files[MANIFEST_FILE]))
+            st.download_button(
+                "Download recording manifest", files[MANIFEST_FILE], file_name=MANIFEST_FILE, mime="application/json"
+            )
         with st.expander("Event timeline", expanded=True):
             by_sequence = {event["seq"]: event for event in events}
 
@@ -148,7 +168,9 @@ def render_replay():
             selected = st.selectbox("Trace event", by_sequence.keys(), format_func=event_label, key=trace_key)
             history[trace_key] = selected
             st.json(by_sequence[selected])
-            _download(bundle / "events.jsonl", "Download recorded events", "application/x-ndjson")
+            st.download_button(
+                "Download recorded events", files[EVENTS_FILE], file_name=EVENTS_FILE, mime="application/x-ndjson"
+            )
 
 
 def render_evaluation(*, embedded=False):
@@ -231,7 +253,8 @@ def render_proof(*, embedded=False):
             raise ValueError("Invalid proof ID")
         path = SITE / "proof" / f"{digest}.json"
         artifact = _read(path)
-        _, events = _events(*selected)
+        catalog, scenario = selected
+        _, events = _recording(catalog, scenario, _recordings(catalog)[scenario])
         verifier = [
             e["payload"]["outputs"]
             for e in events

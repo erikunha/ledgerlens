@@ -61,6 +61,11 @@ def test_the_file_name_counts_like_a_line():
     assert _hits("docs/the-" + "note" + "book.md", "clean english\n")
 
 
+def test_binary_filenames_and_lowercase_project_slugs_are_scanned():
+    assert _guard_report({"docs/enun" + "ciado.pdf": b"%PDF-1.7\n%\xff"})
+    assert _hits("docs/x.md", "project = ledgerlens-" + "m" + "ba")
+
+
 def test_the_id_exemption_is_only_for_the_prd():
     """The local plan ids are refused everywhere except in the PRD file that defines its own id space."""
     prd = "docs/02-PRD-AND-DEFINITION-OF-DONE.md"
@@ -68,3 +73,12 @@ def test_the_id_exemption_is_only_for_the_prd():
     line = "the task T" + "101 of the plan"
     assert not _hits(prd, line + "\n")
     assert _hits(other, line + "\n")
+
+
+def test_design_import_preserves_the_external_agents_package():
+    """Collecting the import guard must not shadow the orchestration SDK with test helpers."""
+    import importlib.util
+
+    assert str(ROOT / "tests") not in sys.path[:1]
+    module = importlib.util.find_spec("agents")
+    assert module is None or not Path(module.origin).is_relative_to(ROOT / "tests")

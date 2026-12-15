@@ -12,7 +12,7 @@ An agent here is a language model inside a loop that decides, observes and decid
 | System message | a prompt in the PTCF format (Persona, Task, Context, Format), with examples and the plan format | `ledgerlens/prompts/system.py` |
 | Memory | short term (session messages, with trimming and summary) and long term (past cases in FAISS) | `ledgerlens/memory/` |
 | Tools | `query_ledger`, `get_ledger_record`, `search_policies`, `get_reference_fx`, `calculate`, `recall_cases` | `ledgerlens/tools/` |
-| Knowledge base | eight policy documents, indexed once in FAISS, and the transaction database | `data/policies/`, `data/index/`, `data/ledger.db` |
+| Knowledge base | eight policy documents, indexed once in FAISS, and the transaction database | `data/policies/`, `data/index/`, `data/ledger.ref.json` |
 
 The five blocks form a loop: the model reads the system message and the memory, picks a tool, receives the result and decides again, until it can answer.
 
@@ -22,7 +22,7 @@ flowchart LR
   MEM["Memory<br/>session and past cases"] --> LLM
   LLM{{"Language model<br/>decides the next step"}} -->|"calls"| TOOLS["Tools<br/>SQL, API, policy, exchange rate, calculation"]
   TOOLS -->|"observation"| LLM
-  KB[("Knowledge base<br/>policies in FAISS, ledger in SQLite")] --> TOOLS
+  KB[("Knowledge base<br/>policies in FAISS, ledger in Supabase PostgreSQL")] --> TOOLS
   LLM -->|"when it has evidence"| ANS["Answer"]
 ```
 
@@ -50,7 +50,8 @@ flowchart TB
   O --> W["Case writer"]
   W --> LT[("Cases: FAISS")]
   T6 --> LT
-  S --> H[("History: SQLite")]
+  S -->|Classic Streamlit portal| MCHAT["Conversation in session memory"]
+  A -->|AgentExecutor chat| H[("ledgerlens_chat in Supabase PostgreSQL")]
   CB["Callbacks: JSON logs"] -.-> A
   LS["LangSmith: traces and experiments"] -.-> A
 ```
@@ -64,9 +65,9 @@ flowchart TB
 
 The statement itself comes from read-only, parameterized queries in the same module (`account_statement`). What the page shows about each turn (lines read, verdict counts) and the offline scripts of the planted questions, including a scripted triage (`offline_triage`), are in `ledgerlens/demo.py`.
 
-**The agent trace in each answer.** While the agent works, the assistant's message shows the investigation's run tree, like LangSmith's, drawn live in an `st.status`. It comes from `investigate(..., on_event=...)`: `ledgerlens/observability/trace.py` knows nothing about the screen and emits a `Span` when each run starts and again when it ends (`run_id`, `parent_run_id`, `name`, `run_type`, `start_time`, `end_time`, `latency_ms`, `inputs`, `outputs`, `error`, `metadata` with the model and the tokens). A `BaseCallbackHandler` passed in the config of the triage and agent calls turns LangChain runs into spans; LangGraph's internal runs, tagged `langsmith:hidden`, are left out. The integrator opens spans of its own for what is not a LangChain run: the root `investigate`, the plan's single follow-up (`plan_followup`), verification with one child per claim, escalation and saving the case. Without `on_event` no callback is added and the result is the same; `investigate_with_executor` emits the same tree. Inputs and outputs go through `compact`, which cuts long lists and texts and erases API keys.
+**Show the agent trace** is off by default. Turn it on to see the run tree, citations and ledger records for a scripted investigation. The tree appears live in `st.status` while the agent works. It comes from `investigate(..., on_event=...)`: `ledgerlens/observability/trace.py` knows nothing about the screen and emits a `Span` when each run starts and again when it ends (`run_id`, `parent_run_id`, `name`, `run_type`, `start_time`, `end_time`, `latency_ms`, `inputs`, `outputs`, `error`, `metadata` with the model and the tokens). A `BaseCallbackHandler` passed in the config of the triage and agent calls turns LangChain runs into spans; LangGraph's internal runs, tagged `langsmith:hidden`, are left out. The integrator opens spans of its own for what is not a LangChain run: the root `investigate`, the plan's single follow-up (`plan_followup`), verification with one child per claim, escalation and saving the case. Without `on_event` no callback is added and the result is the same; `investigate_with_executor` emits the same tree. Inputs and outputs go through `compact`, which cuts long lists and texts and erases API keys.
 
-Each node shows `run_type · name · latency · tokens`, the generated SQL in view and the span's JSON collapsed; an error shows in red. At the end the block collapses into a one-line summary ("Checked 4 sources in 6.2 s: 3 claims supported, 1 without evidence"), and the spans are stored with the message, so the trace still opens from the history. The tools run in the graph executor's threads and Streamlit only draws on the page's thread, so the investigation runs in a thread of its own and the page draws the spans that arrive on a queue. The answer does not stream token by token, because the verifier reads the whole answer and may rewrite it; it appears finished, below the trace. With LangChain tracing on in the process, links to the runs in LangSmith appear under the summary. The switch **Show the agent trace** (on by default) hides the trace and the citations, so the answer reads as a support reply.
+Each node shows `run_type · name · latency · tokens`, the generated SQL in view and the span's JSON collapsed; an error shows in red. When the run ends, the block shows a one-line summary. The app keeps the spans with the message, so turning on the trace also reveals evidence for earlier scripted answers. The tools run in the graph executor's threads and Streamlit only draws on the page's thread, so the investigation runs in a thread of its own and the page draws the spans that arrive on a queue. The answer does not stream token by token, because the verifier reads the whole answer and may rewrite it; it appears finished, below the trace. With LangChain tracing on in the process, links to the runs in LangSmith appear under the summary. With the trace off, the app shows a support reply and keeps the evidence with the turn.
 
 ```mermaid
 flowchart TD
@@ -94,9 +95,15 @@ sequenceDiagram
   W->>A: question, thread_id and account context
   A-->>W: spans, one by one, as each run starts and ends
   W-->>UI: spans on the queue
-  UI-->>P: live trace in st.status
+  opt Show the agent trace is enabled
+    UI-->>P: live trace in st.status
+  end
   A-->>W: verified InvestigationResult
-  UI-->>P: one-line summary, then the answer with citations and the ledger records read
+  alt Show the agent trace is enabled
+    UI-->>P: trace summary, answer, citations and ledger records read
+  else Default view
+    UI-->>P: support reply
+  end
 ```
 
 ## 2. Agent type and maturity level
@@ -222,7 +229,6 @@ flowchart LR
     PR["Procedural: prompts, examples, tool descriptions (code)"]
   end
   WM -->|"writes if everything is supported"| EP
-  WM -->|"writes a durable fact"| SE
   EP -->|"recall_cases"| WM
   SE -->|"recall_cases, search_policies"| WM
   PR -->|"loaded into the prompt"| WM
@@ -323,7 +329,7 @@ The live mode is a facade of its own (`ledgerlens/api/byok.py`, `create_app`), w
 | `POST /v1/live-runs/{run_id}/cancel` | the end of a run, and whether the cancellation was a best effort |
 | `GET /v1/live-runs/{run_id}/cost` | what the run consumed, with the two costs apart |
 
-The route of the run never accepts a raw key: its body identifies the credential by its handle alongside the case, question and run limits, and it is checked against the published contract `specs/003-r3-bring-your-own-key/contracts/live-run-request.schema.json` before the route reads anything. A run of another session is refused with the answer of a run that does not exist (`_own_run`), and a handle of another session is refused with the answer of a handle that never existed.
+The live run route accepts a credential handle, the case, the question and the run limits. It validates the body against the published schema shipped at `ledgerlens/api/contracts/live-run-request.schema.json`. A run or handle from another session gets the same response as an unknown run or handle.
 
 The repository serves the demo with the wired application of the demo (`ledgerlens/api/wiring.py`, `build_wired_app`) and the console script `ledgerlens-demo`, and the command is one: `uv run ledgerlens-demo --port 8010`. The wired application mounts the two routers of the demo in one application over one session issuer, one store of branches, one base resolver, one branch layer, one vault of the credentials and one runtime folder, so the visitor is one visitor over the two facades (the section [the wired application](#75-the-wired-application-of-the-demo) says how).
 
@@ -345,7 +351,8 @@ stateDiagram-v2
   Received --> HandleActive: the vault answers with an opaque handle
   HandleActive --> RunReserved: the route of the run takes the handle
   RunReserved --> RunInProgress: the coordinator holds the secret of the run
-  RunInProgress --> Gone: the run ends and releases the secret
+  RunInProgress --> RunSecretReleased: the run ends and drops its copy
+  RunSecretReleased --> [*]
   HandleActive --> Gone: the visitor forgets it
   HandleActive --> Gone: the session ends
   HandleActive --> Gone: the time to live passes
@@ -393,13 +400,17 @@ sequenceDiagram
   participant Pr as Provider
   Vi->>Fa: POST /v1/live-runs with the handle and the caps
   Fa->>Co: start(plan)
+  Fa-->>Vi: 201 with run ID and initial status
   Co->>Bu: reserve_model_call (the calls and the tokens)
   Co->>Bu: the guard of the money (the worst case of the run)
   Bu-->>Co: the call is allowed
   Co->>Pr: the call, with the key of the run
   Pr-->>Co: the answer and the tokens it counted
   Co->>Bu: record_model_usage (the observed tokens)
-  Co-->>Vi: the answer, the trace and the cost report
+  Vi->>Fa: GET run, events or cost
+  Fa->>Co: Read the requested run data
+  Co-->>Fa: Result, events or cost report
+  Fa-->>Vi: Return the requested data
 ```
 
 Four rules hold the budget:
@@ -415,15 +426,15 @@ Every run carries the mode `live_agent`, and a replay is never labelled live. Wh
 
 ### 7.4 The ledger of the visitor
 
-The run reads the ledger of the visitor and never the ledger of the configuration. The branch is forked in the sandbox, the branch layer materializes its state in a file of the run, and the tools of the agent read that file. The file holds the rows of the account of the visitor and the counterparties of the transactions of that account, and no row of another account, so the name of a third party is on the disk of the server for the length of the run and the file goes away when the run ends. The ledger of the configuration, which holds the rows of every account of the repository, is never read by the live path ([ADR-038](decisions/ADR-038-the-live-run-reads-the-ledger-of-the-branch-of-the-visitor.md)).
+The live run reads the account and counterparties from the selected branch revision. Each run owns a private reference to the verified projection in process memory. The reference file contains an opaque identifier. Each SQL reader loads the rows into temporary tables on its own PostgreSQL connection. [Private run lifecycle](decisions/ADR-038-the-live-run-reads-the-ledger-of-the-branch-of-the-visitor.md).
 
 | Step | What happens | Where it is held |
 |---|---|---|
 | The request names the branch | The body carries the id of the branch, the revision it is at and the account of the branch, and the route reads them before the run starts | `LiveRunRequest` in `ledgerlens/api/byok.py` |
 | The branch layer resolves it | The ownership of the branch, its expiry, the account, the revision and the proof of its own state, in that order. No provider is called before every one of them passed, so a refused run spends no money of the visitor | `BranchLayer.ledger_view` in `ledgerlens/sandbox/branch.py` |
-| The state is materialized | A copy of the projected connection of the branch, in a file of the run. The file holds the rows of the account of the branch and the counterparties of the transactions of that account, and no row of another account. The file is written only when every check passed, so a refused branch leaves no file behind | `materialize` in `ledgerlens/sandbox/ledger_view.py` |
-| The agent reads that file | The case of the demo takes the path of the view of the plan and gives it to the tools of the agent. A run with no ledger of the visitor is a refusal and never a fallback | `DemoCase._options_of_the_run` in `ledgerlens/api/live_case.py` |
-| The file goes away | The run removes the file of the ledger and the folder that holds it when it ends, on every path | `_remove_the_ledger_of_the_run` in `ledgerlens/api/live_run.py` |
+| The run acquires its projection | A verified revision stays available to this run through a private identifier. The reference file contains only its format and identifier. | `materialize` in `ledgerlens/sandbox/ledger_view.py` |
+| A tool reads the projection | Each reader loads the account and its counterparties into its own PostgreSQL session. An expired identifier causes the read to fail. | `open_projection` in `ledgerlens/classic_store.py` |
+| The run ends | The coordinator releases this run’s identifier and removes the reference file. Other runs on the same branch keep their own identifiers. | `remove_the_ledger_of_the_run` in `ledgerlens/api/live_run.py` |
 | The trace names the ledger | The first event of the run carries the branch, the revision and the canonical hash of the state that was read | the payload of `run.started` in `ledgerlens/api/live_run.py` |
 
 ```mermaid
@@ -437,7 +448,8 @@ sequenceDiagram
   Fa->>Br: ledger_view(session, branch, account, revision)
   Br-->>Fa: the view (the path, the revision, the hash)
   Fa->>Ca: the run, with the view in the plan
-  Ca->>To: the tools read the file of the branch
+  Ca->>To: Open the private reference
+  To->>To: Load the revision into PostgreSQL temporary tables
   To-->>Ca: the rows of the account and its counterparties
 ```
 

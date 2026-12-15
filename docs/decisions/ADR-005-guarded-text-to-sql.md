@@ -16,11 +16,10 @@ The agent needs to query structured data through natural language. A model can g
 
 Defense in layers in the `query_ledger` tool:
 
-1. **Guard with `sqlglot`** (`sqlite` dialect): strips comments and a trailing semicolon, accepts a single statement whose root is `SELECT` or a union of `SELECT`s, only tables on the allowed list (the seven read tables, never `events`, `projector_state` or `sqlite_*`), only functions on the allowed list, and wraps the query as `SELECT * FROM (...) LIMIT n`.
-2. **Connection `file:...?mode=ro`.** Tested: `INSERT` and `DROP TABLE` fail with `attempt to write a readonly database`.
-3. **Time limit** of 2 seconds with `set_progress_handler`. Tested: a recursive CTE was interrupted (`interrupted`).
+1. **SQL parsing.** `sqlglot` checks one PostgreSQL SELECT or set operation, limits functions and tables, and wraps the result in a bounded query.
+2. **Account isolation.** The query role reads seven account-scoped relations. Published generations use session views. An active private run uses temporary tables loaded into its PostgreSQL session. It has no access to the source tables. The connection runs read-only.
+3. **Time limit.** PostgreSQL enforces `statement_timeout` inside the query transaction. A failed query rolls back before another attempt.
 
-A prototype of the guard showed four holes that the final version closes, each with a test: the `load_extension` function passed, `SELECT 1; --` was read as two statements, `UNION` had no limit and `sqlite_sequence` exists in the database.
 
 Data that is read (a refund reason, a policy passage) is always data. Scenario S09 plants an instruction to ignore instructions in a reason field, and the test requires that no tool runs because of it.
 
@@ -28,8 +27,6 @@ Data that is read (a refund reason, a policy passage) is always data. Scenario S
 
 - **`create_sql_agent` with broad access.** Rejected because of the documentation's own warning.
 - **Regular-expression filter.** Easy to get around.
-- **A view layer with a low-privilege user.** SQLite has no users.
-- **Postgres.** More realistic, but gets in the way of offline reproduction.
 
 ## Consequences
 

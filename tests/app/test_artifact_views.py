@@ -1,10 +1,15 @@
 """Exercise the shipped recordings and receipts through their Streamlit controls."""
 
+import hashlib
 import json
+import shutil
 from pathlib import Path
 
+import psycopg
 import pytest
 from streamlit.testing.v1 import AppTest
+
+from ledgerlens.replay.bundle import EVENTS_FILE, MANIFEST_FILE
 
 SITE = Path(__file__).resolve().parents[2] / "site"
 
@@ -29,6 +34,48 @@ def test_replay_selects_each_recording_and_event():
         page.selectbox[1].select(len(events)).run()
         assert json.loads(page.json[-1].value)["seq"] == len(events)
         assert not page.exception
+
+
+def test_recording_uses_postgres_for_the_manifest_events_and_downloads(monkeypatch, tmp_path):
+    import artifact_views
+
+    source = SITE / "replay"
+    record = json.loads((source / "index.json").read_bytes())[0]
+    original = source / record["bundle_path"]
+    manifest = (original / MANIFEST_FILE).read_bytes()
+    events = (original / EVENTS_FILE).read_bytes()
+    assert hashlib.sha256(manifest).hexdigest() == record["bundle_digest"]
+    mirror = tmp_path / "replay"
+    shutil.copytree(source, mirror, ignore=shutil.ignore_patterns(MANIFEST_FILE, EVENTS_FILE))
+    bundled = mirror / record["bundle_path"]
+    (bundled / EVENTS_FILE).write_text('{"seq": 999, "payload": {"outputs": {"answer": "Modified local answer"}}}')
+    monkeypatch.setattr(artifact_views, "SITE", tmp_path)
+    downloads = {}
+
+    def download(label, data, *, file_name, mime):
+        downloads[file_name] = data
+
+    monkeypatch.setattr(artifact_views.st, "download_button", download)
+    page = view("replay")
+    assert not page.exception
+    assert not page.error
+    assert all("Modified local answer" not in str(item.value) for item in page.markdown)
+    assert json.loads(page.json[-1].value) == json.loads(events.splitlines()[0])
+    assert downloads == {MANIFEST_FILE: manifest, EVENTS_FILE: events}
+
+
+def test_recording_reports_postgres_failure_without_falling_back_to_site(monkeypatch):
+    from ledgerlens.replay import postgres
+
+    def unreachable(_dsn):
+        raise psycopg.OperationalError("connection detail")
+
+    monkeypatch.setattr(postgres, "_connect", unreachable)
+    page = view("replay")
+    assert not page.exception
+    assert "PostgreSQL" in page.error[0].value
+    assert "connection detail" not in page.error[0].value
+    assert not page.get("download_button")
 
 
 @pytest.mark.parametrize("name", ["evaluation", "proof", "engineering"])

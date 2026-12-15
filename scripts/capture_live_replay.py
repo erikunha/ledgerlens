@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Captures the replay bundle of a scenario with a real model, in a real execution.
 
+The manifest records the versioned digest of the scoped PostgreSQL ledger generation.
+
 Why it exists: the catalog the site publishes holds the recordings of the scripted model, and that is a
 reproducible proof of what the product does. It is not the product: a real model reads the ledger, asks the
 reference source and writes its own answer, and nothing in the repository recorded that. This script records it, and
@@ -68,17 +70,17 @@ from ledgerlens.agents.routing import (  # noqa: E402
 )
 from ledgerlens.api.accounts import scoped_ledger  # noqa: E402
 from ledgerlens.byok.registry import ALLOWLIST, profiles_by_name  # noqa: E402
+from ledgerlens.classic_store import projection_digest  # noqa: E402
 from ledgerlens.config import get_chat_model, get_settings, model_cascade  # noqa: E402
 from ledgerlens.memory.long_term import CaseMemory, scenario_case_id  # noqa: E402
 from ledgerlens.observability.trace_event import InMemoryTraceSink, TraceEventStream  # noqa: E402
-from ledgerlens.replay.bundle import bundle_digest, write_bundle  # noqa: E402
+from ledgerlens.replay.bundle import POSTGRES_SNAPSHOT_KIND, bundle_digest, write_bundle  # noqa: E402
 from ledgerlens.replay.capture import (  # noqa: E402  (the path is set up before the import)
     CaptureError,
     account_that_holds,
     code_sha,
     ensure_clean_tree,
     planted_question,
-    sha256_of,
 )
 from ledgerlens.run_context import POLICY_VERSION, SHIPPED_RUN_BUDGET, RunContext  # noqa: E402
 from ledgerlens.sim.config import SimConfig  # noqa: E402
@@ -178,11 +180,11 @@ def capture(scenario_id: str, catalog: Path, root: Path = ROOT) -> Path:
 
     with tempfile.TemporaryDirectory(prefix="ledgerlens_live_replay_") as work:
         work_root = Path(work)
-        base = work_root / "ledger.db"
+        base = work_root / "ledger.json"
         build_ledger(SimConfig(source="sample"), base).conn.close()
         account_id = account_that_holds(manifest, scenario_id, base, work_root)
-        account_db = scoped_ledger(base, account_id, work_root / "account.db")
-        snapshot = sha256_of(account_db)
+        account_db = scoped_ledger(base, account_id, work_root / "account.json")
+        snapshot = projection_digest(account_db)
 
         run_id = f"replay-real-{scenario_id.lower()}"
         # The context declares the live mode, and the mode is only held down when the machine is offline. The
@@ -223,6 +225,7 @@ def capture(scenario_id: str, catalog: Path, root: Path = ROOT) -> Path:
             events,
             scenario=scenario_id,
             snapshot_sha256=snapshot,
+            snapshot_sha256_kind=POSTGRES_SNAPSHOT_KIND,
             note=(
                 f"Real execution of the scenario {scenario_id}, account {account_id}, with the model {profile} and "
                 "the live reference rate. The work was split by the task: the triage and the rewrite of the search "

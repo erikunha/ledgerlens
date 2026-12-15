@@ -103,8 +103,8 @@ sentence: one says the vector space changed, the other says the corpus changed.
 
 ### 4. The gate refuses a repository whose index does not match its policies
 
-The Python gate runs `scripts/check_policy_index.py` against `data/index/policies_openai/` and
-`data/index/policies_offline/` by default.
+By default, the Python gate runs `scripts/check_policy_index.py` against the three shipped indexes
+under `data/index/`: `policies_openai/`, `policies_offline/` and `policies_fastembed/`.
 The checker compares the policy corpus with `corpus_sha256` in `index_meta.json`. It then reads
 `index.faiss` and `index.pkl` as bytes and checks both against `artifact_sha256` in the same manifest.
 A missing or modified file fails the gate. The check runs offline without deserializing the index.

@@ -3,9 +3,8 @@ and a refund for an unknown transaction fails in strict mode."""
 
 from __future__ import annotations
 
-import sqlite3
-
 import pytest
+from psycopg import Connection, DatabaseError
 
 from ledgerlens.sim.events import Event
 from ledgerlens.sim.projector import (
@@ -200,7 +199,7 @@ def story() -> list[Event]:
     ]
 
 
-def fresh() -> tuple[sqlite3.Connection, Projector]:
+def fresh() -> tuple[Connection, Projector]:
     conn = create_database(":memory:")
     return conn, Projector(conn)
 
@@ -302,7 +301,7 @@ def test_update_and_delete_on_events_abort(statement):
     conn, projector = fresh()
     projector.ingest(story())
 
-    with pytest.raises(sqlite3.DatabaseError, match="append-only"):
+    with pytest.raises(DatabaseError, match="append-only"), conn.transaction():
         conn.execute(statement)
     assert conn.execute("SELECT count(*) FROM events").fetchone()[0] == len(story())
 

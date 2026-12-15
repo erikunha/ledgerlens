@@ -19,11 +19,10 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # The container of the sandbox store. The image is the one of `docker-compose.yml`, so the suite of the store
-    # runs against the same database as the local run.
-    services:
+    # Independent databases share PostgreSQL 17. The supervisor and policy tests also require pgvector.
+    services: &database_services
       postgres:
-        image: postgres:17-alpine
+        image: pgvector/pgvector:0.8.2-pg17
         env:
           POSTGRES_USER: ledgerlens
           POSTGRES_HOST_AUTH_METHOD: trust
@@ -35,27 +34,48 @@ jobs:
           --health-interval 2s
           --health-timeout 3s
           --health-retries 30
-    env:
+    env: &gate_env
       LEDGERLENS_OFFLINE: "1"
       LEDGERLENS_SANDBOX_DATABASE_URL: postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_sandbox
+      LEDGERLENS_TEST_SANDBOX_DATABASE_URL: postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_sandbox
+      LEDGERLENS_DATABASE_URL: postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_multiagent
+      LEDGERLENS_TEST_DATABASE_URL: postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_multiagent
+      LEDGERLENS_RECORDINGS_TEST_DSN: postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_multiagent
+      LEDGERLENS_TEST_ARCHIVE_ADMIN_DSN: postgresql://ledgerlens@127.0.0.1:5433/postgres
+      LEDGERLENS_TEST_PGVECTOR_DSN: postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_vector_test
       UV_MANAGED_PYTHON: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # The frozen baseline test checks that a recorded commit is an ancestor.
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - &setup_uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          # The frozen replay hashes SQLite file bytes, including the writer version.
-          # This uv release selects the 20260610 Python build with SQLite 3.53.1.
           version: "0.11.21"
           python-version: "3.12.13"
           enable-cache: true
-      - name: Install locked dependencies
-        run: uv sync --frozen --extra dev --extra app --extra api
-      - name: Build the sample ledger
-        run: uv run python -c 'from ledgerlens.eval.dataset import build_sample_ledger; build_sample_ledger("data/ledger.db")'
-      - name: Apply the schema of the sandbox store
+      - &install_dependencies
+        name: Install locked dependencies
+        run: uv sync --frozen --extra dev --extra app --extra api --extra comparison --extra deployment
+      - &apply_sandbox_schema
+        name: Apply the schema of the sandbox store
         run: uv run python scripts/apply_sandbox_schema.py
+      - &prepare_databases
+        name: Prepare the supervisor, policy index and synthetic ledger
+        run: |
+          psql "$LEDGERLENS_SANDBOX_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN' -c 'CREATE ROLE authenticated NOLOGIN' -c 'CREATE ROLE service_role NOLOGIN' -c 'CREATE ROLE authenticator NOLOGIN'
+          createdb --maintenance-db="$LEDGERLENS_SANDBOX_DATABASE_URL" ledgerlens_multiagent
+          createdb --maintenance-db="$LEDGERLENS_SANDBOX_DATABASE_URL" ledgerlens_vector_test
+          for migration in supabase/migrations/*.sql; do
+            psql "$LEDGERLENS_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
+          done
+          uv run python -m ledgerlens.multiagent.runtime_db
+      - &prepare_catalogs
+        name: Prepare the sample and the published recordings
+        run: |
+          uv run python -c 'from ledgerlens.eval.dataset import build_sample_ledger; build_sample_ledger("data/ledger.ref.json")'
+          uv run python -m scripts.seed_recording_snapshots
+          uv run python -m scripts.replay_store sync
       - name: Gate (ruff, pytest offline)
         run: bash scripts/gate.sh
       # The recovery of a run is exercised on every run of the continuous integration: the fault injection
@@ -66,16 +86,14 @@ jobs:
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services: *database_services
+    env: *gate_env
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          # The frozen replay hashes SQLite file bytes, including the writer version.
-          # This uv release selects the 20260610 Python build with SQLite 3.53.1.
-          version: "0.11.21"
-          python-version: "3.12.13"
-          enable-cache: true
-      - name: Install locked dependencies
-        run: uv sync --frozen --extra dev --extra app --extra api
+      - *setup_uv
+      - *install_dependencies
+      - *apply_sandbox_schema
+      - *prepare_databases
+      - *prepare_catalogs
       - name: Streamlit frontend
         run: bash scripts/gate_web.sh

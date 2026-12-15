@@ -11,7 +11,7 @@ Status: accepted. Date: 2026-11-21.
 ## Context
 
 The contract of the live run already asks for the branch of the visitor. The request schema requires `sandbox_id`,
-`account_id` and `expected_revision` (`specs/003-r3-bring-your-own-key/contracts/live-run-request.schema.json`), and the
+`account_id` and `expected_revision` (`ledgerlens/api/contracts/live-run-request.schema.json`), and the
 plan of the run carries them (`ledgerlens/api/byok.py`). The branch of the visitor is the only artifact that holds the
 records of one visitor: the base is the account scoped copy that the resolver cuts and caches
 (`ledgerlens/sandbox/snapshot.py`), and the branch is that base with the events of the visitor applied
@@ -35,7 +35,7 @@ Two candidate designs were examined.
 **(a) The live run reads the branch through the branch layer.** The branch is the truth of the visitor, the ownership
 check and the proof of the state already live there, and a live run that answers about a ledger other than the one on
 the screen would contradict the sandbox in front of the same visitor. It costs a dependency of the live application,
-one public method on the branch layer and one file per run.
+one public method on the branch layer and one ledger reference file per run.
 
 **(b) The live run cuts its own scoped copy from the base**, the way the resolver does. It is cheap, and it is honest
 about the account, but it is a second truth about the visitor: the visitor sees their own mutations in the sandbox and
@@ -44,9 +44,8 @@ decoration.
 
 Two obstacles stand in the way of (a), and the decision has to answer both.
 
-The first is the shape of the state. The projection of a branch lives in an in-memory SQLite connection
-(`ledgerlens/sandbox/projector.py`), while the tools of the agent take a path of a database file. The state has to be
-materialized before the agent can read it.
+The first is the lifetime of the projection. The branch projector applies events to temporary PostgreSQL tables
+in its own database session. The tools use separate sessions and need a snapshot with the same verified revision.
 
 The second is the session. The two facades sign their cookie with two different keys
 (`ledgerlens/api/byok.py` and `ledgerlens/api/sandbox.py`), so the same cookie yields two different session
@@ -58,11 +57,15 @@ facades are two visitors, and the wiring of one issuer for the two of them is a 
 **The live run reads the ledger of the visitor through the branch layer of the sandbox, and the branch is the only
 truth of the visitor.** The live path does not cut a second scoped copy and it does not write to the branch.
 
-**The state of the branch is materialized into a file of the run, and the file holds the rows of the account of the
-branch and the counterparties of the transactions of that account.** The counterparty of a transaction of the visitor
-is part of the story the run reads, and the name of that merchant is on the disk of the server for the length of the
-run. The file holds no row of another account, so the isolation of the visitor holds. The materialization is a copy of
-the projected connection and never a statement written by hand, and the base is only ever read.
+**Each active live run holds a separate lease for the verified branch revision.** The lease keeps the snapshot
+in the API process. Its `ledger.ref.json` holds an opaque lease ID. The SQL tool copies the seven permitted payment
+relations into temporary tables in its own Supabase PostgreSQL session and uses the restricted query role.
+
+The worker releases the snapshot at completion or failure. Admission releases unused leases, including when worker
+startup fails. An acquired reader finishes independently and its temporary tables expire with its connection.
+Canonical ledgers, account bases and replay recordings use the durable generation catalog.
+
+PostgreSQL defines the lifetime of temporary tables in its [CREATE TABLE reference](https://www.postgresql.org/docs/17/sql-createtable.html).
 
 **The branch is resolved before the first call of the provider.** A branch of another session, an expired branch, a
 branch that cannot prove its own state, an account that is not the account of the branch and a revision that moved are
@@ -93,13 +96,14 @@ In `ledgerlens/sandbox/ledger_view.py`, new:
 ```
 @dataclass(frozen=True)
 class LedgerView:
-    """The ledger of ONE visitor, materialized in a file the tools of the agent can read."""
+    """The ledger reference for one visitor and one branch revision."""
 
     path: Path
     account_id: str
     branch_id: str
     revision: int
     canonical_hash: str
+    lease: ProjectionLease | None = None
 ```
 
 and two refusals of the layer, beside the ones the layer already has:
@@ -133,19 +137,18 @@ def ledger_view(
     expected_revision: int | None = None,
     target: Path | str,
 ) -> LedgerView:
-    """The ledger of the visitor, materialized in the file of the target."""
+    """Acquire a lease for the verified branch projection and write its reference."""
 ```
 
 The method does, in this order: the ownership check (a branch of another session raises `BranchNotFound`, the same
 answer as a branch that does not exist), the expiry (`BranchExpired`), the account (`LedgerAccountMismatch`), the
 revision (`LedgerRevisionMoved` when the expected revision is not the current one), the proof of the state
-(`BranchHashMismatch`), the move of the idle deadline and only then the materialization in the target. The file is
-written only when every check passed, so a refused branch leaves no file behind.
+(`BranchHashMismatch`), the move of the idle deadline, then acquiring the lease and writing the reference. The reference
+is written only after those checks pass.
 
 The move of the idle deadline comes after the proof of the state, so a branch that cannot prove its own state is never
 touched. A live run is an activity of the visitor on the branch, exactly like a read of the status is, so the branch
-of a visitor who is looking at it does not expire under the feet of the visitor. The file of the run is a copy of the
-state, so the run itself is safe even when the cleanup job deletes the branch.
+of a visitor who is looking at it does not expire under the feet of the visitor. The run reads the leased snapshot if the cleanup job later deletes the branch.
 
 The plan of the run carries the view, so that the case and the trace can name the ledger that was read:
 
@@ -173,8 +176,8 @@ class LiveRunPlan:
 ## What it costs
 
 The live application gains a dependency (the branch layer), one public method on the branch layer, one new module in
-the sandbox, one file per run in the runtime folder that the end of the run removes, and a rule of wiring for the
-deployment.
+the sandbox, one snapshot per active run in the API process and temporary tables per reader. The deployment wires
+a shared session issuer for the two facades and uses a PostgreSQL connection that preserves session state.
 
 ## Alternatives considered
 
@@ -193,10 +196,15 @@ deployment.
 ## Consequences
 
 The answer of a live run is about the ledger that the visitor sees. The tools of the agent cannot read the rows of
-another account whatever SQL the model writes. The file of the run holds the rows of the account of the visitor and the
-counterparties of the transactions of that account, so the name of a third party is on the disk of the server for the
-length of the run, and the file goes away when the run ends. The trace names the ledger of the run, with the branch, the
-revision and the canonical hash of the state that was read. The branch layer keeps the single implementation of the
+another account whatever SQL the model writes. The snapshot holds the rows of the visitor's account and its transaction counterparties. The run reference
+identifies its lease. The trace names the ledger of the run,
+with the branch, the revision and the canonical hash of the state that was read. The branch layer keeps the single implementation of the
 ownership and of the proof of the state, so the two facades cannot disagree about what a branch holds. The deployment
 has to wire one issuer for the two facades. A live application without a branch layer refuses the runs that name a
 branch instead of silently reading the whole ledger of the repository.
+
+## Traceability
+
+| Decision | Behavior | Source |
+|---|---|---|
+| ADR-038 | Leased branch revision and scoped SQL reads | `ledgerlens/sandbox/branch.py:988`, `ledgerlens/sandbox/ledger_view.py:78`, `ledgerlens/tools/sql.py:141` |

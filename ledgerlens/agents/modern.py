@@ -17,9 +17,9 @@ with the current equivalent beside it:
 
 - `build_tools_agent_executor`: `create_openai_tools_agent` with `AgentExecutor`. Current equivalent:
   `create_agent`, which returns a stateful graph and accepts a checkpointer.
-- `build_history_runnable`: `RunnableWithMessageHistory` over the project's SQLite history
+- `build_history_runnable`: `RunnableWithMessageHistory` over the PostgreSQL history
   (`ledgerlens/memory/history.py`). Current equivalent: the `create_agent` checkpointer, which keeps state
-  per `thread_id` inside the process; here the history lives in the file and survives a new process.
+  per `thread_id` inside the process; PostgreSQL makes the conversation available to a new process.
 """
 
 from __future__ import annotations
@@ -145,11 +145,11 @@ def build_history_runnable(
     system_prompt: str = DEFAULT_SYSTEM_PROMPT,
     max_tokens: int = DEFAULT_MAX_TOKENS,
 ) -> RunnableWithMessageHistory:
-    """Legacy demonstration: `RunnableWithMessageHistory` over the project's SQLite history.
+    """Legacy demonstration: `RunnableWithMessageHistory` over the PostgreSQL history.
 
-    Call it with `chain.invoke({"question": "..."}, {"configurable": {"session_id": "s1"}})`. Each `session_id`
-    is a conversation in the `db_path` file; a new object over the same file (or a new process) reloads
-    the conversation. This chain only talks, with no tools: the agent with tools is the `create_agent` one.
+    Call with `chain.invoke({"question": "..."}, {"configurable": {"session_id": "s1"}})`.
+    PostgreSQL stores each conversation by `session_id` and scope. The `db_path` path selects a legacy scope.
+    The agent with tools uses `create_agent`.
     """
     prompt = ChatPromptTemplate.from_messages(
         [SystemMessage(content=system_prompt), MessagesPlaceholder("history"), ("human", "{question}")]

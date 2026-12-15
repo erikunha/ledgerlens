@@ -8,17 +8,16 @@ Steps, in order, each reading its own random substream:
 4. turn invoices into events: merchants, customers, payments, cross-currency charges, refunds,
    late refund requests that get rejected, chargebacks;
 5. add the selected scenarios;
-6. project into SQLite, then close the weekly settlements from the tables;
+6. project into PostgreSQL, then close the weekly settlements from the tables;
 7. write the manifest with the ground truth read back from the database.
 
-Nothing here talks to the network. Rates come from the recorded ECB series.
+Exchange rates come from the recorded ECB series.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
@@ -27,7 +26,9 @@ from pathlib import Path
 from typing import Any
 
 from faker import Faker
+from psycopg import Connection
 
+from ledgerlens.classic_store import publish
 from ledgerlens.sim import gaps, scenarios
 from ledgerlens.sim.calendars import payout_date
 from ledgerlens.sim.config import (
@@ -80,7 +81,7 @@ def iso(value: datetime) -> str:
 
 @dataclass
 class BuildResult:
-    conn: sqlite3.Connection
+    conn: Connection
     manifest: dict[str, Any]
     source: str
     selected_invoices: list[SourceInvoice]
@@ -636,7 +637,7 @@ class _Natural:
 # -- 6. settlements ---------------------------------------------------------------------------------
 
 
-def settlement_events(conn: sqlite3.Connection, cfg: SimConfig) -> list[Event]:
+def settlement_events(conn: Connection, cfg: SimConfig) -> list[Event]:
     """Weekly Monday-to-Sunday settlements per merchant, closed before `cfg.end`, read from the tables.
 
     Only payments in the merchant's settlement currency count; a payment presented in another
@@ -649,7 +650,7 @@ def settlement_events(conn: sqlite3.Connection, cfg: SimConfig) -> list[Event]:
     rows: list[tuple[str, str, str, str, gaps.SettlementAmounts, int]] = []
     for merchant_id, currency in conn.execute("SELECT id, settlement_currency FROM merchants ORDER BY id").fetchall():
         (first,) = conn.execute(
-            "SELECT min(captured_at) FROM transactions WHERE merchant_id = ?", (merchant_id,)
+            "SELECT min(captured_at) FROM transactions WHERE merchant_id = %s", (merchant_id,)
         ).fetchone()
         if first is None:
             continue
@@ -662,18 +663,19 @@ def settlement_events(conn: sqlite3.Connection, cfg: SimConfig) -> list[Event]:
             end = start + timedelta(days=6)
             window = (start.isoformat(), end.isoformat())
             (gross,) = conn.execute(
-                "SELECT coalesce(sum(amount_minor), 0) FROM transactions WHERE merchant_id = ? AND currency = ?"
-                " AND captured_at IS NOT NULL AND substr(captured_at, 1, 10) BETWEEN ? AND ?",
+                "SELECT coalesce(sum(amount_minor), 0)::bigint FROM transactions"
+                " WHERE merchant_id = %s AND currency = %s"
+                " AND captured_at IS NOT NULL AND substr(captured_at, 1, 10) BETWEEN %s AND %s",
                 (merchant_id, currency, *window),
             ).fetchone()
             (refunds,) = conn.execute(
-                "SELECT coalesce(sum(r.requested_amount_minor), 0) FROM refunds r JOIN transactions t ON t.id = r.transaction_id"  # noqa: E501
-                " WHERE t.merchant_id = ? AND t.currency = ? AND r.status = 'paid' AND substr(r.resolved_at, 1, 10) BETWEEN ? AND ?",  # noqa: E501
+                "SELECT coalesce(sum(r.requested_amount_minor), 0)::bigint FROM refunds r JOIN transactions t ON t.id = r.transaction_id"  # noqa: E501
+                " WHERE t.merchant_id = %s AND t.currency = %s AND r.status = 'paid' AND substr(r.resolved_at, 1, 10) BETWEEN %s AND %s",  # noqa: E501
                 (merchant_id, currency, *window),
             ).fetchone()
             (opened,) = conn.execute(
                 "SELECT count(*) FROM chargebacks c JOIN transactions t ON t.id = c.transaction_id"
-                " WHERE t.merchant_id = ? AND t.currency = ? AND substr(c.opened_at, 1, 10) BETWEEN ? AND ?",
+                " WHERE t.merchant_id = %s AND t.currency = %s AND substr(c.opened_at, 1, 10) BETWEEN %s AND %s",
                 (merchant_id, currency, *window),
             ).fetchone()
             if gross or refunds or opened:
@@ -758,22 +760,28 @@ def build_ledger(cfg: SimConfig, db_path: Path | None = None) -> BuildResult:
     ctx = scenarios.ScenarioContext(cfg, fx, natural.specs, natural.markup)
     scenario_events = scenarios.inject(ctx)
 
-    conn = create_database(db_path if db_path is not None else ":memory:")
-    projector = Projector(conn, strict=True)
-    projector.ingest(natural_events)
-    projector.ingest(scenario_events)
-    projector.ingest(settlement_events(conn, cfg))
+    conn = create_database()
+    try:
+        projector = Projector(conn, strict=True)
+        with conn.transaction():
+            projector.ingest(natural_events)
+            projector.ingest(scenario_events)
+            projector.ingest(settlement_events(conn, cfg))
+            manifest = _manifest(conn, cfg, used, source, sel, natural, ctx)
+        if db_path is not None:
+            publish(conn, db_path)
+        return BuildResult(conn, manifest, used, sel.invoices, events=manifest["counts"]["events"])
+    except BaseException:
+        conn.close()
+        raise
 
-    manifest = _manifest(conn, cfg, used, source, sel, natural, ctx)
-    return BuildResult(conn, manifest, used, sel.invoices, events=manifest["counts"]["events"])
 
-
-def _count(conn: sqlite3.Connection, sql: str) -> int:
+def _count(conn: Connection, sql: str) -> int:
     return conn.execute(sql).fetchone()[0]
 
 
 def _manifest(
-    conn: sqlite3.Connection,
+    conn: Connection,
     cfg: SimConfig,
     used: str,
     source: InvoiceSource,

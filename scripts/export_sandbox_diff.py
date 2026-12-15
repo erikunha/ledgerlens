@@ -24,11 +24,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from ledgerlens.config import get_settings  # noqa: E402
-from ledgerlens.sandbox.branch import BranchLayer  # noqa: E402
+from ledgerlens.config import ConfigError, get_settings  # noqa: E402
+from ledgerlens.sandbox.branch import BranchExpired, BranchHashMismatch, BranchLayer, InvalidSessionId  # noqa: E402
 from ledgerlens.sandbox.diff_artifact import read_diff_artifact, render_diff_artifact  # noqa: E402
 from ledgerlens.sandbox.factory import build_branch_store  # noqa: E402
 from ledgerlens.sandbox.snapshot import BaseResolver  # noqa: E402
+from ledgerlens.sandbox.store import BranchNotFound  # noqa: E402
 
 
 def main() -> int:
@@ -39,13 +40,24 @@ def main() -> int:
     parser.add_argument("--out", default=None, help="the folder of the artifact (by default the runtime folder)")
     args = parser.parse_args()
 
-    settings = get_settings()
-    store = build_branch_store(settings)
+    try:
+        settings = get_settings()
+        store = build_branch_store(settings)
+    except ConfigError as exc:
+        print(f"export_sandbox_diff: {exc}", file=sys.stderr)
+        return 1
+
     layer = BranchLayer(store, BaseResolver(settings.runtime_dir / "sandbox-bases"))
     try:
         artifact = read_diff_artifact(layer, args.session, args.branch)
-    except Exception as exc:  # noqa: BLE001 - the refusal of the layer is the answer of the command
+    except (BranchExpired, BranchHashMismatch, BranchNotFound, InvalidSessionId) as exc:
         print(f"export_sandbox_diff: the branch could not be read: {exc}", file=sys.stderr)
+        return 1
+    except Exception:  # noqa: BLE001 - report unexpected failures without driver details
+        print(
+            "export_sandbox_diff: the branch could not be read. Check the database connection and schema setup.",
+            file=sys.stderr,
+        )
         return 1
 
     out_dir = Path(args.out) if args.out else settings.runtime_dir / "sandbox-diffs"

@@ -1,0 +1,56 @@
+{
+  "review": {
+    "card-policy": [
+      "Qual é a política de cancelamento do cartão?", "[policy:", "policy_scope_unproved", {}
+    ],
+    "missing-year": [
+      "Qual era a situação da TX-2048 em 14/01?", "reembolsado", "status_date_required", {}
+    ],
+    "missing-year-dotted": [
+      "Qual era a situação da TX-2048 em 14.01?", "reembolsado", "status_date_required", {}
+    ],
+    "status-month-year": [
+      "Qual era a situação da TX-2048 em 1/2020?", "reembolsado", "status_date_required", {}
+    ],
+    "refund-currency": [
+      "Qual foi a diferença do estorno da TX-2048 em USD?", " BRL.", "refund_currency_unproved",
+      {"currency": "USD"}
+    ],
+    "refund-date": [
+      "Qual foi a diferença do reembolso da TX-2048 em 1/1/2020?", "2026-10-20", "refund_date_unproved",
+      {"date": "2020-01-01"}
+    ],
+    "refund-dotted-day": [
+      "Qual foi a diferença do estorno da TX-2048 em 20.10?", "17,48", "refund_date_required", {}
+    ],
+    "refund-month-year": [
+      "Qual foi a diferença do estorno da TX-2048 em 1/2020?", "17,48", "refund_date_required", {}
+    ],
+    "refund-dotted-month-year": [
+      "Qual foi a diferença do estorno da TX-2048 em 1.2020?", "17,48", "refund_date_required", {}
+    ]
+  },
+  "release": {
+    "fee-pt": [
+      "Qual é a política de taxa de processamento do pagamento?", "2,9%", "policy:fees-and-pricing#processing-fee"
+    ],
+    "fee-pt-plural": [
+      "Qual é a política de taxas de processamento?", "2,9%", "policy:fees-and-pricing#processing-fee"
+    ],
+    "fx-rate-pt": [
+      "Qual é a política de taxa da data da captura?", "sem acréscimo", "policy:cross-currency-refunds#charge-fx-at-capture"
+    ],
+    "refund-window": [
+      "Qual é o prazo para solicitar reembolso?", "30 dias", "policy:refund-policy#refund-window"
+    ],
+    "full-slash-date": [
+      "Qual foi a diferença do estorno da TX-2048 em 20/10/2026?", "17,48 BRL", "calc:fx_gap_breakdown:TX-2048"
+    ],
+    "full-dotted-date": [
+      "Qual foi a diferença do estorno da TX-2048 em 20.10.2026?", "17,48 BRL", "calc:fx_gap_breakdown:TX-2048"
+    ],
+    "decimal-rate": [
+      "Qual foi a diferença do estorno da TX-2048 à taxa de 5.4931?", "17,48 BRL", "calc:fx_gap_breakdown:TX-2048"
+    ]
+  }
+}

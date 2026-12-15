@@ -35,11 +35,13 @@ _WORDS = [
     "nb0" + "[0-9]",
     "video" + "_script",
     "vi" + "deo_link",
+    r"(?:^|/)entre" + r"ga/",
+    r"(?:^|/)docs/langgraph/evid" + r"encias/",
     _STATE_FILE,
 ]
 FORBIDDEN = re.compile("|".join(_WORDS), re.IGNORECASE)
-# a course acronym: upper case only and as a whole word
-FORBIDDEN_CASE = re.compile(r"\b" + "M" + "BA" + r"\b")
+# Slugs may separate words with underscores or hyphens and mix letter case.
+COURSE_ACRONYM = re.compile(r"(?<![a-z0-9])" + "m" + "ba" + r"(?![a-z0-9])", re.IGNORECASE)
 # A home path written with a tilde is a path of the machine of a person too, and the guard of the public
 # repository has to refuse it like the other two shapes. The branch names a directory of the home, because
 # the dot folders are conventional names that a platform defines and that a workflow of the continuous
@@ -179,13 +181,12 @@ def _files() -> list[str]:
 
 
 def _lines(name: str):
+    yield 0, name
     try:
         text = (ROOT / name).read_text(encoding="utf-8")
     except UnicodeDecodeError:
         return  # binary (FAISS index, images)
     yield from enumerate(text.splitlines(), 1)
-    # the file name counts too
-    yield 0, name
 
 
 def _offenders(*patterns: re.Pattern[str], prepare: Callable[[str], str] | None = None) -> list[str]:
@@ -244,8 +245,25 @@ def _portuguese_scope() -> list[str]:
 
 def test_no_course_material_in_tracked_files():
     tooling = set(_tooling_files())
-    found = [hit for hit in _offenders(FORBIDDEN, FORBIDDEN_CASE) if hit not in tooling]
+    found = [hit for hit in _offenders(FORBIDDEN, COURSE_ACRONYM) if hit not in tooling]
     assert not found, found[:20]
+
+
+@pytest.mark.parametrize("name,body", [
+    ("supabase/config.toml", b'project_id = "sample-m' + b'ba"'),
+    ("fixtures/project_M" + "bA_trace.json", b"{}"),
+    ("docs/enun" + "ciado.pdf", b"%PDF-1.7\n%\xff"),
+    ("entre" + "ga/langgraph/evaluation.zip", b"PK\x03\x04"),
+    ("docs/langgraph/evid" + "encias/results.json", b"{}"),
+])
+def test_course_scan_covers_project_slugs_and_binary_names(tmp_path, monkeypatch, name, body):
+    path = tmp_path / name
+    path.parent.mkdir(parents=True)
+    path.write_bytes(body)
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "_files", lambda: [name])
+    with pytest.raises(AssertionError):
+        test_no_course_material_in_tracked_files()
 
 
 def test_course_scan_exempts_only_the_state_file_paths(tmp_path, monkeypatch):

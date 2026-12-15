@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from ledgerlens.replay.bundle import load_bundle
+from ledgerlens.replay.bundle import POSTGRES_SNAPSHOT_KIND, load_bundle
 from ledgerlens.replay.verdict import differences
 from ledgerlens.run_context import POLICY_VERSION
 
@@ -96,6 +96,7 @@ def test_the_capture_writes_the_commit_of_the_repository_into_the_manifest(captu
 
     assert manifest.code_sha == commit
     assert manifest.capture_kind == "scripted_fixture"
+    assert manifest.snapshot_sha256_kind == POSTGRES_SNAPSHOT_KIND
     assert manifest.model_profile == "scripted-fixture"
     assert manifest.policy_version == POLICY_VERSION
     assert manifest.recorded_at

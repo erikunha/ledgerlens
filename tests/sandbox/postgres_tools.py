@@ -14,11 +14,15 @@ the things that only a test needs, in the tests themselves.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
-from urllib.parse import quote
+from uuid import uuid4
 
 from ledgerlens.sandbox.store import SandboxCommandRow
 from ledgerlens.sim.events import canonical_json
+
+TEST_DATABASE_URL_ENV = "LEDGERLENS_TEST_SANDBOX_DATABASE_URL"
 
 # The shape of the tables of the store before the generation existed. The migration of a database of the old shape
 # has to be tested against a database of the old shape, and this is that shape.
@@ -76,9 +80,24 @@ def url_with_search_path(database_url: str, schema_name: str) -> str:
     Why it exists: the script of the schema applies to the default schema of the connection, so a test that wants
     the script to run over a scratch schema has to point the connection at that schema.
     """
-    separator = "&" if "?" in database_url else "?"
-    option = quote(f"-csearch_path={_safe_schema_name(schema_name)}", safe="")
-    return f"{database_url}{separator}options={option}"
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+    options = conninfo_to_dict(database_url).get("options", "")
+    return make_conninfo(database_url, options=f"{options} -csearch_path={_safe_schema_name(schema_name)}".strip())
+
+
+@contextmanager
+def scratch_schema(database_url: str) -> Iterator[tuple[str, str]]:
+    """Create a schema owned by one test and drop exactly that schema on exit."""
+    import psycopg
+
+    schema_name = f"sandbox_test_{uuid4().hex}"
+    with psycopg.connect(database_url) as connection:
+        connection.execute(f"CREATE SCHEMA {schema_name}")
+    try:
+        yield schema_name, url_with_search_path(database_url, schema_name)
+    finally:
+        drop_schema(database_url, schema_name)
 
 
 def create_old_shape(database_url: str, schema_name: str) -> None:

@@ -1,12 +1,19 @@
 ---
 type: adr
-status: accepted
+status: superseded
 date: 2026-11-22
 ---
 
 # ADR-044: The interface of the sandbox of the visitor lives in the frontend, on the origin of the backend
 
-Status: accepted. Date: 2026-11-22.
+**Superseded by [ADR-105](ADR-105-streamlit-frontend.md).** This record describes the historical sandbox frontend.
+For the current Case simulator, follow the [Streamlit API setup](../frontend.md#connect-the-api).
+
+## Traceability
+
+| Decision | Source |
+| --- | --- |
+| ADR-044, superseded frontend | `docs/decisions/ADR-105-streamlit-frontend.md:9`, `app/interactive_views.py:96`, `app/interactive_views.py:250` |
 
 ## Context
 

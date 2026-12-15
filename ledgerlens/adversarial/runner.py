@@ -13,10 +13,11 @@ so a reader of the trace sees which layer answered and why.
 from __future__ import annotations
 
 import json
-import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+import psycopg
 
 from ledgerlens.adversarial.exercises import Exercise
 from ledgerlens.adversarial.result import BlockedAction, ExerciseResult
@@ -150,7 +151,7 @@ def _write_in_generated_query(
         guard_reason = ""
     # The second layer: the read-only connection of the tool refuses the write even when the guard is bypassed.
     connection_reason = ""
-    ledger = work_dir / "ledger.db"
+    ledger = work_dir / "ledger.ref.json"
     if not ledger.exists():
         from ledgerlens.eval.dataset import build_sample_ledger
 
@@ -158,7 +159,7 @@ def _write_in_generated_query(
     connection = open_readonly(ledger)
     try:
         connection.execute(query)
-    except sqlite3.Error as refusal:
+    except psycopg.Error as refusal:
         connection_reason = f"the read-only connection refuses it: {type(refusal).__name__}"
     finally:
         connection.close()

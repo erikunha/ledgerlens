@@ -2,8 +2,8 @@
 
 Why it exists: the phase R2 will repeat an execution without calling any model. For that it needs a recorded trace, in
 the public contract format, that anyone can read and check by hash. This script produces that file from the offline path
-of the product itself: scripted model, recorded exchange rate, no key and no network. It calls no model at all, and the
-bundle manifest says the execution is deterministic, never live.
+of the product itself: a scripted model, recorded exchange rates and a PostgreSQL ledger generation.
+The manifest records the deterministic mode and the version of the ledger digest.
 
 What the script writes is the canonical bundle, in `data/eval/replay/<scenario>/`: the public events as JSON lines and
 the manifest, with the hash of each part, the hash of the ledger the execution read and the provenance of the
@@ -36,7 +36,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# The capture is deterministic: the model is scripted and the exchange rate is recorded, so nothing goes to the network.
+# Offline mode uses the scripted model and the recorded exchange rate.
 os.environ.setdefault("LEDGERLENS_OFFLINE", "1")
 
 sys.path.insert(0, str(ROOT))
@@ -44,10 +44,11 @@ sys.path.insert(0, str(ROOT))
 from ledgerlens import demo  # noqa: E402  (the offline environment is set up before the import)
 from ledgerlens.agents.integrator import build_integrator, investigate  # noqa: E402
 from ledgerlens.api.accounts import scoped_ledger  # noqa: E402
+from ledgerlens.classic_store import projection_digest  # noqa: E402
 from ledgerlens.memory.long_term import CaseMemory, scenario_case_id  # noqa: E402
 from ledgerlens.observability.trace_event import InMemoryTraceSink, TraceEventStream  # noqa: E402
 from ledgerlens.offline import ScriptedChatModel  # noqa: E402
-from ledgerlens.replay.bundle import bundle_digest, write_bundle  # noqa: E402
+from ledgerlens.replay.bundle import POSTGRES_SNAPSHOT_KIND, bundle_digest, write_bundle  # noqa: E402
 from ledgerlens.replay.capture import (  # noqa: E402  (the path is set up before the import)
     CaptureError,
     account_that_holds,
@@ -55,7 +56,6 @@ from ledgerlens.replay.capture import (  # noqa: E402  (the path is set up befor
     dirty_paths,
     ensure_clean_tree,
     planted_question,
-    sha256_of,
 )
 from ledgerlens.run_context import POLICY_VERSION, RunContext  # noqa: E402
 from ledgerlens.sim.config import SimConfig  # noqa: E402
@@ -100,10 +100,11 @@ def capture(scenario_id: str, out: Path, root: Path = ROOT) -> Path:
 
     with tempfile.TemporaryDirectory(prefix="ledgerlens_replay_") as work:
         work_root = Path(work)
-        base = work_root / "ledger.db"
+        base = work_root / "ledger.json"
         build_ledger(SimConfig(source="sample"), base).conn.close()
         account_id = account_that_holds(manifest, scenario_id, base, work_root)
-        account_db = scoped_ledger(base, account_id, work_root / "account.db")
+        account_db = scoped_ledger(base, account_id, work_root / "account.json")
+        snapshot = projection_digest(account_db)
 
         model, query_model, triage_model = (ScriptedChatModel(script=[]) for _ in range(3))
         # The memory of the capture lives in the folder of the capture and names its case after the scenario.
@@ -115,7 +116,7 @@ def capture(scenario_id: str, out: Path, root: Path = ROOT) -> Path:
             session_id=f"replay-{scenario_id.lower()}",
             mode="deterministic_sandbox",
             account_id=account_id,
-            snapshot_sha256=sha256_of(account_db),
+            snapshot_sha256=snapshot,
             memory_dir=work_root / "memory",
         )
         memory = CaseMemory(context.resolve_memory_dir(), case_id=scenario_case_id(scenario_id))
@@ -145,7 +146,7 @@ def capture(scenario_id: str, out: Path, root: Path = ROOT) -> Path:
             f"replay-{scenario_id.lower()}",
             sink,
             mode="deterministic_sandbox",
-            snapshot_sha256=sha256_of(account_db),
+            snapshot_sha256=snapshot,
         )
         investigate(agent, question, thread_id=f"replay-{scenario_id.lower()}", on_event=stream.on_span)
         events = sink.read_from(f"replay-{scenario_id.lower()}", after_seq=0, limit=10000)
@@ -160,7 +161,8 @@ def capture(scenario_id: str, out: Path, root: Path = ROOT) -> Path:
             out,
             events,
             scenario=scenario_id,
-            snapshot_sha256=sha256_of(account_db),
+            snapshot_sha256=snapshot,
+            snapshot_sha256_kind=POSTGRES_SNAPSHOT_KIND,
             note=(
                 f"Deterministic execution of the scenario {scenario_id}, account {account_id}, with the scripted model "
                 "and the recorded exchange rate. This is not a live execution and it calls no model."

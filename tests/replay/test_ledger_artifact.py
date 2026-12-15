@@ -10,22 +10,19 @@ directions, because a row the run did not read is a row the site would publish w
 between the artifact and the recording; (f) an artifact of another recording is refused, with the two digests that
 differ; (g) the artifact is written and read back byte for byte, and the check finds the difference when the file on
 the disk is not the one the bundle and the ledger produce; (h) the producer writes the frozen file of the scenario and
-refuses to write anything when the ledger it rebuilt is not the ledger the recording read; (i) the file the producer
+refuses to write anything when the recorded ledger identity cannot be verified; (i) the file the producer
 writes is the file the repository commits, byte for byte, so the producer cannot drift away from the frozen artifact
 without a test turning red; (j) the reader refuses a file that is not the artifact of the ledger, and the reason names
 the file; (k) the bytes of the artifact keep the format of the repository, with sorted keys, two spaces of indentation
 and a final line; (l) the note of a manifest that names two accounts is refused, and the reason names both of them;
 (m) the identifiers of a read are the identifiers the statement named, and not a list written by hand.
 
-Everything here runs offline, with no key and with no network. The ledger of the account is rebuilt by the test with
-the same rule the capture used, and the test proves that the rebuilt file is the file the recording read by comparing
-its digest with the one the manifest declares. The canonical bundle is only read, and the file the producer writes goes
-under `tmp_path`.
+The tests use a local PostgreSQL database and do not call a model. The recorded SHA-256 selects a verified archived
+generation. The canonical bundle is read-only and the producer writes under `tmp_path`.
 """
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 import shutil
@@ -34,7 +31,7 @@ from pathlib import Path
 
 import pytest
 
-from ledgerlens.api.accounts import scoped_ledger
+from ledgerlens.classic_store import load_document, write_legacy_reference
 from ledgerlens.replay.bundle import BundleManifest
 from ledgerlens.replay.ledger_artifact import (
     ACCOUNT_PATTERN,
@@ -50,8 +47,6 @@ from ledgerlens.replay.ledger_artifact import (
     read_ledger_artifact,
     write_ledger_artifact,
 )
-from ledgerlens.sim.config import SimConfig
-from ledgerlens.sim.pipeline import build_ledger
 
 ROOT = Path(__file__).resolve().parents[2]
 CANONICAL = ROOT / "data" / "eval" / "replay" / "s01"
@@ -187,18 +182,11 @@ def _keys_are_sorted(value: object) -> bool:
 
 @pytest.fixture(scope="module")
 def account_ledger(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The ledger of the account of the recording, rebuilt the way the capture built it.
-
-    The digest of the rebuilt file is compared with the one the manifest declares, so a test that runs against a
-    ledger the recording did not read fails before it asserts anything else.
-    """
-    root = tmp_path_factory.mktemp("ledger")
-    base = root / "ledger.db"
-    build_ledger(SimConfig(source="sample"), base).conn.close()
-    account_db = scoped_ledger(base, "C-0412", root / "account.db")
-    digest = hashlib.sha256(account_db.read_bytes()).hexdigest()
-    assert digest == SNAPSHOT_SHA256, "the rebuilt ledger is not the ledger the recording read"
-    return account_db
+    """Load the archived ledger generation verified against the original digest."""
+    reference = tmp_path_factory.mktemp("ledger") / "account.json"
+    write_legacy_reference(SNAPSHOT_SHA256, reference)
+    assert load_document(reference)["transactions"]["rows"]
+    return reference
 
 
 @pytest.fixture(scope="module")

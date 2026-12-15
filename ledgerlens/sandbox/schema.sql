@@ -1,9 +1,7 @@
 -- The schema of the store of the sandbox: the branches, the events of a branch and the commands of a branch.
 --
--- Why it is a file in the repository and not a folder of migrations: the shape of the data travels with the code,
--- so the database of a deployment is brought to the shape of the code with one command, and the command is safe to
--- run twice. Every statement therefore carries `IF NOT EXISTS`: the script may run over a database that already has
--- the schema, and the continuous integration does exactly that.
+-- The standalone schema command and the Supabase migration apply the same definitions and access controls.
+-- Table, index and column creation is idempotent, so either entry point can upgrade a database in place.
 --
 -- The three constraints that carry the promises of the specification:
 --
@@ -94,3 +92,32 @@ ALTER TABLE sandbox_commands ADD COLUMN IF NOT EXISTS generation integer NOT NUL
 -- in the lines of its log, so the two stores list the answers of a branch in the same order (ADR-022). The statement
 -- carries `IF NOT EXISTS` for the same reason the others do.
 ALTER TABLE sandbox_commands ADD COLUMN IF NOT EXISTS command_seq bigint GENERATED ALWAYS AS IDENTITY;
+
+-- The branch store uses its server connection. Hosted API roles must have no privileges even when
+-- their default grants are enabled or a role bypasses RLS.
+DO $sandbox_access$
+DECLARE
+    grantees text;
+    table_name regclass;
+    sequence_name text;
+BEGIN
+    SELECT concat_ws(', ', 'PUBLIC', string_agg(quote_ident(rolname), ', ' ORDER BY rolname))
+      INTO grantees
+      FROM pg_roles
+     WHERE rolname IN ('anon', 'authenticated', 'service_role', 'authenticator');
+
+    FOREACH table_name IN ARRAY ARRAY[
+        'sandbox_branches'::regclass, 'sandbox_events'::regclass, 'sandbox_commands'::regclass
+    ] LOOP
+        EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', table_name);
+        EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE %s FROM %s', table_name, grantees);
+    END LOOP;
+
+    FOREACH sequence_name IN ARRAY ARRAY[
+        pg_get_serial_sequence('sandbox_events', 'event_seq'),
+        pg_get_serial_sequence('sandbox_commands', 'command_seq')
+    ] LOOP
+        EXECUTE format('REVOKE ALL PRIVILEGES ON SEQUENCE %s FROM %s', sequence_name, grantees);
+    END LOOP;
+END
+$sandbox_access$;
