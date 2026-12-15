@@ -28,6 +28,7 @@ dependencies = [
     "langgraph==1.2.20",
     "langgraph-checkpoint-postgres>=3",
     "psycopg[binary]>=3.2",
+    "psycopg-pool>=3.3",
 ]
 
 [project.optional-dependencies]

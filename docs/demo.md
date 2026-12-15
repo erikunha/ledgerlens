@@ -16,6 +16,79 @@ Open the printed portal URL. The launcher installs the locked Python dependencie
 
 Use `bash scripts/start_demo.sh --check` to start the services, check both HTTP endpoints, and stop the application processes. Use `bash scripts/start_demo.sh --help` for port options. Ctrl+C stops the foreground demo. Its database keeps your local history between runs.
 
+## Choose your database and tracing
+
+Run the portal on your own machine in either profile. Both profiles use scripted answers by default.
+Run the commands from the repository root with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+The three files are optional when the corresponding values are in the process environment.
+
+| File | Scope | Settings |
+| --- | --- | --- |
+| `.env` | Both profiles | The launcher reads only `LEDGERLENS_DEMO_PORT` and `LEDGERLENS_DEMO_API_PORT`. |
+| `.env.dev` | Local Supabase in Docker | [Local template](../examples/dev.env.example), including the database port. |
+| `.env.prod` | Your dedicated hosted Supabase project | [Hosted template](../examples/prod.env.example), including optional LangSmith tracing. |
+
+The selected file overrides shared ports. Explicit process variables take precedence for allowed names.
+Values are literal. The launcher ignores provider credentials in the common file and in dev.
+Keep all three files private. Copy a template only if you do not already have that file.
+
+### Local database
+
+Install Docker and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started).
+Use the local profile for the review workbench, which requires loopback database connections.
+
+```bash
+cp -n examples/dev.env.example .env.dev
+uv run --locked --extra app --extra api python -m scripts.provider_env dev --check
+uv run --locked --extra app --extra api python -m scripts.provider_env dev
+```
+
+### Your hosted Supabase and LangSmith
+
+1. Create a **new dedicated project** in [Supabase](https://supabase.com/dashboard). Check the price before creating it. The setup creates roles, extensions, tables and synthetic data. Keep personal and business data in other projects.
+2. Run `cp -n examples/prod.env.example .env.prod` and open the copy locally. Set `LEDGERLENS_SUPABASE_PROJECT_REF` to the project reference.
+3. In **Connect**, copy the [direct or session pooler URI](https://supabase.com/docs/guides/database/connecting-to-postgres). Use port 5432 and the postgres database. Set `LEDGERLENS_DATABASE_URL` to that URI with your URL-encoded database password. Append `?sslmode=verify-full&sslrootcert=%2Fabsolute%2Fpath%2Fto%2Fprod-ca.crt` using the encoded absolute path to your project's CA certificate. Use `sslrootcert=system` only if the system trusts the issuer. Use the session pooler on IPv4-only networks.
+4. For tracing, set `LEDGERLENS_TRACE_PROJECT` to a project name such as `my-ledgerlens` and `LEDGERLENS_TRACE_KEY` to a [Tracing Only key](https://docs.langchain.com/langsmith/create-account-api-key#tracing-keys) for one US LangSmith workspace. Use letters, digits, dots, underscores and hyphens, starting with a letter or digit. To disable tracing, leave both fields blank in `.env.prod` and unset both variables in the shell.
+5. Prepare the database, check the imported sample and a stored replay, then launch the portal.
+
+```bash
+uv run --locked --extra app --extra api python -m scripts.provider_env prod --prepare
+uv run --locked --extra app --extra api python -m scripts.provider_env prod --check
+uv run --locked --extra app --extra api python -m scripts.provider_env prod
+```
+
+Preparation can resume on the same project with the same migrations. A different migration set needs a fresh project.
+If the check fails, confirm the selected project, certificate and completed preparation. The portal and simulator API listen on loopback.
+Use Ctrl+C to stop them. The hosted database retains its data.
+
+With tracing enabled, each explicit check submits one synthetic run and prints its ID when LangSmith accepts it.
+Open **Tracing** in the selected workspace and find `ledgerlens-public-demo-check` with that ID to confirm storage.
+In **Investigations**, select **Use this question** and **Send**. Look for the BRL 17.48 difference on TX-2048
+and a `ledgerlens-public-demo` trace. It contains timing, success and counts of spans and tool calls.
+Questions, responses, customer identifiers, SQL, error messages and keys stay out of the payload.
+The portal attempts at most one report per minute and 50 per UTC day per process. Restarting resets the counter.
+Check provider usage separately. These limits do not enforce a billing cap.
+
+### Hosted demo
+
+The [Space](https://huggingface.co/spaces/erikunha/ledgerlens) uses a dedicated Supabase project through the [session pooler](https://supabase.com/docs/guides/database/connecting-to-postgres).
+Investigations run SQL on the hosted database. The simulator stores each branch under its visitor session.
+Recordings come from the same database. A browser session must retain its cookie to reopen an active branch.
+
+A deployment needs outbound access to the session pooler on port 5432. Check this from the running host.
+After preparing a dedicated project, apply [the runtime grants](../scripts/space_access.sql) once as the owner.
+Enable login for `ledgerlens_space` with a unique password in a secure administration session.
+Keep the owner connection out of the web service. Set these values in the Space settings.
+
+| Setting | Purpose |
+| --- | --- |
+| `LEDGERLENS_SUPABASE_PROJECT_REF` | The public demo's project reference. |
+| `LEDGERLENS_DATABASE_URL` (secret) | Session pooler URI for `ledgerlens_space.<project-ref>` on port 5432, database `postgres`, with `sslmode=verify-full` and `sslrootcert=/etc/ssl/certs/ledgerlens-supabase.crt`. |
+| `LEDGERLENS_TRACE_PROJECT` and `LEDGERLENS_TRACE_KEY` (secret key) | Optional operational tracing as described above. |
+
+The [startup check](../scripts/check_space_database.py) validates the endpoint, role, recording access and [sample digest](../data/ledger.ref.json).
+A failed check stops startup. See [the deployment boundaries](decisions/ADR-112-demo-providers.md).
+
 ## Recorded walkthrough
 
 The video shows the interface used for the recording. The current guided demo opens with an editable refund question.
