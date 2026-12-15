@@ -72,13 +72,15 @@ _ACTIONS = frozenset(
 )
 
 
-def _recorded_events(bundle_dir: Path) -> list[dict[str, Any]]:
+def _recorded_events(bundle_dir: Path | bytes) -> list[dict[str, Any]]:
     """The recorded events of a bundle, parsed as they were recorded.
 
     Why the recorded text and not the event the core re-derives: a re-derivation would coerce a wrong type
     into a right one, and the check would run on an event the bundle never had.
     """
-    text = (bundle_dir / EVENTS_FILE).read_text(encoding="utf-8")
+    text = (
+        bundle_dir.decode("utf-8") if isinstance(bundle_dir, bytes) else (bundle_dir / EVENTS_FILE).read_text("utf-8")
+    )
     events: list[dict[str, Any]] = []
     for line in text.splitlines():
         if not line.strip():
@@ -159,7 +161,7 @@ def _evidence_of(
     return evidence
 
 
-def published_result(bundle_dir: Path) -> InvestigationResult:
+def published_result(bundle_dir: Path | bytes) -> InvestigationResult:
     """The result of the run, rebuilt from what the bundle publishes.
 
     The claims are left empty on purpose: the verifier extracts them from the answer and the evidence, exactly
@@ -235,7 +237,7 @@ def published_labels(bundle_dir: Path) -> dict[str, str]:
     return labels
 
 
-def published_result_with_claims(bundle_dir: Path) -> InvestigationResult:
+def published_result_with_claims(bundle_dir: Path | bytes) -> InvestigationResult:
     """The result of the run of the bundle, with the claims and the verdicts of the spans of the verifier.
 
     Why the claims come from the spans: the bundle does not publish the text of a claim, and it publishes the

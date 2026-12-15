@@ -236,7 +236,9 @@ class ComparisonWorld:
 
     def digest(self) -> str:
         """The digest of the ledger the arms read, so the report names the file of the measurement."""
-        return hashlib.sha256(self.db_path.read_bytes()).hexdigest()
+        from ledgerlens.classic_store import projection_digest
+
+        return projection_digest(self.db_path)
 
 
 def build_world(root: Path, *, db_path: Path | None = None) -> ComparisonWorld:
@@ -244,7 +246,7 @@ def build_world(root: Path, *, db_path: Path | None = None) -> ComparisonWorld:
     from ledgerlens.eval.dataset import build_sample_ledger
 
     root.mkdir(parents=True, exist_ok=True)
-    ledger = Path(db_path) if db_path is not None else build_sample_ledger(root / "ledger.db")
+    ledger = Path(db_path) if db_path is not None else build_sample_ledger(root / "ledger.ref.json")
     return ComparisonWorld(root=root, db_path=ledger)
 
 

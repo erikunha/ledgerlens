@@ -27,18 +27,22 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlunsplit
+from uuid import uuid4
 
 import pytest
 
-from ledgerlens.config import Settings, get_settings
+from ledgerlens.classic_store import DATABASE_ENV
+from ledgerlens.config import ConfigError, Settings, get_settings
 from ledgerlens.run_context import canonical_session_id
-from ledgerlens.sandbox.branch import BranchHashMismatch, BranchLayer
+from ledgerlens.sandbox.branch import BranchExpired, BranchHashMismatch, BranchLayer, InvalidSessionId
 from ledgerlens.sandbox.factory import build_branch_store
 from ledgerlens.sandbox.mutation import (
     MutationCommand,
@@ -46,7 +50,7 @@ from ledgerlens.sandbox.mutation import (
     payload_digest,
     plan_mutation,
 )
-from ledgerlens.sandbox.postgres_store import PostgresBranchStore, apply_schema
+from ledgerlens.sandbox.postgres_store import SCHEMA_TABLES, PostgresBranchStore, apply_schema
 from ledgerlens.sandbox.projector import EVENT_BRANCH_UNDONE
 from ledgerlens.sandbox.store import (
     BranchNotFound,
@@ -57,6 +61,7 @@ from ledgerlens.sandbox.store import (
     SandboxCommandRow,
     SandboxEventRow,
 )
+from scripts import apply_sandbox_schema, cleanup_sandbox, export_sandbox_diff
 
 from .postgres_tools import (
     columns_of,
@@ -1294,8 +1299,7 @@ def test_the_schema_script_gives_a_database_of_the_old_shape_the_generation_colu
     the one who finds out. The scratch schema is dropped at the end, whatever happens.
     """
     url = database_store.database_url
-    scratch = "sandbox_scratch_migration"
-    drop_schema(url, scratch)
+    scratch = f"sandbox_scratch_{uuid4().hex}"
     create_old_shape(url, scratch)
     try:
         apply_schema(url_with_search_path(url, scratch))
@@ -1339,26 +1343,235 @@ def test_the_two_stores_offer_the_same_public_operations(
     assert operations(file_store) == operations(database_store)
 
 
+SANDBOX_DATABASE_ENV = "LEDGERLENS_SANDBOX_DATABASE_URL"
+PRODUCT_TEST_URL = "postgresql://fixture@localhost/product_fixture"
+SANDBOX_TEST_URL = "postgresql://fixture@localhost/sandbox_fixture"
+OVERRIDE_TEST_URL = "postgresql://fixture@localhost/override_fixture"
+
+
 def test_the_settings_read_the_database_url_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    url = "postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_sandbox"
-    monkeypatch.setenv("LEDGERLENS_SANDBOX_DATABASE_URL", url)
-    assert get_settings().sandbox_database_url == url
+    monkeypatch.setenv(SANDBOX_DATABASE_ENV, SANDBOX_TEST_URL)
+    assert get_settings().sandbox_database_url == SANDBOX_TEST_URL
 
 
 def test_the_settings_keep_no_database_url_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The variable is removed, so the test says what the default is and not what the machine has.
-    monkeypatch.delenv("LEDGERLENS_SANDBOX_DATABASE_URL", raising=False)
+    monkeypatch.delenv(SANDBOX_DATABASE_ENV, raising=False)
+    monkeypatch.delenv(DATABASE_ENV, raising=False)
     assert get_settings().sandbox_database_url is None
 
 
-def test_the_factory_picks_the_file_backed_store_without_a_database_url(tmp_path: Path) -> None:
-    store = build_branch_store(Settings(runtime_dir=tmp_path))
-    assert isinstance(store, FileBranchStore)
+@pytest.mark.parametrize(
+    ("sandbox_url", "expected"),
+    [(None, PRODUCT_TEST_URL), ("  ", PRODUCT_TEST_URL), (SANDBOX_TEST_URL, SANDBOX_TEST_URL)],
+    ids=["product", "blank-dedicated", "dedicated"],
+)
+def test_settings_select_sandbox_database_from_supplied_environment(
+    sandbox_url: str | None, expected: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(DATABASE_ENV, OVERRIDE_TEST_URL)
+    monkeypatch.setenv(SANDBOX_DATABASE_ENV, OVERRIDE_TEST_URL)
+    env = {
+        "LEDGERLENS_ENV_FILE": str(tmp_path / "missing.env"),
+        "LEDGERLENS_RUNTIME_DIR": str(tmp_path),
+        DATABASE_ENV: PRODUCT_TEST_URL,
+    }
+    if sandbox_url is not None:
+        env[SANDBOX_DATABASE_ENV] = sandbox_url
+
+    store = build_branch_store(get_settings(env))
+
+    assert isinstance(store, PostgresBranchStore)
+    match = store.database_url == expected
+    assert match
+
+
+def test_factory_rejects_missing_database_before_writing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(DATABASE_ENV, PRODUCT_TEST_URL)
+    monkeypatch.setenv(SANDBOX_DATABASE_ENV, SANDBOX_TEST_URL)
+    settings = Settings(runtime_dir=tmp_path)
+
+    with pytest.raises(ConfigError, match=DATABASE_ENV):
+        build_branch_store(settings)
+
+    assert not (tmp_path / "sandbox").exists()
+
+
+def test_factory_can_use_explicit_product_database_url(tmp_path: Path) -> None:
+    settings = Settings(runtime_dir=tmp_path, database_url=PRODUCT_TEST_URL)
+
+    store = build_branch_store(settings)
+
+    assert isinstance(store, PostgresBranchStore)
+    assert store.database_url == PRODUCT_TEST_URL
 
 
 def test_the_factory_picks_the_database_store_with_a_database_url(tmp_path: Path) -> None:
-    settings = Settings(runtime_dir=tmp_path, sandbox_database_url="postgresql://localhost:5432/ledgerlens_sandbox")
-    assert isinstance(build_branch_store(settings), PostgresBranchStore)
+    settings = Settings(runtime_dir=tmp_path, sandbox_database_url=SANDBOX_TEST_URL)
+
+    store = build_branch_store(settings)
+
+    assert isinstance(store, PostgresBranchStore)
+    assert store.database_url == SANDBOX_TEST_URL
+
+
+@pytest.mark.parametrize(
+    ("sandbox_url", "argv", "expected"),
+    [
+        (None, [], "product"),
+        (" ", [], "product"),
+        (SANDBOX_TEST_URL, [], "sandbox"),
+        (SANDBOX_TEST_URL, ["--database-url", OVERRIDE_TEST_URL], "override"),
+        (SANDBOX_TEST_URL, ["--database-url", "  "], "sandbox"),
+    ],
+    ids=["product", "blank-dedicated", "dedicated", "override", "blank-override"],
+)
+def test_schema_command_uses_configured_destination_or_explicit_override(
+    sandbox_url: str | None, argv: list[str], expected: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(DATABASE_ENV, PRODUCT_TEST_URL)
+    if sandbox_url is None:
+        monkeypatch.delenv(SANDBOX_DATABASE_ENV, raising=False)
+    else:
+        monkeypatch.setenv(SANDBOX_DATABASE_ENV, sandbox_url)
+    destinations = {PRODUCT_TEST_URL: "product", SANDBOX_TEST_URL: "sandbox", OVERRIDE_TEST_URL: "override"}
+    selected: list[str] = []
+
+    def apply_to_selected_database(database_url: str) -> tuple[str, ...]:
+        selected.append(destinations.get(database_url, "unexpected"))
+        return SCHEMA_TABLES
+
+    monkeypatch.setattr(apply_sandbox_schema, "apply_schema", apply_to_selected_database)
+
+    assert apply_sandbox_schema.main(argv) == 0
+    assert selected == [expected]
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["success", "failure"])
+def test_schema_command_never_prints_database_credentials(
+    fails: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    password = "synthetic-secret-marker"
+    url = urlunsplit(("postgresql", f"fixture:{password}@localhost", "/schema_fixture", "", ""))
+
+    def apply_schema_or_fail(database_url: str) -> tuple[str, ...]:
+        if fails:
+            raise RuntimeError(f"connection detail {database_url}, password {password}")
+        return SCHEMA_TABLES
+
+    monkeypatch.setattr(apply_sandbox_schema, "apply_schema", apply_schema_or_fail)
+
+    assert apply_sandbox_schema.main(["--database-url", url]) == int(fails)
+    output = capsys.readouterr()
+    combined = output.out + output.err
+    assert not any(private in combined for private in (password, url))
+    if fails:
+        assert "the schema was not applied" in output.err
+    else:
+        assert "schema applied" in output.out
+        assert all(table in output.out for table in SCHEMA_TABLES)
+
+
+def test_schema_command_does_not_echo_credentials_with_a_misspelled_option(capsys: pytest.CaptureFixture[str]) -> None:
+    password = "synthetic-argument-marker"
+    url = urlunsplit(("postgresql", f"fixture:{password}@localhost", "/schema_fixture", "", ""))
+
+    with pytest.raises(SystemExit) as failure:
+        apply_sandbox_schema.main(["--databse-url", url])
+
+    assert failure.value.code == 2
+    output = capsys.readouterr().err
+    assert not any(private in output for private in (password, url))
+    assert "--help" in output
+
+
+def test_schema_command_rejects_missing_database_before_applying(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv(DATABASE_ENV, raising=False)
+    monkeypatch.delenv(SANDBOX_DATABASE_ENV, raising=False)
+    selected: list[str] = []
+
+    def record_unexpected_apply(database_url: str) -> tuple[str, ...]:
+        selected.append("unexpected")
+        return SCHEMA_TABLES
+
+    monkeypatch.setattr(apply_sandbox_schema, "apply_schema", record_unexpected_apply)
+
+    assert apply_sandbox_schema.main([]) == 1
+    assert selected == []
+    assert DATABASE_ENV in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["cleanup", "export"])
+def test_factory_using_commands_report_missing_configuration_without_local_storage(
+    command: str,
+    offline_environment: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv(DATABASE_ENV, raising=False)
+    monkeypatch.delenv(SANDBOX_DATABASE_ENV, raising=False)
+
+    if command == "cleanup":
+        result = cleanup_sandbox.main([])
+    else:
+        monkeypatch.setattr(sys, "argv", ["export_sandbox_diff", "--branch", _row().branch_id, "--session", OWNER])
+        result = export_sandbox_diff.main()
+
+    assert result == 1
+    assert DATABASE_ENV in capsys.readouterr().err
+    assert not (offline_environment / "sandbox").exists()
+
+
+@pytest.mark.parametrize("entrypoint", [cleanup_sandbox.main, export_sandbox_diff.main], ids=["cleanup", "export"])
+def test_maintenance_commands_redact_connection_errors(
+    entrypoint: Callable[[], int], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Both commands handle a malformed password without printing any part of it."""
+    marker = "test-only-malformed-escape"
+    synthetic_dsn = urlunsplit(("postgresql", f"fixture:%{marker}@127.0.0.1", "/sandbox", "", ""))
+    monkeypatch.setenv(SANDBOX_DATABASE_ENV, synthetic_dsn)
+    argv = ["sandbox-maintenance"]
+    if entrypoint is export_sandbox_diff.main:
+        argv += ["--branch", _row().branch_id, "--session", OWNER]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    assert entrypoint() == 1
+
+    output = capsys.readouterr()
+    leaked = marker in output.out or marker in output.err
+    assert not leaked, "the command printed part of the synthetic database password"
+    assert output.out == ""
+    assert "Check the database connection" in output.err
+
+
+@pytest.mark.parametrize(
+    ("refusal", "diagnostic"),
+    [
+        (BranchNotFound(), "no branch is available for this session"),
+        (BranchExpired("the branch expired; fork the scenario again"), "the branch expired; fork the scenario again"),
+        (
+            BranchHashMismatch("the branch cannot prove its own state; fork the scenario again"),
+            "the branch cannot prove its own state; fork the scenario again",
+        ),
+        (InvalidSessionId("not a session identifier: invalid"), "not a session identifier"),
+    ],
+    ids=["not-found", "expired", "wrong-hash", "invalid-session"],
+)
+def test_maintenance_commands_keep_export_domain_diagnostics(
+    refusal: Exception, diagnostic: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The export preserves actionable refusal messages alongside connection failure handling."""
+    monkeypatch.setenv(SANDBOX_DATABASE_ENV, SANDBOX_TEST_URL)
+    monkeypatch.setattr(sys, "argv", ["export_sandbox_diff", "--branch", _row().branch_id, "--session", OWNER])
+
+    def refuse(*_: object) -> None:
+        raise refusal
+
+    monkeypatch.setattr(export_sandbox_diff, "read_diff_artifact", refuse)
+
+    assert export_sandbox_diff.main() == 1
+    assert diagnostic in capsys.readouterr().err
 
 
 # --- the comparison of the two implementations --------------------------------------------------------

@@ -1,34 +1,21 @@
-"""Accounts of the payments portal: who is signed in, their statement, and a ledger that holds only their records.
-
-Why it exists: the demo page reads like a portal. A person signs in as one customer (`C-nnnn`) or one merchant
-(`M-nn`), sees their own statement and asks the agent about a line of it. Three reads serve that page:
-
-- `load_accounts`: name, kind and currency of each account id.
-- `account_statement`: the account's payments, refunds, chargebacks and (for a merchant) payouts, as one list of
-  statement lines, newest first.
-- `scoped_ledger`: a copy of the ledger that keeps only the account's records. The agent's tools and the verifier
-  read that copy, so a query cannot return another customer's rows, whatever SQL the model writes.
-
-Protections: the source ledger opens read-only (`open_ledger`, `mode=ro`) and every query uses parameters. The
-scoped copy is a new file; the source is never written. A customer's copy keeps their transactions with the
-refunds, chargebacks and applied FX of those transactions, the merchants they paid and no settlement. A merchant's
-copy keeps the merchant's transactions, the customers who paid it, and its own settlements.
-"""
+"""Read the statement and select the PostgreSQL generation containing the account and its counterparties."""
 
 from __future__ import annotations
 
-import re
-import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from ledgerlens.api.ledger_service import open_ledger
+import psycopg
+
+from ledgerlens import ledger
+from ledgerlens.classic_store import open_ledger, scoped_reference
+from ledgerlens.ledger import account_kind
 from ledgerlens.tools.sql import major_amount
 
-CUSTOMER_ID = re.compile(r"^C-[0-9]{4}$")
-MERCHANT_ID = re.compile(r"^M-[0-9]{2}$")
+CUSTOMER_ID = ledger.CUSTOMER_ACCOUNT_ID
+MERCHANT_ID = ledger.MERCHANT_ACCOUNT_ID
 STATEMENT_TYPES = ("Payment", "Refund", "Chargeback", "Payout")
 
 
@@ -45,17 +32,7 @@ class Account:
         return f"{self.name} ({self.kind} {self.id})"
 
 
-def account_kind(account_id: str) -> Literal["customer", "merchant"]:
-    """The kind of an account id. Anything that is not a customer or merchant id is refused."""
-    if CUSTOMER_ID.match(account_id):
-        return "customer"
-    if MERCHANT_ID.match(account_id):
-        return "merchant"
-    raise ValueError(f"not an account id: {account_id!r} (use C-nnnn or M-nn)")
-
-
-def _rows(conn: sqlite3.Connection, sql: str, *params: Any) -> list[dict[str, Any]]:
-    conn.row_factory = sqlite3.Row
+def _rows(conn: psycopg.Connection, sql: str, *params: Any) -> list[dict[str, Any]]:
     return [dict(row) for row in conn.execute(sql, params).fetchall()]
 
 
@@ -67,13 +44,13 @@ def load_accounts(db_path: Path | str, account_ids: list[str]) -> list[Account]:
             if account_kind(account_id) == "customer":
                 found = _rows(
                     conn,
-                    "SELECT display_name AS name, country, billing_currency AS currency FROM customers WHERE id = ?",
+                    "SELECT display_name AS name, country, billing_currency AS currency FROM customers WHERE id = %s",
                     account_id,
                 )
             else:
                 found = _rows(
                     conn,
-                    "SELECT name, country, settlement_currency AS currency FROM merchants WHERE id = ?",
+                    "SELECT name, country, settlement_currency AS currency FROM merchants WHERE id = %s",
                     account_id,
                 )
             if found:
@@ -95,14 +72,14 @@ def account_statement(db_path: Path | str, account_id: str) -> list[dict[str, An
         fx_rows = _rows(
             conn,
             "SELECT f.* FROM fx_applied f JOIN transactions t ON t.id = f.transaction_id "
-            f"WHERE {column} = ? ORDER BY f.applied_at",
+            f"WHERE {column} = %s ORDER BY f.applied_at",
             account_id,
         )
         payments = _rows(
             conn,
             "SELECT t.*, m.name AS merchant_name, c.display_name AS customer_name "
             "FROM transactions t JOIN merchants m ON m.id = t.merchant_id "
-            f"JOIN customers c ON c.id = t.customer_id WHERE {column} = ?",
+            f"JOIN customers c ON c.id = t.customer_id WHERE {column} = %s",
             account_id,
         )
         for p in payments:
@@ -125,7 +102,7 @@ def account_statement(db_path: Path | str, account_id: str) -> list[dict[str, An
         payment_by_id = {p["id"]: p for p in payments}
         refunds = _rows(
             conn,
-            f"SELECT r.* FROM refunds r JOIN transactions t ON t.id = r.transaction_id WHERE {column} = ?",
+            f"SELECT r.* FROM refunds r JOIN transactions t ON t.id = r.transaction_id WHERE {column} = %s",
             account_id,
         )
         for r in refunds:
@@ -147,7 +124,7 @@ def account_statement(db_path: Path | str, account_id: str) -> list[dict[str, An
             )
         chargebacks = _rows(
             conn,
-            f"SELECT cb.* FROM chargebacks cb JOIN transactions t ON t.id = cb.transaction_id WHERE {column} = ?",
+            f"SELECT cb.* FROM chargebacks cb JOIN transactions t ON t.id = cb.transaction_id WHERE {column} = %s",
             account_id,
         )
         for cb in chargebacks:
@@ -167,7 +144,7 @@ def account_statement(db_path: Path | str, account_id: str) -> list[dict[str, An
                 }
             )
         if kind == "merchant":
-            for st in _rows(conn, "SELECT * FROM settlements WHERE merchant_id = ?", account_id):
+            for st in _rows(conn, "SELECT * FROM settlements WHERE merchant_id = %s", account_id):
                 lines.append(
                     {
                         "date": st["period_end"],
@@ -191,49 +168,12 @@ def load_account_profile(db_path: Path | str, account_id: str) -> dict[str, Any]
     """The account row: the customer, or the merchant with its category, FX plan and refund window."""
     table = "customers" if account_kind(account_id) == "customer" else "merchants"
     with closing(open_ledger(db_path)) as conn:
-        found = _rows(conn, f"SELECT * FROM {table} WHERE id = ?", account_id)
+        found = _rows(conn, f"SELECT * FROM {table} WHERE id = %s", account_id)
     if not found:
         raise LookupError(f"no account {account_id}")
     return found[0]
 
 
 def scoped_ledger(db_path: Path | str, account_id: str, out_path: Path | str) -> Path:
-    """Writes to `out_path` a copy of the ledger with only the account's records, and returns the path.
-
-    The source opens read-only and is copied with SQLite's backup; rows are then removed from the copy only.
-    """
-    kind = account_kind(account_id)
-    out = Path(out_path)
-    if out.exists():
-        out.unlink()
-    target = sqlite3.connect(out)
-    with closing(open_ledger(db_path)) as source:
-        source.backup(target)
-    with closing(target):
-        # The events table is append-only by trigger; the copy drops the triggers, filters, then restores them.
-        triggers = target.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'").fetchall()
-        for name, _ in triggers:
-            target.execute(f'DROP TRIGGER "{name}"')
-        owner = "customer_id" if kind == "customer" else "merchant_id"
-        tx = "SELECT id FROM transactions"
-        target.execute(f"DELETE FROM transactions WHERE {owner} <> ?", (account_id,))
-        for table in ("refunds", "chargebacks", "fx_applied"):
-            target.execute(f"DELETE FROM {table} WHERE transaction_id NOT IN ({tx})")
-        if kind == "customer":
-            target.execute("DELETE FROM settlements")
-            target.execute("DELETE FROM customers WHERE id <> ?", (account_id,))
-            target.execute("DELETE FROM merchants WHERE id NOT IN (SELECT merchant_id FROM transactions)")
-        else:
-            target.execute("DELETE FROM settlements WHERE merchant_id <> ?", (account_id,))
-            target.execute("DELETE FROM customers WHERE id NOT IN (SELECT customer_id FROM transactions)")
-            target.execute("DELETE FROM merchants WHERE id <> ?", (account_id,))
-        target.execute(
-            "DELETE FROM events WHERE aggregate_id NOT IN ("
-            "SELECT id FROM transactions UNION SELECT id FROM refunds UNION SELECT id FROM chargebacks "
-            "UNION SELECT id FROM settlements UNION SELECT id FROM merchants UNION SELECT id FROM customers)"
-        )
-        for _, sql in triggers:
-            target.execute(sql)
-        target.commit()
-        target.execute("VACUUM")
-    return out
+    """Publish the account scope and return a reference to its immutable generation."""
+    return scoped_reference(db_path, account_id, account_kind(account_id), out_path)

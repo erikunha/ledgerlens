@@ -181,7 +181,7 @@ def test_ledger_db_and_index_dir_default_to_the_data_folder(monkeypatch: pytest.
     monkeypatch.delenv("LEDGERLENS_LEDGER_DB", raising=False)
     monkeypatch.delenv("LEDGERLENS_INDEX_DIR", raising=False)
     settings = config.get_settings()
-    assert settings.ledger_db == config.PROJECT_ROOT / "data" / "ledger.db"
+    assert settings.ledger_db == config.PROJECT_ROOT / "data" / "ledger.ref.json"
     assert settings.index_dir == config.PROJECT_ROOT / "data" / "index"
 
 
@@ -244,3 +244,13 @@ def test_keys_are_not_in_errors_raised_by_the_provider(monkeypatch: pytest.Monke
     assert SECRET not in str(info.value)
     assert info.value.__cause__ is None
     assert "[redacted]" in str(info.value)
+
+
+def test_langsmith_workspace_uses_environment_precedence(monkeypatch, tmp_path) -> None:
+    env_file = tmp_path / "synthetic.env"
+    env_file.write_text("LANGSMITH_WORKSPACE_ID=from-file\n", encoding="utf-8")
+    monkeypatch.setenv("LEDGERLENS_ENV_FILE", str(env_file))
+    monkeypatch.delenv("LANGSMITH_WORKSPACE_ID", raising=False)
+    assert config.get_settings().langsmith_workspace_id == "from-file"
+    monkeypatch.setenv("LANGSMITH_WORKSPACE_ID", " from-env ")
+    assert config.get_settings().langsmith_workspace_id == "from-env"

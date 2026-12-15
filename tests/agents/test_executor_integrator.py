@@ -1,7 +1,7 @@
 """Legacy integrator: `AgentExecutor` and `RunnableWithMessageHistory` with the six tools and the project verifier.
 
 What they guarantee, and why: (a) an S01 run through the `AgentExecutor` calls the tools in the expected order and
-returns an `InvestigationResult` whose numeric claims go through the real verifier; (b) the SQLite history
+returns an `InvestigationResult` whose numeric claims go through the real verifier; (b) the PostgreSQL history
 separates sessions: the second turn with the same `session_id` sees the first, another `session_id` does not;
 (c) a new object over the same file recovers the session; (d) a result with a contradicted claim does not become
 a case in long-term memory; (e) a tool error with no recovery becomes missing information, as in the
@@ -20,12 +20,11 @@ from ledgerlens.agents.executor_integrator import (
     investigate_with_executor,
 )
 from ledgerlens.embeddings import OfflineEmbeddings
+from ledgerlens.eval.dataset import build_sample_ledger
 from ledgerlens.memory.long_term import CaseMemory
 from ledgerlens.offline import ScriptedChatModel, text_message, tool_call_message
 from ledgerlens.retrieval import build_policy_index, index_dir_for, load_policy_documents
 from ledgerlens.schemas import Claim, InvestigationResult, Verdict
-from ledgerlens.sim.config import SimConfig
-from ledgerlens.sim.pipeline import build_ledger
 from ledgerlens.tools.fx import FxClient
 from tests.agents.test_integrator import (
     FX_CALL,
@@ -48,8 +47,8 @@ FX_SQL = "SELECT kind, applied_rate, applied_at FROM fx_applied WHERE transactio
 
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    path = tmp_path_factory.mktemp("ledger") / "ledger.db"
-    build_ledger(SimConfig(source="sample"), path).conn.close()
+    path = tmp_path_factory.mktemp("ledger") / "ledger.ref.json"
+    build_sample_ledger(path)
     return path
 
 
@@ -218,7 +217,7 @@ def test_the_trace_of_a_second_turn_holds_only_that_turn(
     assert len(first.tool_trace) == 1 and second.tool_trace == []
 
 
-def test_a_new_object_over_the_same_sqlite_file_recovers_the_session(
+def test_a_new_object_in_the_same_scope_recovers_the_session(
     ledger_db: Path, index_root: Path, cases: CaseMemory, tmp_path: Path
 ) -> None:
     history_db = tmp_path / "h.db"

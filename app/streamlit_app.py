@@ -38,24 +38,28 @@ import re
 import tempfile
 import threading
 import uuid
+from collections.abc import Callable
 from functools import partial
+from hashlib import sha256
+from os import environ
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import streamlit as st
 
 from ledgerlens import demo
 from ledgerlens.agents.integrator import Integrator, build_integrator, investigate
 from ledgerlens.api.accounts import Account, account_statement, load_account_profile, load_accounts, scoped_ledger
+from ledgerlens.classic_store import DATABASE_ENV
 from ledgerlens.config import ConfigError
 from ledgerlens.embeddings import OfflineEmbeddings
+from ledgerlens.eval.dataset import build_sample_ledger
 from ledgerlens.memory.long_term import CaseMemory
 from ledgerlens.observability.trace import Span
 from ledgerlens.offline import ScriptedChatModel, text_message
 from ledgerlens.prompts.ai_disclosure import AI_DISCLOSURE
 from ledgerlens.schemas import InvestigationResult
-from ledgerlens.sim.config import SimConfig
-from ledgerlens.sim.pipeline import build_ledger
 from ledgerlens.tools.fx import FxClient
 from ledgerlens.verify import verify_result
 from ledgerlens.verify.nli import StubNli
@@ -183,26 +187,39 @@ if (composer && !composer.dataset.enterBound) {
 # ---- data ------------------------------------------------------------------------------------------------
 
 
-@st.cache_resource
 def sample_ledger() -> Path:
-    """Ledger of the committed sample, in a temporary file."""
-    path = Path(tempfile.mkdtemp(prefix="ledgerlens_app_")) / "ledger.db"
-    build_ledger(SimConfig(source="sample"), path).conn.close()
-    return path
+    """Return the sample ledger reference for the current PostgreSQL destination."""
+    # Give Streamlit a cache key that does not contain the connection string.
+    database_key = sha256(environ.get(DATABASE_ENV, "").encode()).hexdigest()
+    return _cached_sample_ledger(database_key)
 
 
 @st.cache_resource
+def _cached_sample_ledger(database_key: str) -> Path:
+    path = Path(tempfile.mkdtemp(prefix="ledgerlens_app_")) / "ledger.ref.json"
+    return build_sample_ledger(path)
+
+
 def account_ledger(account_id: str) -> Path:
     """The copy of the ledger that holds only the account's records: what the agent's tools read."""
-    folder = Path(tempfile.mkdtemp(prefix=f"ledgerlens_{account_id}_"))
-    return scoped_ledger(sample_ledger(), account_id, folder / "ledger.db")
+    return _cached_account_ledger(str(sample_ledger()), account_id)
 
 
 @st.cache_resource
+def _cached_account_ledger(sample_ref: str, account_id: str) -> Path:
+    folder = Path(tempfile.mkdtemp(prefix=f"ledgerlens_{account_id}_"))
+    return scoped_ledger(sample_ref, account_id, folder / "ledger.ref.json")
+
+
 def portal_accounts() -> list[Account]:
     """The accounts offered at sign-in: the customers and merchants of the planted cases."""
+    return _cached_portal_accounts(str(sample_ledger()))
+
+
+@st.cache_resource
+def _cached_portal_accounts(sample_ref: str) -> list[Account]:
     reserved = demo.load_manifest()["reserved_ids"]
-    return load_accounts(sample_ledger(), [*reserved["customers"], *reserved["merchants"]])
+    return load_accounts(sample_ref, [*reserved["customers"], *reserved["merchants"]])
 
 
 # ---- the agent -----------------------------------------------------------------------------------------
@@ -266,15 +283,15 @@ def ask_agent(question: str, account_id: str) -> Integrator:
 # ---- callbacks -----------------------------------------------------------------------------------------
 
 
+SELECTED_DRAFT = "selected_draft"
+
+
 def fill_draft(text: str, selected: list[str]) -> None:
     """Puts the question in the box, without sending: the person reads, edits and sends."""
     st.session_state["draft"] = text
     st.session_state["selected"] = selected
+    st.session_state[SELECTED_DRAFT] = text.strip()
     st.session_state["focus_draft"] = True
-
-
-def clear_selection() -> None:
-    st.session_state["selected"] = []
 
 
 def show_all(tab: str) -> None:
@@ -674,8 +691,13 @@ RECORDINGS = "recordings"
 DATA_PAGE = "explore-data"
 PROJECT_PAGE = "project-details"
 LEGACY_SIMULATOR_PAGE = "visitor-sandbox"
+REVIEW_PAGE = "langgraph-review"
+VIEW_PARAM = "view"
+REVIEW_CASE_PARAM = "caso"
+REVIEW_THREAD_PARAM = "thread"
 FULL_SAMPLE = "Full sample database"
 CURRENT_ACCOUNT = "Current demo account"
+EXPLORER_ASK_FAILED = "explorer_ask_failed"
 
 
 def open_data(payment_id=None, scope=FULL_SAMPLE) -> None:
@@ -699,6 +721,7 @@ def render_account_data() -> None:
     from app.data_explorer import render_explorer
 
     st.title("Explore data")
+    ask_failed = st.session_state.pop(EXPLORER_ASK_FAILED, False)
     st.session_state.setdefault("data_scope", FULL_SAMPLE)
     scope = st.radio("Data scope", [FULL_SAMPLE, CURRENT_ACCOUNT], key="data_scope", horizontal=True)
     if scope == FULL_SAMPLE:
@@ -707,6 +730,9 @@ def render_account_data() -> None:
         return
 
     accounts = {account.id: account for account in portal_accounts()}
+    if not accounts:
+        st.warning("No demo accounts are available in the sample ledger.")
+        return
     st.session_state.setdefault("account", DEFAULT_ACCOUNT if DEFAULT_ACCOUNT in accounts else next(iter(accounts)))
     account = accounts[st.session_state["account"]]
     title, switch = st.columns([3, 1.2], vertical_alignment="center")
@@ -716,7 +742,12 @@ def render_account_data() -> None:
     path = account_ledger(account.id)
 
     def ask_record(question, ids):
-        lines = account_statement(path, account.id)
+        try:
+            lines = account_statement(path, account.id)
+        except psycopg.OperationalError:
+            # The button callback runs before the page's error handler.
+            st.session_state[EXPLORER_ASK_FAILED] = True
+            return
         record = next((line for line in lines if line["id"] == ids[0]), None) if ids else None
         if record:
             question = demo.ask_question(record, account.id, demo.load_manifest())
@@ -724,6 +755,10 @@ def render_account_data() -> None:
         st.session_state["go_to"] = INVESTIGATIONS
 
     render_explorer(path, account.id, st.session_state.get("explore_payment"), ask_record)
+    if ask_failed:
+        st.error(
+            "Could not prepare the question. Check the PostgreSQL connection, then select Ask about this record again."
+        )
 
 
 def has_pending_turn() -> bool:
@@ -738,6 +773,9 @@ def render_payments() -> None:
 
     manifest = demo.load_manifest()
     accounts = {a.id: a for a in portal_accounts()}
+    if not accounts:
+        st.warning("No demo accounts are available in the sample ledger.")
+        return
     st.session_state.setdefault("account", DEFAULT_ACCOUNT if DEFAULT_ACCOUNT in accounts else next(iter(accounts)))
     st.session_state.setdefault("turns", [])
     st.session_state.setdefault("selected", [])
@@ -745,6 +783,12 @@ def render_payments() -> None:
 
     if st.session_state.pop("clear_sent_draft", False):
         st.session_state["draft"] = ""
+    if st.session_state["selected"]:
+        # The send callback can empty the widget before this rerun. Match the submitted text in that case.
+        current_draft = st.session_state.get("question", st.session_state.get("draft", "")).strip()
+        if current_draft != st.session_state.get(SELECTED_DRAFT):
+            mentioned = set(demo.ledger_ids(current_draft))
+            st.session_state["selected"] = [record for record in st.session_state["selected"] if record in mentioned]
     pending_live = has_pending_turn()
     if requested := st.session_state.pop("requested_answer_mode", None):
         st.session_state["investigation_mode"] = requested
@@ -857,10 +901,6 @@ def render_payments() -> None:
         if turns and not st.session_state.get("question") and st.session_state.pop("reveal_reply", False):
             st.html(REVEAL_REPLY, unsafe_allow_javascript=True)
 
-        if st.session_state["selected"]:
-            about, clear = st.columns([4, 1], vertical_alignment="center")
-            about.caption(f"About {', '.join(st.session_state['selected'])} from your activity")
-            clear.button("Clear", key="clear-selection", type="tertiary", on_click=clear_selection)
         if paid and not st.session_state.get("live_run"):
             render_live_status()
         with st.container(key="composer"):
@@ -958,7 +998,7 @@ def render_payments() -> None:
             )
 
 
-def main() -> None:
+def main(*, review_page: tuple[str, Callable[[], None]] | None = None) -> None:
     from app.artifact_views import render_engineering, render_evaluation, render_proof, render_replay
     from app.interactive_views import CASE_SIMULATOR, CASE_SIMULATOR_TITLE, render_sandbox
     from app.project_view import REPOSITORY_URL, render_project
@@ -973,8 +1013,14 @@ def main() -> None:
         "proof-artifacts": ("Proof artifacts", render_proof),
         "engineering": ("Engineering", render_engineering),
     }
-    requested = st.query_params.get("view")
+    navigation = (INVESTIGATIONS, DATA_PAGE, RECORDINGS, CASE_SIMULATOR, PROJECT_PAGE)
+    requested = st.query_params.get(VIEW_PARAM)
     page = st.session_state.pop("go_to", None) or requested
+    if review_page is not None:
+        pages[REVIEW_PAGE] = review_page
+        navigation += (REVIEW_PAGE,)
+        if page is None and (REVIEW_CASE_PARAM in st.query_params or REVIEW_THREAD_PARAM in st.query_params):
+            page = REVIEW_PAGE
     if page == LEGACY_SIMULATOR_PAGE:
         page = CASE_SIMULATOR
     if page not in pages:
@@ -984,12 +1030,11 @@ def main() -> None:
     st.html(STYLE)
 
     def navigate(destination):
-        st.query_params["view"] = destination
+        st.query_params[VIEW_PARAM] = destination
 
     if requested != page:
         navigate(page)
     with st.container(horizontal=True, gap="small", key="demo-navigation"):
-        navigation = (INVESTIGATIONS, DATA_PAGE, RECORDINGS, CASE_SIMULATOR, PROJECT_PAGE)
         section = page if page in navigation else PROJECT_PAGE
         for target in navigation:
             enter_data = target == DATA_PAGE and page != DATA_PAGE
@@ -1004,7 +1049,16 @@ def main() -> None:
         st.link_button("GitHub", REPOSITORY_URL, icon=":material/open_in_new:", help="Open the LedgerLens repository")
     if page == RECORDINGS:
         st.caption(AI_DISCLOSURE)
-    render()
+    try:
+        render()
+    except psycopg.OperationalError:
+        if page not in (INVESTIGATIONS, DATA_PAGE):
+            raise
+        st.error(
+            "The sample ledger is unavailable. Check the PostgreSQL connection and configuration, then select Retry."
+        )
+        st.button("Retry")  # Streamlit reruns this page when the button is clicked.
 
 
-main()
+if __name__ == "__main__":
+    main()

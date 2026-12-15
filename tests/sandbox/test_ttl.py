@@ -50,7 +50,7 @@ from tests.sandbox.conftest import FakeClock
 
 # The published artifacts of the repository. The cleanup of a branch must never touch them (FR-001).
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-PUBLISHED_FILES = (PROJECT_ROOT / "data" / "scenarios.json", PROJECT_ROOT / "data" / "ledger.db")
+PUBLISHED_FILES = (PROJECT_ROOT / "data" / "scenarios.json", PROJECT_ROOT / "data" / "ledger.ref.json")
 # The command of the cleanup, the second way of cleaning up (ADR-029).
 CLEANUP_SCRIPT = PROJECT_ROOT / "scripts" / "cleanup_sandbox.py"
 # The idle deadline of the branch of the case of the facade: one minute, so the case proves the rule without waiting
@@ -416,6 +416,36 @@ def test_the_thread_of_the_cleanup_runs_the_sweep_and_stops_when_it_is_told_to_s
     assert worker.thread is not None
     assert not worker.thread.is_alive()
     assert worker.thread.daemon is True
+
+
+def test_background_cleanup_redacts_connection_errors(
+    tmp_path: Path, clock: FakeClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The worker reports a failure safely and runs the next sweep."""
+    driver_detail = "synthetic private driver detail"
+    next_sweep = threading.Event()
+
+    class FailingOnceStore(FileBranchStore):
+        failed = False
+
+        def list_expired(self, now: datetime) -> list[SandboxBranchRow]:
+            if not self.failed:
+                self.failed = True
+                raise RuntimeError(driver_detail)
+            expired = super().list_expired(now)
+            next_sweep.set()
+            return expired
+
+    worker = CleanupWorker(FailingOnceStore(tmp_path / "store"), interval_seconds=0.01, clock=clock)
+    worker.start()
+    try:
+        assert next_sweep.wait(timeout=10.0), "the worker did not retry the failed sweep"
+    finally:
+        worker.stop()
+
+    assert "cleanup: the sweep failed" in caplog.messages
+    assert driver_detail not in caplog.text, "the worker logged the private driver detail"
+    assert "Traceback" not in caplog.text
 
 
 # --- the command of the cleanup -----------------------------------------------------------------------------

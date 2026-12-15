@@ -19,7 +19,6 @@ one of them is refused, and the state of the world is the one before the interve
 from __future__ import annotations
 
 import json
-import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -30,7 +29,7 @@ from typing import Any
 from ledgerlens.causal.intervention import CompoundIntervention, Intervention, InterventionRefused, validate
 from ledgerlens.causal.registry import EDGES, NODES, descendants_of
 from ledgerlens.sandbox import invariants
-from ledgerlens.sandbox.projector import ProjectedState
+from ledgerlens.sandbox.invariants import InvariantRows
 from ledgerlens.sim.calendars import payout_date
 from ledgerlens.tools.calculator import _implied_markup_pct, _net_settlement
 
@@ -333,12 +332,7 @@ def _check_invariants(after: Mapping[str, Any]) -> None:
         "chargebacks": [],
         "settlements": [],
     }
-    conn = sqlite3.connect(":memory:")
-    try:
-        state = ProjectedState(conn=conn, canonical_hash="", rows=rows)
-        failures = invariants.failures(state)
-    finally:
-        conn.close()
+    failures = invariants.failures(InvariantRows(rows))
     if failures:
         named = "; ".join(f"{failure.identifier}: {failure.reason}" for failure in failures)
         raise InterventionRefused(f"the intervention breaks a money invariant of the world: {named}")

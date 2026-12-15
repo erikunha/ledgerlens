@@ -11,8 +11,6 @@ real tool outputs: the tool trace, the facts the answer and the evidence carry, 
 from __future__ import annotations
 
 import json
-import shutil
-import sqlite3
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -28,6 +26,7 @@ from ledgerlens.schemas import InvestigationResult
 from ledgerlens.sim.config import SimConfig
 from ledgerlens.sim.pipeline import build_ledger
 from ledgerlens.tools.fx import FxClient
+from tests.ledger_fixture import settlement_with_wrong_total
 from tests.tools import test_policies as base
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,7 +37,7 @@ SCENARIOS = {
 
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    path = tmp_path_factory.mktemp("ledger") / "ledger.db"
+    path = tmp_path_factory.mktemp("ledger") / "ledger.ref.json"
     build_ledger(SimConfig(source="sample"), path).conn.close()
     return path
 
@@ -410,13 +409,7 @@ def test_s08_the_settlement_arithmetic_matches_the_ledger(ctx: dict[str, Any]) -
 def test_s08_a_settlement_whose_net_does_not_add_up_is_caught_by_the_coherence_rule(
     ctx: dict[str, Any], tmp_path: Path
 ) -> None:
-    broken = tmp_path / "broken.db"
-    shutil.copy(ctx["db"], broken)
-    with sqlite3.connect(broken) as conn:
-        conn.execute(
-            "PRAGMA ignore_check_constraints = ON"
-        )  # the real database refuses this; the rule is the second defense
-        conn.execute("UPDATE settlements SET net_minor = net_minor + 1 WHERE id = 'ST-0044'")
+    broken = settlement_with_wrong_total(ctx["db"], tmp_path / "broken.ref.json", "ST-0044", "net_minor")
     result = run("S08", s08_script(), [SETTLEMENT_SQL], **{**ctx, "db": broken})
 
     assert [i.rule for i in result.coherence.issues] == ["settlement_net"], explain(result)
@@ -425,11 +418,7 @@ def test_s08_a_settlement_whose_net_does_not_add_up_is_caught_by_the_coherence_r
 
 
 def test_s08_the_same_check_runs_on_the_ledger_api_settlements(ctx: dict[str, Any], tmp_path: Path) -> None:
-    broken = tmp_path / "broken_api.db"
-    shutil.copy(ctx["db"], broken)
-    with sqlite3.connect(broken) as conn:
-        conn.execute("PRAGMA ignore_check_constraints = ON")
-        conn.execute("UPDATE settlements SET fees_minor = fees_minor + 1 WHERE id = 'ST-0044'")
+    broken = settlement_with_wrong_total(ctx["db"], tmp_path / "broken_api.ref.json", "ST-0044", "fees_minor")
     script = [
         tool_call_message(
             "get_ledger_record",

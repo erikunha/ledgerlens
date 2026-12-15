@@ -66,13 +66,12 @@ from ledgerlens.byok.errors import ProviderCallFailed
 from ledgerlens.byok.registry import ModelProfile, Pricing, ProviderRegistry
 from ledgerlens.byok.vault import CredentialVault
 from ledgerlens.embeddings import FastEmbedEmbeddings
+from ledgerlens.eval.dataset import build_sample_ledger
 from ledgerlens.observability.trace_event import InMemoryTraceSink, TraceEventStream
 from ledgerlens.retrieval import build_policy_index, index_dir_for, load_policy_documents
 from ledgerlens.run_context import RunBudget
 from ledgerlens.sandbox.ledger_view import LedgerView
 from ledgerlens.schemas import Coherence, Evidence, InvestigationResult
-from ledgerlens.sim.config import SimConfig
-from ledgerlens.sim.pipeline import build_ledger
 from tests.tools import test_policies as base
 
 # The marker of the credential of the run: a shape that no known pattern of the repository matches, so only the
@@ -331,8 +330,8 @@ def online(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The ledger of the sample, built in a temporary folder."""
-    path = tmp_path_factory.mktemp("ledger") / "ledger.db"
-    build_ledger(SimConfig(source="sample"), path).conn.close()
+    path = tmp_path_factory.mktemp("ledger") / "ledger.ref.json"
+    build_sample_ledger(path)
     return path
 
 

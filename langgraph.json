@@ -1,0 +1,22 @@
+{
+  "$schema": "https://langgra.ph/schema.json",
+  "python_version": "3.12",
+  "api_version": "0.20.2",
+  "dependencies": [".", "psycopg[binary]==3.3.8"],
+  "graphs": {"payment_investigation": "ledgerlens.multiagent.deployment:graph"},
+  "auth": {
+    "path": "ledgerlens.multiagent.server_auth:auth",
+    "allow_langsmith_api_keys": false,
+    "disable_studio_auth": true
+  },
+  "http": {
+    "app": "ledgerlens.multiagent.a2a_http:app",
+    "enable_custom_route_auth": false,
+    "middleware_order": "auth_first",
+    "disable_a2a": true,
+    "disable_store": true,
+    "disable_mcp": true,
+    "disable_webhooks": true
+  },
+  "dockerfile_lines": ["ENV LANGSMITH_TRACING=false"]
+}

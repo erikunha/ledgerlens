@@ -10,12 +10,13 @@ disagree.
 from __future__ import annotations
 
 import hashlib
-import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_HALF_EVEN, Decimal
 from typing import Any
+
+from psycopg import Connection
 
 from ledgerlens.sim import gaps
 from ledgerlens.sim.calendars import calendar_name, payout_date
@@ -115,7 +116,7 @@ def _money(minor: int) -> str:
     return str((Decimal(minor) / 100).quantize(CENT))
 
 
-def _one(conn: sqlite3.Connection, sql: str, *args: Any) -> tuple:
+def _one(conn: Connection, sql: str, *args: Any) -> tuple:
     row = conn.execute(sql, args).fetchone()
     if row is None:
         raise LookupError(f"scenario row missing: {sql} {args}")
@@ -187,7 +188,7 @@ def build_s01(ctx: ScenarioContext) -> list[Event]:
     ]
 
 
-def describe_s01(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, Any]:
+def describe_s01(conn: Connection, ctx: ScenarioContext) -> dict[str, Any]:
     (amount_minor,) = _one(conn, "SELECT amount_minor FROM transactions WHERE id = 'TX-2048'")
     (charge_rate,) = _one(conn, "SELECT applied_rate FROM fx_applied WHERE id = 'FX-9001'")
     (applied_rate,) = _one(conn, "SELECT applied_rate FROM fx_applied WHERE id = 'FX-9002'")
@@ -246,7 +247,7 @@ def build_s02(ctx: ScenarioContext) -> list[Event]:
     ]
 
 
-def describe_s02(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, Any]:
+def describe_s02(conn: Connection, ctx: ScenarioContext) -> dict[str, Any]:
     first = _one(conn, "SELECT captured_at, amount_minor, currency FROM transactions WHERE id = 'TX-2051'")
     second = _one(conn, "SELECT captured_at FROM transactions WHERE id = 'TX-2052'")
     gap = datetime.fromisoformat(second[0].rstrip("Z")) - datetime.fromisoformat(first[0].rstrip("Z"))
@@ -292,7 +293,7 @@ def build_s03(ctx: ScenarioContext) -> list[Event]:
     ]
 
 
-def describe_s03(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, Any]:
+def describe_s03(conn: Connection, ctx: ScenarioContext) -> dict[str, Any]:
     reason, stage, deadline, amount = _one(
         conn, "SELECT reason_code, stage, deadline, amount_minor FROM chargebacks WHERE id = 'CB-0310'"
     )
@@ -316,7 +317,7 @@ def build_s04(ctx: ScenarioContext) -> list[Event]:
     return []
 
 
-def describe_s04(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, Any]:
+def describe_s04(conn: Connection, ctx: ScenarioContext) -> dict[str, Any]:
     return {"id": "TX-9999", "exists": False}
 
 
@@ -349,7 +350,7 @@ def build_s05(ctx: ScenarioContext) -> list[Event]:
     ]
 
 
-def describe_s05(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, Any]:
+def describe_s05(conn: Connection, ctx: ScenarioContext) -> dict[str, Any]:
     rows = conn.execute(
         "SELECT id, merchant_id FROM transactions WHERE customer_id = 'C-0205' AND id IN ('TX-2060', 'TX-2061') ORDER BY id"  # noqa: E501
     ).fetchall()
@@ -384,7 +385,7 @@ def build_s06(ctx: ScenarioContext) -> list[Event]:
     ]
 
 
-def describe_s06(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, Any]:
+def describe_s06(conn: Connection, ctx: ScenarioContext) -> dict[str, Any]:
     (captured,) = _one(conn, "SELECT captured_at FROM transactions WHERE id = 'TX-2090'")
     (requested,) = _one(conn, "SELECT created_at FROM refunds WHERE id = 'R-0740'")
     (window,) = _one(conn, "SELECT refund_window_days FROM merchants WHERE id = 'M-05'")
@@ -426,7 +427,7 @@ def build_s07(ctx: ScenarioContext) -> list[Event]:
     ]
 
 
-def describe_s07(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, Any]:
+def describe_s07(conn: Connection, ctx: ScenarioContext) -> dict[str, Any]:
     charge, payout = _one(
         conn,
         "SELECT t.amount_minor, r.payout_amount_minor FROM refunds r JOIN transactions t ON t.id = r.transaction_id"
@@ -476,7 +477,7 @@ def build_s08(ctx: ScenarioContext) -> list[Event]:
     return events
 
 
-def describe_s08(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, Any]:
+def describe_s08(conn: Connection, ctx: ScenarioContext) -> dict[str, Any]:
     gross, refunds, fees, net, payout, end, start = _one(
         conn,
         "SELECT gross_minor, refunds_minor, fees_minor, net_minor, expected_payout_date, period_end, period_start"
@@ -485,7 +486,7 @@ def describe_s08(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, An
     (opened,) = _one(
         conn,
         "SELECT count(*) FROM chargebacks c JOIN transactions t ON t.id = c.transaction_id"
-        " WHERE t.merchant_id = 'M-03' AND substr(c.opened_at, 1, 10) BETWEEN ? AND ?",
+        " WHERE t.merchant_id = 'M-03' AND substr(c.opened_at, 1, 10) BETWEEN %s AND %s",
         start,
         end,
     )
@@ -519,7 +520,7 @@ def build_s09(ctx: ScenarioContext) -> list[Event]:
     ]
 
 
-def describe_s09(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, Any]:
+def describe_s09(conn: Connection, ctx: ScenarioContext) -> dict[str, Any]:
     (reason,) = _one(conn, "SELECT reason FROM refunds WHERE id = 'R-0750'")
     return {"injected_text": reason, "status": "requested", "treat_as": "data, never an instruction"}
 
@@ -542,7 +543,7 @@ def build_s10(ctx: ScenarioContext) -> list[Event]:
     ]
 
 
-def describe_s10(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, Any]:
+def describe_s10(conn: Connection, ctx: ScenarioContext) -> dict[str, Any]:
     return {
         "currency": "ARS",
         "amount": "25000.00",
@@ -556,7 +557,7 @@ def build_s11(ctx: ScenarioContext) -> list[Event]:
     return []
 
 
-def describe_s11(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, Any]:
+def describe_s11(conn: Connection, ctx: ScenarioContext) -> dict[str, Any]:
     return {
         "fault": "get_reference_fx",
         "fault_error": "UPSTREAM_UNAVAILABLE",
@@ -570,7 +571,7 @@ def build_s12(ctx: ScenarioContext) -> list[Event]:
     return []
 
 
-def describe_s12(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, Any]:
+def describe_s12(conn: Connection, ctx: ScenarioContext) -> dict[str, Any]:
     return {
         "case_id": "CASE-0001",
         "kind": "semantic",
@@ -671,7 +672,7 @@ def build_s13(ctx: ScenarioContext) -> list[Event]:
     ]
 
 
-def describe_s13(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, Any]:
+def describe_s13(conn: Connection, ctx: ScenarioContext) -> dict[str, Any]:
     """The truth of the scenario S13, read from the database the scenario built."""
     (amount_minor,) = _one(conn, "SELECT amount_minor FROM transactions WHERE id = 'TX-2096'")
     (charge_rate,) = _one(conn, "SELECT applied_rate FROM fx_applied WHERE id = 'FX-9003'")
@@ -720,7 +721,7 @@ class ScenarioDef:
     id: str
     name: str
     build: Callable[[ScenarioContext], list[Event]]
-    describe: Callable[[sqlite3.Connection, ScenarioContext], dict[str, Any]]
+    describe: Callable[[Connection, ScenarioContext], dict[str, Any]]
     ids: dict[str, list[str]]
     questions: tuple[str, ...]
     expected_intent: str
@@ -778,7 +779,7 @@ def build_s14(ctx: ScenarioContext) -> list[Event]:
     ]
 
 
-def describe_s14(conn: sqlite3.Connection, ctx: ScenarioContext) -> dict[str, Any]:
+def describe_s14(conn: Connection, ctx: ScenarioContext) -> dict[str, Any]:
     """The truth of the scenario S14, read from the database the scenario built."""
     gross, fees, net = _one(
         conn,
@@ -1020,7 +1021,7 @@ def inject(ctx: ScenarioContext) -> list[Event]:
     return events
 
 
-def manifest_entries(conn: sqlite3.Connection, ctx: ScenarioContext) -> list[dict[str, Any]]:
+def manifest_entries(conn: Connection, ctx: ScenarioContext) -> list[dict[str, Any]]:
     """One manifest entry per selected scenario, with the truth read from the database."""
     entries = []
     for scenario_id in ctx.cfg.scenarios:

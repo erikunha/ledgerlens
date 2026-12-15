@@ -67,9 +67,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     work = ROOT / "data" / "runtime" / "measure-latency"
     work.mkdir(parents=True, exist_ok=True)
-    ledger = build_ledger(SimConfig(source="sample"), work / "ledger.db")
+    ledger = build_ledger(SimConfig(source="sample"), work / "ledger.ref.json")
     ledger.conn.close()
-    cases = build_cases(work / "ledger.db")
+    cases = build_cases(work / "ledger.ref.json")
     manifests = {manifest.dataset_id: manifest for manifest in load_manifests()}
     role = manifests["eval_cases"].split_role
     digest = hashlib.sha256(DATASET.read_bytes()).hexdigest()

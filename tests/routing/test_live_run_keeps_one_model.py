@@ -17,9 +17,8 @@ import pytest
 from ledgerlens import embeddings as emb
 from ledgerlens.byok.vault import CredentialVault
 from ledgerlens.embeddings import FastEmbedEmbeddings
+from ledgerlens.eval.dataset import build_sample_ledger
 from ledgerlens.retrieval import build_policy_index, index_dir_for, load_policy_documents
-from ledgerlens.sim.config import SimConfig
-from ledgerlens.sim.pipeline import build_ledger
 from tests.byok.test_live_case import (
     MODEL_ID,
     SESSION,
@@ -35,8 +34,8 @@ from tests.tools import test_policies as base
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The ledger of the sample, built in a temporary folder."""
-    path = tmp_path_factory.mktemp("ledger") / "ledger.db"
-    build_ledger(SimConfig(source="sample"), path).conn.close()
+    path = tmp_path_factory.mktemp("ledger") / "ledger.ref.json"
+    build_sample_ledger(path)
     return path
 
 

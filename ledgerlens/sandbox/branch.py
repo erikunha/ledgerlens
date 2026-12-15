@@ -994,7 +994,7 @@ class BranchLayer:
         expected_revision: int | None = None,
         target: Path | str,
     ) -> LedgerView:
-        """The ledger of the visitor, materialized in the file of the target.
+        """The verified ledger of the visitor, held for the lifetime of the run.
 
         The order of the checks is the order of the promises of ADR-038, and the file is written only when every one
         of them passed, so a refused branch leaves no file behind:
@@ -1013,8 +1013,7 @@ class BranchLayer:
 
         Why the idle deadline of the branch moves: a live run is an activity of the visitor on the branch, exactly
         like a read of the status is, so the branch of a visitor who is looking at it does not expire under the
-        feet of the visitor. The file of the run is a copy of the state, so the run itself is safe even when the
-        cleanup job deletes the branch.
+        feet of the visitor. The run reads the verified snapshot even if the cleanup job deletes the branch.
 
         Why the refresh comes after the verification: a branch that cannot prove its own state is never touched, so
         a refusal leaves the row of the branch exactly where it was.
@@ -1039,18 +1038,18 @@ class BranchLayer:
         events = self.store.read_events(branch_id, owner)
         state = self._verified(row, owner, events)
         # The refresh is after the verification: a branch that cannot prove its own state is never touched.
-        row = self._refresh(row)
         try:
-            path = materialize(state, target)
+            self._refresh(row)
+            lease = materialize(state, target)
         finally:
-            # The projection holds a connection of its own, and the run keeps no reference to it.
             state.close()
         return LedgerView(
-            path=path,
+            path=lease.path,
             account_id=base.account_id,
             branch_id=row.branch_id,
             revision=row.revision,
             canonical_hash=state.canonical_hash,
+            lease=lease,
         )
 
     # -- the internals -----------------------------------------------------------------------------

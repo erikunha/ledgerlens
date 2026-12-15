@@ -45,11 +45,10 @@ def rebuild_projection(db_path: Path) -> str:
     rebuild of the projector gives the same digest as the projection it rebuilt, and the order of the ids of
     the events is the same. A rebuild that changed the digest would be a rebuild of another world.
     """
-    import sqlite3
-
+    from ledgerlens.classic_store import open_projection
     from ledgerlens.sim.projector import canonical_hash, rebuild_database
 
-    source = sqlite3.connect(f"file:{Path(db_path).resolve()}?mode=ro", uri=True)
+    source = open_projection(db_path)
     try:
         rebuilt = rebuild_database(source)
         try:

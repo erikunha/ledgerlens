@@ -94,9 +94,9 @@ Two implementations exist and both pass the same contract suite: `FileBranchStor
 `PostgresBranchStore`, over the database of the deployment. The choice between them is the setting
 `sandbox_database_url` of the configuration, and `ledgerlens/sandbox/factory.py` turns the setting into the store.
 The row of a branch carries `scenario_id`, `expires_at` and `state` (`ledgerlens/sandbox/store.py`, lines 62 to
-77), and the protocol can list the branches of one owner with `list_branches(owner_session)`. There is NO SQLite in
-the store of the branches: the projector uses `sqlite3` in the memory of the process to replay the events, and the
-store of the branches is a folder of files or Postgres.
+77), and the protocol can list the branches of one owner with `list_branches(owner_session)`. The store keeps
+branch metadata, events and commands. The projector replays those events against an immutable base using
+temporary PostgreSQL tables in its own database session, whichever branch store is configured.
 
 **The sixth is the configuration.** `ledgerlens/config.py` holds `sandbox_branch_idle_ttl_seconds` (3600),
 `sandbox_branch_absolute_ttl_seconds` (14400), `sandbox_database_url` (empty, and an empty url means the file
@@ -654,3 +654,9 @@ the cap of the branches is not. The front reads the flag when it decides whether
   reads both limits and the limit of the events is a real limit for a deployment that raises the mutations, and
   the default of two hundred is kept because it is the number of ADR-047 and because a limit that cannot be
   reached is better than a limit that reaches itself.
+
+## Traceability
+
+| Decision | Behavior | Source |
+|---|---|---|
+| ADR-047 | Branch store selection, projection and lifecycle event stream | `ledgerlens/sandbox/factory.py:18`, `ledgerlens/sandbox/projector.py:302`, `ledgerlens/api/sandbox.py:839`, `ledgerlens/sandbox/events.py:323` |

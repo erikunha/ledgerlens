@@ -1,18 +1,4 @@
-"""The base of a branch: the account scoped copy of the published ledger, and the hash that identifies it.
-
-Why it exists: every visitor of a scenario must start from the same bytes, and the identity of that base has to be
-comparable with the identity of a branch. The base is therefore the account scoped copy of the published ledger, cut
-with the same deterministic simulation the published replay uses, and its identity is the canonical hash of the
-projector, never the hash of the bytes of the file: the bytes move with the layout of SQLite and with the vacuum,
-so two branches of the same base could never be compared with them.
-
-The base carries two names, and they mean two different things. The identifier of the published snapshot names the
-dataset, as the source and the seed (`sample-42`), and the canonical hash names the account scoped projection the
-branch reads. Two visitors of the same scenario report the same pair.
-
-The published files are only ever read. The copy lives in the runtime folder of the process, and the result is cached
-for the life of the resolver, because the base is immutable and the simulation is deterministic.
-"""
+"""Resolve the immutable generation of each scenario and its permitted account."""
 
 from __future__ import annotations
 
@@ -21,12 +7,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ledgerlens.api.accounts import scoped_ledger
+from ledgerlens.classic_store import open_projection
 from ledgerlens.config import get_settings
 from ledgerlens.demo import accounts_of, load_manifest
+from ledgerlens.eval.dataset import build_sample_ledger
 from ledgerlens.sim.config import SimConfig
 from ledgerlens.sim.pipeline import build_ledger
 from ledgerlens.sim.projector import canonical_hash
-from ledgerlens.tools.sql import open_readonly
 
 
 class UnknownScenario(Exception):
@@ -35,7 +22,7 @@ class UnknownScenario(Exception):
 
 @dataclass(frozen=True)
 class BaseSnapshot:
-    """The immutable base of a branch: the scenario, the account, the hash and the file that holds the rows.
+    """The immutable base of a branch records the scenario, account, hash and PostgreSQL generation reference.
 
     `snapshot_id` names the published snapshot the base was cut from, as the source and the seed of the dataset, and
     `canonical_hash` is the hash of the account scoped projection the branch reads. The two are different things:
@@ -58,7 +45,7 @@ class BaseResolver:
     """Resolves the base of a scenario and keeps it for the life of the resolver.
 
     Why the cache: the simulation is slow and deterministic, and the base is immutable, so one build per scenario is
-    enough. Two visitors of the same scenario therefore read the same file and report the same canonical hash.
+    enough. Two visitors of the same scenario read the same generation and report the same canonical hash.
 
     The published ledger is built in the working folder of the resolver, which is the runtime folder of the process by
     default, and it is only ever read.
@@ -72,7 +59,7 @@ class BaseResolver:
     @property
     def published_ledger_path(self) -> Path:
         """The published ledger the bases are cut from. It is read and never written."""
-        return self.work_dir / "ledger.db"
+        return self.work_dir / "ledger.ref.json"
 
     @property
     def snapshot_id(self) -> str:
@@ -91,12 +78,15 @@ class BaseResolver:
         self.work_dir.mkdir(parents=True, exist_ok=True)
         ledger = self.published_ledger_path
         if not ledger.exists():
-            build_ledger(self.config, ledger).conn.close()
+            if self.config == SimConfig(source="sample"):
+                build_sample_ledger(ledger)
+            else:
+                build_ledger(self.config, ledger).conn.close()
         account_id = self._account_of(scenario_id)
         folder = self.work_dir / scenario_id
         folder.mkdir(parents=True, exist_ok=True)
-        scoped = scoped_ledger(ledger, account_id, folder / f"{account_id}.db")
-        with closing(open_readonly(scoped)) as conn:
+        scoped = scoped_ledger(ledger, account_id, folder / f"{account_id}.ref.json")
+        with closing(open_projection(scoped)) as conn:
             digest = canonical_hash(conn)
         return BaseSnapshot(
             scenario_id=scenario_id,

@@ -11,11 +11,12 @@ Everything here runs offline, with no key and with no network.
 from __future__ import annotations
 
 import re
-import sqlite3
 from pathlib import Path
 
+from ledgerlens.classic_store import open_projection
+
 ROOT = Path(__file__).resolve().parents[2]
-LEDGER = ROOT / "data" / "ledger.db"
+LEDGER = ROOT / "data" / "ledger.ref.json"
 POLICY = ROOT / "data" / "policies" / "settlement-schedule.md"
 
 
@@ -32,8 +33,7 @@ def test_the_corpus_states_that_a_negative_net_has_no_payout_and_is_carried() ->
 
 def test_every_negative_net_of_the_shipped_ledger_has_no_payout_and_is_carried() -> None:
     """Every negative net of the shipped ledger has no payout, and the balance is in the net of the next."""
-    conn = sqlite3.connect(LEDGER)
-    conn.row_factory = sqlite3.Row
+    conn = open_projection(LEDGER, named=True)
     try:
         negatives = conn.execute(
             "SELECT id, merchant_id, net_minor, status FROM settlements WHERE net_minor < 0"
@@ -43,7 +43,7 @@ def test_every_negative_net_of_the_shipped_ledger_has_no_payout_and_is_carried()
             assert row["status"] == "scheduled", f"the negative net of {row['id']} was paid and it must not be"
             following = conn.execute(
                 "SELECT id, gross_minor, refunds_minor, fees_minor, net_minor FROM settlements WHERE "
-                "merchant_id = ? AND period_start > (SELECT period_end FROM settlements WHERE id = ?) "
+                "merchant_id = %s AND period_start > (SELECT period_end FROM settlements WHERE id = %s) "
                 "ORDER BY period_start LIMIT 1",
                 (row["merchant_id"], row["id"]),
             ).fetchone()

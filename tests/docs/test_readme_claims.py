@@ -267,3 +267,32 @@ def test_readme_links_to_the_demo_and_recording_and_displays_its_screenshot(read
     assert images.count("docs/img/streamlit_hero.png") == 1
     links = re.findall(r"(?<!!)\[[^\]]+\]\(([^)]+)\)", content)
     assert "docs/img/ledgerlens_demo.mp4" in links
+
+
+@pytest.mark.parametrize(
+    ("page", "required"),
+    [
+        ("api/sandbox.md", ("`LEDGERLENS_API_BASE_URL`", "`http://127.0.0.1:8010`", "clears its local visitor state")),
+        ("architecture.md", ("**Show the agent trace** is off by default",)),
+        (
+            "decisions/ADR-040-the-live-mode-on-the-origin-of-the-backend.md",
+            ("`LEDGERLENS_API_BASE_URL`", "`LEDGERLENS_CORS_ORIGINS`", "`SameSite=Lax`"),
+        ),
+    ],
+)
+def test_portal_docs_describe_the_shipped_client(page: str, required: tuple[str, ...]) -> None:
+    """Keep the server-side client and the optional trace in the public setup instructions."""
+    content = (ROOT / "docs" / page).read_text(encoding="utf-8")
+    for claim in required:
+        assert claim in content
+    assert "NEXT_PUBLIC_LEDGERLENS_API_BASE_URL" not in content
+    assert "apps/web/" not in content
+
+
+def test_sandbox_frontend_adr_points_to_the_current_portal() -> None:
+    """Identify the historical sandbox decision before readers reach its setup instructions."""
+    adr = ROOT / "docs" / "decisions" / "ADR-044-the-interface-of-the-sandbox-in-the-frontend.md"
+    preamble, _, _ = adr.read_text(encoding="utf-8").partition("\n## Context\n")
+    assert "status: superseded\n" in preamble
+    assert "](ADR-105-streamlit-frontend.md)" in preamble
+    assert "](../frontend.md#connect-the-api)" in preamble

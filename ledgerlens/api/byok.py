@@ -262,15 +262,8 @@ SESSION_SCHEME = APIKeyCookie(
 # sharing nobody decided (ADR-035).
 SESSION_KEY_FILENAME = "live-session.key"
 
-# The published contract of the request that starts a live run. The body of the request is checked against it, so
-# the server never accepts a body that the contract forbids (FR-007, FR-025).
-RUN_REQUEST_SCHEMA_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "specs"
-    / "003-r3-bring-your-own-key"
-    / "contracts"
-    / "live-run-request.schema.json"
-)
+# The published request schema ships with the API so deployments can validate live runs (FR-007, FR-025).
+RUN_REQUEST_SCHEMA_PATH = Path(__file__).resolve().parent / "contracts" / "live-run-request.schema.json"
 
 # The prefix of the identifier of a run. The identifier is opaque and it says nothing about the visitor.
 RUN_ID_PREFIX = "run_"
@@ -278,7 +271,7 @@ RUN_ID_PREFIX = "run_"
 # written before the run starts and removed when the run ends, so the rows of a visitor do not stay on the disk of the
 # server longer than the run needs them (ADR-038).
 RUNS_FOLDER_NAME = "runs"
-LEDGER_FILE_NAME = "ledger.db"
+LEDGER_FILE_NAME = "ledger.ref.json"
 # The time the route of the stream waits for the end of a run before it closes the stream.
 STREAM_TIMEOUT_SECONDS = 120.0
 # The terminal events of a run. The stream of a run ends with one of them (FR-020).
@@ -728,36 +721,40 @@ def build_router(
         """
         run_id = f"{RUN_ID_PREFIX}{secrets.token_hex(8)}"
         budget = _budget_of(payload.limits)
-        # The route is resolved before the ledger is materialized, so a refused route leaves no file behind.
+        # Refuse invalid routes before acquiring a projection.
         try:
             route = resolve_live_route(registry, variant=payload.variant, case_id=run_id, budget=budget)
         except ByokError as refusal:
             code = CODE_CAPABILITY_MISSING if isinstance(refusal, CapabilityMissing) else CODE_MODEL_NOT_ALLOWED
             raise ContractError(422, code, str(refusal)) from None
-        # The ledger of the visitor, materialized in the file of the run. The run never starts without it (ADR-038).
         with coordinator.session_lock(session):
             ledger = _the_ledger_of_the_run(branch_layer, session, payload, the_runtime, run_id)
-            plan = LiveRunPlan(
-                run_id=run_id,
-                session_id=session,
-                credential_handle=payload.credential_handle or "",
-                question=payload.question,
-                budget=budget,
-                account_id=payload.account_id,
-                scenario_id=payload.scenario_id,
-                sandbox_id=payload.sandbox_id,
-                expected_revision=payload.expected_revision,
-                variant=payload.variant,
-                ledger=ledger,
-                route=route,
-            )
+            admitted = False
             try:
-                _start_the_run_that_never_leaves_the_ledger_behind(coordinator, plan, case, ledger)
+                plan = LiveRunPlan(
+                    run_id=run_id,
+                    session_id=session,
+                    credential_handle=payload.credential_handle or "",
+                    question=payload.question,
+                    budget=budget,
+                    account_id=payload.account_id,
+                    scenario_id=payload.scenario_id,
+                    sandbox_id=payload.sandbox_id,
+                    expected_revision=payload.expected_revision,
+                    variant=payload.variant,
+                    ledger=ledger,
+                    route=route,
+                )
+                coordinator.start(plan, case=case)
+                admitted = True
             except LiveModeOffline as refusal:
                 raise ContractError(503, CODE_LIVE_MODE_OFFLINE, str(refusal)) from None
             except ByokError as refusal:
                 code = CODE_CAPABILITY_MISSING if isinstance(refusal, CapabilityMissing) else CODE_MODEL_NOT_ALLOWED
                 raise ContractError(422, code, str(refusal)) from None
+            finally:
+                if not admitted:
+                    remove_the_ledger_of_the_run(ledger)
         return run_id
 
     @router.post("/v1/live-runs", status_code=201)
@@ -778,9 +775,8 @@ def build_router(
         The run carries the case of the application, and the coordinator of the caller keeps the case it was built
         with: a coordinator is never rewritten by the facade (ADR-038).
 
-        The file of the ledger of the run goes away when the run does not start, whatever the refusal of the
-        coordinator was: the route owns that removal, and a run that started removes the file of its own ledger when
-        it ends (ADR-038).
+        The route releases projections that fail admission. The worker releases its projection when it ends
+        (ADR-038).
 
         A router without a case refuses the run with a readable reason, before the branch of the visitor is read
         (ADR-038).
@@ -819,14 +815,14 @@ def build_router(
         """The state of a run: its status, its answer and the reason it ended, when it ended."""
         session = _session_of(cookie, issuer)
         _own_run(coordinator, run_id, session)
-        result = coordinator.result(run_id)
+        status, result, cancel_requested = coordinator.state(run_id)
         body = {
             "run_id": run_id,
-            "status": coordinator.status(run_id),
+            "status": status,
             "answer": result.answer if result is not None else "",
             "error": result.error if result is not None else None,
             "best_effort": result.best_effort if result is not None else False,
-            "cancel_requested": coordinator.cancel_requested(run_id),
+            "cancel_requested": cancel_requested,
             "provider": result.provider if result is not None else None,
             # The server chose the model of every slot, and the state says which and why (ADR-109).
             "model_selection": MODEL_SELECTION,
@@ -1034,34 +1030,6 @@ def _refuse_a_run_without_a_case(case: CaseExecutor | None) -> None:
     ) from None
 
 
-def _start_the_run_that_never_leaves_the_ledger_behind(
-    coordinator: LiveRunCoordinator,
-    plan: LiveRunPlan,
-    case: CaseExecutor | None,
-    ledger: LedgerView | None,
-) -> None:
-    """Starts the run, and the file of the ledger goes away when the run does not start (ADR-038).
-
-    Why the route owns the removal: a refusal that the route does not know is a run that never started, and the rows
-    of a visitor may not stay on the disk of the server for a run that never happened. The route cannot know every
-    way a coordinator may refuse, so the removal belongs to the one place that sees them all (ADR-038).
-
-    Why the flag and not the clause of the refusal: the file goes away on every path where the run did not start,
-    and the path of the success is the only one that leaves the file alone, because a run that started removes the
-    file of its own ledger when it ends (ADR-038).
-
-    Why the removal never raises: the file is already gone or already unreadable, and the run has answered.
-    """
-    started = False
-    try:
-        coordinator.start(plan, case=case)
-        # The run started, so the file of the ledger belongs to the run until the run ends.
-        started = True
-    finally:
-        if not started:
-            remove_the_ledger_of_the_run(ledger)
-
-
 def _the_ledger_of_the_run(
     branch_layer: BranchLayer | None,
     session: str,
@@ -1069,7 +1037,7 @@ def _the_ledger_of_the_run(
     runtime: Path,
     run_id: str,
 ) -> LedgerView:
-    """The ledger of the visitor, materialized in the file of the run (ADR-038).
+    """The verified projection leased by the live run (ADR-038).
 
     Why the branch is resolved before the run starts: every refusal of the layer happens before the first call of the
     provider, so a refused run spends no money of the visitor (ADR-038).
@@ -1087,8 +1055,7 @@ def _the_ledger_of_the_run(
     Why the route does not create the folder of the run: the materialization creates it, and a folder that a
     refused run leaves behind is a folder of nothing that nobody asked for (ADR-038).
 
-    Why the file goes away when the layer refuses: a file that a refused run leaves behind holds the rows of a
-    visitor on the disk of the server for a run that never happened (ADR-038).
+    A refused branch leaves no live reference (ADR-038).
     """
     if branch_layer is None:
         raise ContractError(
@@ -1263,11 +1230,7 @@ def _the_names_of_the_fields_of_the_contract(schema: dict[str, Any], names: set[
 
 
 def _the_schema_of_the_request() -> dict[str, Any]:
-    """The published contract of the request that starts a live run, read from the published file.
-
-    Why the schema is read from the published file: the contract is the one thing that may not drift, and a copy of
-    it inside the server would drift the day the contract changes (FR-025).
-    """
+    """Read the published live request schema shipped with the API package."""
     return json.loads(RUN_REQUEST_SCHEMA_PATH.read_text(encoding="utf-8"))
 
 

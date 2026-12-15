@@ -36,6 +36,7 @@ from ledgerlens.orchestration.comparison import (
     specialist_for,
 )
 from ledgerlens.schemas import Entities, PlanStep, Triage
+from ledgerlens.sim.projector import create_database
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "data" / "runtime" / "orchestration" / "comparison.json"
@@ -77,9 +78,9 @@ def _arm(name: str, cases: list[CaseMeasures]) -> ArmMeasures:
 
 
 def _world(tmp_path: Path) -> ComparisonWorld:
-    """A world with a ledger file, for the digest of the report."""
-    ledger = tmp_path / "ledger.db"
-    ledger.write_bytes(b"the ledger of the test")
+    """Give the comparison a real generation whose digest can identify both arms."""
+    ledger = tmp_path / "ledger.ref.json"
+    create_database(ledger).close()
     return ComparisonWorld(root=tmp_path, db_path=ledger)
 
 

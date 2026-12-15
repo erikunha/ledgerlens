@@ -33,7 +33,7 @@ METRICS = [
 @pytest.fixture(scope="module")
 def report(tmp_path_factory: pytest.TempPathFactory) -> dict:
     work = tmp_path_factory.mktemp("eval_report")
-    cases = build_cases(build_sample_ledger(work / "ledger.db"))
+    cases = build_cases(build_sample_ledger(work / "ledger.ref.json"))
     return eval_run.run_offline(cases, work / "world")
 
 
@@ -80,7 +80,7 @@ def _without_the_latency_values(report: dict) -> dict:
 
 
 def test_two_runs_give_the_same_report(report: dict, tmp_path: Path) -> None:
-    cases = build_cases(build_sample_ledger(tmp_path / "ledger.db"))[:6]
+    cases = build_cases(build_sample_ledger(tmp_path / "ledger.ref.json"))[:6]
     first = eval_run.run_offline(cases, tmp_path / "w1")
     second = eval_run.run_offline(cases, tmp_path / "w2")
     assert json.dumps(_without_the_latency_values(first), sort_keys=True) == json.dumps(
@@ -117,9 +117,9 @@ def test_the_committed_report_is_what_the_run_produces_today(report: dict) -> No
 def test_the_report_does_not_depend_on_the_ledger_of_the_machine(
     report: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without `data/ledger.db` (the CI case) the report is the same: the verifier reads the evaluation ledger."""
-    monkeypatch.setenv("LEDGERLENS_LEDGER_DB", str(tmp_path / "missing.db"))
-    cases = build_cases(build_sample_ledger(tmp_path / "ledger.db"))
+    """Without `data/ledger.ref.json` (the CI case) the report is the same: the verifier reads the evaluation ledger."""
+    monkeypatch.setenv("LEDGERLENS_LEDGER_DB", str(tmp_path / "missing.ref.json"))
+    cases = build_cases(build_sample_ledger(tmp_path / "ledger.ref.json"))
     other = eval_run.run_offline(cases, tmp_path / "world")
     assert json.dumps(_without_the_latency_values(other), sort_keys=True) == json.dumps(
         _without_the_latency_values(report), sort_keys=True

@@ -1,12 +1,12 @@
 # Streamlit workspace
 
-Install the application and API dependencies with `uv sync --extra app --extra api`. Start the portal with synthetic data:
+Prepare the database, sample ledger and recording catalog using the [quickstart](../README.md#quickstart). Keep its database connection settings in the shell that starts the portal. Install the application and API dependencies with `uv sync --extra app --extra api`.
 
 ```sh
 LEDGERLENS_OFFLINE=1 uv run uvicorn app.server:portal --host 127.0.0.1 --port 8501
 ```
 
-Open http://localhost:8501. Start with **Use this question**, edit the suggested question, then press **Send**. More sample questions appear below the question field. The trace is optional. Follow **See the recorded calculation** to inspect the same case and open its published proof. The mode indicator above the case shows whether the next answer is scripted or uses your key. Choose **Use my OpenAI key** to configure OpenAI on the same page. Configure the key and run limits in the side panel. It closes when the API accepts the key. The connected status appears in the investigation, and the current question stays editable. Press **Send to OpenAI** to submit it. **Switch to demo** returns to scripted answers. A paid run requires a published snapshot for the selected account and case. **Recordings** opens the published cases. **Project details** presents published scores, evidence and the technical implementation. The view parameter uses the lowercase page title with hyphens between words. The default is `/?view=investigations`. An unknown view opens Investigations. A link such as `/?view=recordings` opens that workspace.
+Open http://localhost:8501. **Use this question** replaces the entire draft. Edit or erase it in the question field. Press **Send** when ready. More sample questions appear below the question field. The trace is optional. Follow **See the recorded calculation** to inspect the same case and open its published proof. The mode indicator above the case shows whether the next answer is scripted or uses your key. Choose **Use my OpenAI key** to configure OpenAI on the same page. Configure the key and run limits in the side panel. It closes when the API accepts the key. The connected status appears in the investigation, and the current question stays editable. Press **Send to OpenAI** to submit it. **Switch to demo** returns to scripted answers. A paid run requires a published snapshot for the selected account and case. **Recordings** opens the published cases. **Project details** presents published scores, evidence and the technical implementation. The view parameter uses the lowercase page title with hyphens between words. The default is `/?view=investigations`. An unknown view opens Investigations. A link such as `/?view=recordings` opens that workspace.
 
 | Workspace | What you can do |
 | --- | --- |
@@ -21,6 +21,19 @@ Open http://localhost:8501. Start with **Use this question**, edit the suggested
 | Engineering | Inspect the implementation behind the payment investigation. |
 
 Collapsible sections open by default across pages and tabs. Select a section heading to collapse it.
+
+If Investigations or Explore data cannot read the sample ledger, restore the PostgreSQL connection and select **Retry**. If a connection drops while preparing **Ask about this record**, the selected record stays open. Select the same button to prepare the question again.
+
+## Review a local LangGraph investigation
+
+The local review launcher adds the Portuguese LangGraph review to the same navigation bar as the five public workspaces. It uses the bundled synthetic profile and loads each investigation from local Supabase. Complete the [portal quickstart](../README.md#quickstart), provision the [investigation database](multiagent-investigations.md), export its loopback connection URL as `LEDGERLENS_DATABASE_URL` and run the launcher from the repository root.
+
+```sh
+LEDGERLENS_OFFLINE=1 PYTHONPATH=. .venv/bin/python -m streamlit run app/langgraph_review.py \
+  --server.address 127.0.0.1 --server.port 55424
+```
+
+The root opens Investigations. A link such as `/?caso=EC-11&thread=cotacao-pendente` opens the matching review. Use the header to browse other workspaces and return to the same thread. Selecting a different case starts a separate thread. The public server registers the five public workspaces and their detail pages. Local review actions require loopback connections to the server and database.
 
 ## Connect the API
 

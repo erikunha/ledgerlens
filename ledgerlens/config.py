@@ -13,8 +13,8 @@ raised again with every known key replaced by `[redacted]`.
 Configurable paths: the ledger database (`LEDGERLENS_LEDGER_DB`) and the vector index folder
 (`LEDGERLENS_INDEX_DIR`). Both default to `data/`.
 
-The sandbox store: `LEDGERLENS_SANDBOX_DATABASE_URL` names the database of the branches. It is empty by default, and
-an empty url means the file backed store.
+The sandbox store uses `LEDGERLENS_DATABASE_URL` by default. Set `LEDGERLENS_SANDBOX_DATABASE_URL` to store
+branches, events and command receipts in a dedicated database.
 
 The limits of the sandbox: `LEDGERLENS_SANDBOX_SESSION_BRANCH_CAP` is the number of live branches one session may
 hold, `LEDGERLENS_SANDBOX_RATE_LIMIT_REQUESTS` is the number of requests one session may make in the window, and
@@ -43,10 +43,21 @@ from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import BaseModel, ConfigDict, SecretStr
 
+from ledgerlens.classic_store import DATABASE_ENV
 from ledgerlens.embeddings import FastEmbedEmbeddings, OfflineEmbeddings, openai_embeddings
 from ledgerlens.offline import ScriptedChatModel, ScriptItem
 
 log = logging.getLogger(__name__)
+
+LANGSMITH_API_KEY_ENV = "LANGSMITH_API_KEY"
+LANGSMITH_PROJECT_ENV = "LANGSMITH_PROJECT"
+LANGSMITH_TRACING_ENV = "LANGSMITH_TRACING"
+LANGSMITH_WORKSPACE_ENV = "LANGSMITH_WORKSPACE_ID"
+_RUNS_ENDPOINTS = "RUNS_ENDPOINTS"
+_REPLICA_ENDPOINTS_ENV = (f"LANGSMITH_{_RUNS_ENDPOINTS}", f"LANGCHAIN_{_RUNS_ENDPOINTS}")
+_TRACING_REPLICAS_KEY = "replicas"
+TRACE_PROJECT_ENV = "LEDGERLENS_TRACE_PROJECT"
+SANDBOX_DATABASE_ENV = "LEDGERLENS_SANDBOX_DATABASE_URL"
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 EMBEDDING_CHOICES = ("fastembed", "openai")
@@ -55,6 +66,25 @@ _TRUE = {"1", "true", "yes", "on"}
 
 class ConfigError(RuntimeError):
     """The configuration cannot do what was asked. The message never contains a key."""
+
+
+def require_single_langsmith_destination() -> None:
+    """Validate the destination before an evaluation can upload traces."""
+    from langsmith import get_current_run_tree, get_tracing_context
+    from langsmith.utils import get_env_var
+
+    # The SDK can use cached configuration after the environment changes.
+    if (
+        any(os.environ.get(name) for name in _REPLICA_ENDPOINTS_ENV)
+        or get_env_var(_RUNS_ENDPOINTS)
+        or get_tracing_context()[_TRACING_REPLICAS_KEY]
+        # Child traces inherit the parent's address, client and replicas.
+        or get_current_run_tree() is not None
+    ):
+        raise ConfigError(
+            "Evaluation requires one LangSmith destination. Remove LANGSMITH_RUNS_ENDPOINTS, "
+            "LANGCHAIN_RUNS_ENDPOINTS and run outside any tracing context with replicas or a parent run."
+        )
 
 
 class Settings(BaseModel):
@@ -85,17 +115,17 @@ class Settings(BaseModel):
     openai_api_key: SecretStr | None = None
     langsmith_api_key: SecretStr | None = None
     langsmith_project: str | None = None
+    langsmith_workspace_id: str | None = None
+    deployment_trace_project: str | None = None
     langsmith_tracing: bool = False
     ledger_api_url: str | None = None
     runtime_dir: Path = PROJECT_ROOT / "data" / "runtime"
-    ledger_db: Path = PROJECT_ROOT / "data" / "ledger.db"
+    ledger_db: Path = PROJECT_ROOT / "data" / "ledger.ref.json"
     index_dir: Path = PROJECT_ROOT / "data" / "index"
-    # The life of a sandbox branch: one hour of idleness and four hours in absolute terms. The folder of the file
-    # backed store is `runtime_dir / "sandbox"`, so it stays out of git with the rest of the runtime material.
+    # A branch expires after one hour of idleness or four hours from creation.
     sandbox_branch_idle_ttl_seconds: int = 3600
     sandbox_branch_absolute_ttl_seconds: int = 14400
-    # The url of the database of the sandbox store. Empty means the file backed store, which is the one the fast
-    # unit tests use. The url points at the container of `docker-compose.yml`.
+    database_url: str | None = None
     sandbox_database_url: str | None = None
     # The cap of the LIVE branches of one session. A branch that is already dead does not count, and a fork of a
     # scenario the session already holds creates no branch, so it is never refused by the cap (ADR-047).
@@ -114,6 +144,13 @@ class Settings(BaseModel):
     # list is empty by default: a deployment that declares no origin installs no CORS at all, and the backend
     # answers exactly as it answers today (ADR-040).
     cors_origins: tuple[str, ...] = ()
+
+    def require_sandbox_database_url(self) -> str:
+        """Resolve the sandbox destination before opening a store or applying its schema."""
+        url = _text(self.sandbox_database_url) or _text(self.database_url)
+        if url is None:
+            raise ConfigError(f"Set {DATABASE_ENV} or {SANDBOX_DATABASE_ENV} for sandbox storage.")
+        return url
 
     def secrets(self) -> list[str]:
         """The key values held, for redaction. Never log this list."""
@@ -188,7 +225,8 @@ def get_settings(env: Mapping[str, str] | None = None) -> Settings:
     index_dir = _text(values.get("LEDGERLENS_INDEX_DIR"))
     idle_ttl = _text(values.get("LEDGERLENS_SANDBOX_BRANCH_IDLE_TTL_SECONDS"))
     absolute_ttl = _text(values.get("LEDGERLENS_SANDBOX_BRANCH_ABSOLUTE_TTL_SECONDS"))
-    sandbox_database_url = _text(values.get("LEDGERLENS_SANDBOX_DATABASE_URL"))
+    database_url = _text(values.get(DATABASE_ENV))
+    sandbox_database_url = _text(values.get(SANDBOX_DATABASE_ENV))
     session_branch_cap = _text(values.get("LEDGERLENS_SANDBOX_SESSION_BRANCH_CAP"))
     rate_limit_requests = _text(values.get("LEDGERLENS_SANDBOX_RATE_LIMIT_REQUESTS"))
     rate_limit_window = _text(values.get("LEDGERLENS_SANDBOX_RATE_LIMIT_WINDOW_SECONDS"))
@@ -223,9 +261,11 @@ def get_settings(env: Mapping[str, str] | None = None) -> Settings:
         model_cascade=_cascade(values.get("LEDGERLENS_MODEL_CASCADE")),
         embeddings=embeddings,  # type: ignore[arg-type]
         openai_api_key=_secret(values.get("OPENAI_API_KEY")),
-        langsmith_api_key=_secret(values.get("LANGSMITH_API_KEY")),
-        langsmith_project=_text(values.get("LANGSMITH_PROJECT")),
-        langsmith_tracing=_flag(values.get("LANGSMITH_TRACING")),
+        langsmith_api_key=_secret(values.get(LANGSMITH_API_KEY_ENV)),
+        langsmith_project=_text(values.get(LANGSMITH_PROJECT_ENV)),
+        langsmith_workspace_id=_text(values.get(LANGSMITH_WORKSPACE_ENV)),
+        deployment_trace_project=_text(values.get(TRACE_PROJECT_ENV)),
+        langsmith_tracing=_flag(values.get(LANGSMITH_TRACING_ENV)),
         ledger_api_url=_text(values.get("LEDGERLENS_LEDGER_API_URL")),
         # Only what came from the environment goes into the constructor; the rest keeps the model default.
         **({"runtime_dir": Path(runtime_dir)} if runtime_dir else {}),
@@ -233,6 +273,7 @@ def get_settings(env: Mapping[str, str] | None = None) -> Settings:
         **({"index_dir": Path(index_dir)} if index_dir else {}),
         **({"sandbox_branch_idle_ttl_seconds": int(idle_ttl)} if idle_ttl else {}),
         **({"sandbox_branch_absolute_ttl_seconds": int(absolute_ttl)} if absolute_ttl else {}),
+        **({"database_url": database_url} if database_url else {}),
         **({"sandbox_database_url": sandbox_database_url} if sandbox_database_url else {}),
         **({"sandbox_session_branch_cap": int(session_branch_cap)} if session_branch_cap else {}),
         **({"sandbox_rate_limit_requests": int(rate_limit_requests)} if rate_limit_requests else {}),

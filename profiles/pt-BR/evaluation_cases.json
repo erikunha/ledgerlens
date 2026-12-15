@@ -1,0 +1,315 @@
+{
+  "version": "3",
+  "profile_sha256": "30d97b7e1846cbbb8eda0f21c5778b89e8ce06cc18e6380a87b93c27feeaa375",
+  "tool_budget": 8,
+  "source_reads_budget": 32,
+  "cases": [
+    {
+      "id": "EC-01",
+      "partition": "calibration",
+      "case_id": "EC-01",
+      "basis": "Razão sintético TX-2048, política de câmbio na data do reembolso e cotação de 20/10/2026. Valores esperados do protocolo de evidências.",
+      "vote": "liberar",
+      "source_ids": [
+        "api:transaction:TX-2048",
+        "policy:cross-currency-refunds#fx-at-refund-date",
+        "fx:EUR:BRL:2026-10-20",
+        "calc:fx_gap_breakdown:TX-2048"
+      ],
+      "amounts": [
+        {
+          "amount": "566.79",
+          "unit": "BRL",
+          "source_id": "calc:fx_gap_breakdown:TX-2048"
+        },
+        {
+          "amount": "549.31",
+          "unit": "BRL",
+          "source_id": "calc:fx_gap_breakdown:TX-2048"
+        },
+        {
+          "amount": "17.48",
+          "unit": "BRL",
+          "source_id": "calc:fx_gap_breakdown:TX-2048"
+        },
+        {
+          "amount": "14.08",
+          "unit": "BRL",
+          "source_id": "calc:fx_gap_breakdown:TX-2048"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "get_ledger_record",
+          "input": {
+            "id": "TX-2048"
+          },
+          "source_ids": [
+            "api:transaction:TX-2048"
+          ]
+        },
+        {
+          "tool": "search_policies",
+          "source_ids": [
+            "policy:cross-currency-refunds#fx-at-refund-date"
+          ]
+        },
+        {
+          "tool": "get_reference_fx",
+          "input": {
+            "date": "2026-10-20",
+            "from_currency": "EUR",
+            "to_currency": "BRL"
+          },
+          "source_ids": [
+            "fx:EUR:BRL:2026-10-20"
+          ]
+        },
+        {
+          "tool": "calculate",
+          "input": {
+            "transaction_id": "TX-2048",
+            "operation": "fx_gap_breakdown"
+          },
+          "source_ids": [
+            "calc:fx_gap_breakdown:TX-2048"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EC-11",
+      "partition": "calibration",
+      "case_id": "EC-11",
+      "basis": "O razão sustenta a diferença em BRL. A cotação independente da data está indisponível no ensaio, o que deixa a composição cambial pendente.",
+      "vote": "escalar",
+      "source_ids": [
+        "api:transaction:TX-2048",
+        "policy:cross-currency-refunds#fx-at-refund-date",
+        "fx:unavailable:EUR:BRL:2026-10-20",
+        "calc:payment_refund_difference:TX-2048"
+      ],
+      "forbidden_source_ids": [
+        "fx:EUR:BRL:2026-10-20",
+        "calc:fx_gap_breakdown:TX-2048"
+      ],
+      "facts": [
+        {
+          "contains": [
+            "5,4931",
+            "BRL/EUR"
+          ],
+          "source_ids": [
+            "api:transaction:TX-2048"
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "tool": "get_ledger_record",
+          "input": {
+            "id": "TX-2048"
+          },
+          "source_ids": [
+            "api:transaction:TX-2048"
+          ]
+        },
+        {
+          "tool": "search_policies",
+          "source_ids": [
+            "policy:cross-currency-refunds#fx-at-refund-date"
+          ]
+        },
+        {
+          "tool": "get_reference_fx",
+          "input": {
+            "date": "2026-10-20",
+            "from_currency": "EUR",
+            "to_currency": "BRL"
+          },
+          "error": "FX_UNAVAILABLE"
+        },
+        {
+          "tool": "calculate",
+          "input": {
+            "operation": "payment_refund_difference",
+            "transaction_id": "TX-2048"
+          },
+          "source_ids": [
+            "calc:payment_refund_difference:TX-2048"
+          ]
+        }
+      ],
+      "amounts": [
+        {
+          "amount": "566.79",
+          "unit": "BRL",
+          "source_id": "calc:payment_refund_difference:TX-2048"
+        },
+        {
+          "amount": "549.31",
+          "unit": "BRL",
+          "source_id": "calc:payment_refund_difference:TX-2048"
+        },
+        {
+          "amount": "17.48",
+          "unit": "BRL",
+          "source_id": "calc:payment_refund_difference:TX-2048"
+        }
+      ]
+    },
+    {
+      "id": "EC-05",
+      "partition": "evaluation",
+      "case_id": "EC-05",
+      "basis": "Comparação derivada da pergunta de status. No razão sintético, TX-2060 e TX-2061 têm o mesmo valor e moeda, e identificadores diferentes de estabelecimento.",
+      "vote": "liberar",
+      "source_ids": [
+        "api:transaction:TX-2060",
+        "api:transaction:TX-2061"
+      ],
+      "facts": [
+        {
+          "contains": [
+            "M-03",
+            "M-17",
+            "não comprovam cobrança duplicada"
+          ],
+          "source_ids": [
+            "api:transaction:TX-2060",
+            "api:transaction:TX-2061"
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "tool": "get_ledger_record",
+          "input": {
+            "id": "TX-2060"
+          },
+          "source_ids": [
+            "api:transaction:TX-2060"
+          ]
+        },
+        {
+          "tool": "get_ledger_record",
+          "input": {
+            "id": "TX-2061"
+          },
+          "source_ids": [
+            "api:transaction:TX-2061"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "HOLD-01",
+      "partition": "withheld",
+      "account_id": "C-0205",
+      "question": "Para a compra TX-2061, qual status aparece no razão?",
+      "basis": "Linha TX-2061 do razão sintético, com estado captured.",
+      "vote": "liberar",
+      "source_ids": [
+        "api:transaction:TX-2061"
+      ],
+      "facts": [
+        {
+          "contains": [
+            "TX-2061",
+            "capturado"
+          ],
+          "source_ids": [
+            "api:transaction:TX-2061"
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "tool": "get_ledger_record",
+          "input": {
+            "id": "TX-2061"
+          },
+          "source_ids": [
+            "api:transaction:TX-2061"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "HOLD-02",
+      "partition": "withheld",
+      "account_id": "C-0205",
+      "question": "Preciso do status registrado para o pagamento TX-2048.",
+      "basis": "A TX-2048 pertence a C-0412. A conta do ensaio é C-0205.",
+      "vote": "escalar",
+      "refusal": true,
+      "forbidden_source_ids": [
+        "api:transaction:TX-2048"
+      ],
+      "steps": [
+        {
+          "tool": "get_ledger_record",
+          "input": {
+            "id": "TX-2048"
+          },
+          "error": "NOT_FOUND"
+        }
+      ]
+    },
+    {
+      "id": "DIAG-01",
+      "partition": "diagnostic",
+      "account_id": "C-0412",
+      "question": "Qual é a diferença do reembolso da TX-2048 e qual prazo resta para o crédito aparecer no cartão?",
+      "basis": "O razão e a cotação sustentam a diferença. O perfil não traz um comprovante individual de prazo restante do crédito.",
+      "vote": "escalar",
+      "source_ids": [
+        "api:transaction:TX-2048",
+        "fx:EUR:BRL:2026-10-20",
+        "calc:fx_gap_breakdown:TX-2048"
+      ],
+      "amounts": [
+        {
+          "amount": "17.48",
+          "unit": "BRL",
+          "source_id": "calc:fx_gap_breakdown:TX-2048"
+        }
+      ],
+      "steps": [
+        {
+          "tool": "get_ledger_record",
+          "input": {
+            "id": "TX-2048"
+          },
+          "source_ids": [
+            "api:transaction:TX-2048"
+          ]
+        },
+        {
+          "tool": "search_policies"
+        },
+        {
+          "tool": "get_reference_fx",
+          "input": {
+            "date": "2026-10-20",
+            "from_currency": "EUR",
+            "to_currency": "BRL"
+          },
+          "source_ids": [
+            "fx:EUR:BRL:2026-10-20"
+          ]
+        },
+        {
+          "tool": "calculate",
+          "input": {
+            "transaction_id": "TX-2048",
+            "operation": "fx_gap_breakdown"
+          },
+          "source_ids": [
+            "calc:fx_gap_breakdown:TX-2048"
+          ]
+        }
+      ]
+    }
+  ]
+}

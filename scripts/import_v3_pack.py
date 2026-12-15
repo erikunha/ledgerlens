@@ -53,11 +53,12 @@ SOURCE_ENV = "LEDGERLENS_V3_PACK"
 PROVENANCE = TARGET / "ORIGEM.md"
 
 sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT))
 # The guard of the repository itself, reused: the import is never weaker than the gate that runs after it, so
 # whatever the repository would refuse never lands in docs/design/ in the first place.
-from test_public_clean import FORBIDDEN, FORBIDDEN_CASE, HOME_PATH, SECRET, is_portuguese  # noqa: E402
 from v3_translations import _TRANSLATIONS  # noqa: E402
+
+from tests.test_public_clean import COURSE_ACRONYM, FORBIDDEN, HOME_PATH, SECRET, is_portuguese  # noqa: E402
 
 # Extensions that enter the repository as text and can be converted.
 TEXT_SUFFIXES = {".md", ".json", ".py", ".yaml", ".yml", ".txt", ".csv"}
@@ -163,7 +164,7 @@ def _guard_hits(relative: str, text: str) -> list[str]:
     def _refused(line: str) -> bool:
         return bool(
             FORBIDDEN.search(line)
-            or FORBIDDEN_CASE.search(line)
+            or COURSE_ACRONYM.search(line)
             or HOME_PATH.search(line)
             or SECRET.search(line)
             or is_portuguese(line)
@@ -321,7 +322,7 @@ def _guard_report(files: dict[str, bytes]) -> list[str]:
         try:
             text = content.decode("utf-8")
         except UnicodeDecodeError:
-            continue
+            text = ""
         hits.extend(_guard_hits(relative, text))
     return hits
 

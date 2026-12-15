@@ -12,9 +12,8 @@ export never looks at the repository, so the published artifacts stay valid acro
 The file of the ledger is published beside the events, the manifest and the provenance, and it is copied byte for byte
 from the frozen artifact that the producer wrote beside the bundle. It cannot live inside the bundle, because
 `load_bundle` refuses a folder that holds a file the manifest does not declare, and adding it would move the digest of
-the bundle. The export copies the file and never rebuilds it: the bytes of a file of SQLite carry the version of the
-library that wrote it, so the proof of the identity of the ledger belongs to the producer, once, and not to the export,
-which runs on every machine. The export refuses an artifact whose digest of the snapshot is not the digest the bundle
+the bundle. The export copies the verified artifact as published. The recording identifies its
+source snapshot by digest. The export refuses an artifact whose digest differs from the one the bundle
 declares, because that artifact belongs to another recording, and it refuses a bundle that names an account and has no
 artifact, because the recording owes the site the ledger of that account.
 
