@@ -23,6 +23,7 @@ checked by a test: if the generator or the data change, the test asks to regener
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_EVEN, Decimal
@@ -157,6 +158,8 @@ def build_sample_ledger(db_path: Path | str) -> Path:
 
     path = Path(db_path)
     default = Path(__file__).resolve().parents[2] / "data" / "ledger.ref.json"
+    if os.getenv("LEDGERLENS_CATALOG_REQUIRED") == "1":
+        return write_generation_reference(projection_digest(default), path)
     if default.is_file():
         try:
             return write_generation_reference(projection_digest(default), path)
