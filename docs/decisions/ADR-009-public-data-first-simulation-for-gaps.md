@@ -37,8 +37,8 @@ Architecture (code in `ledgerlens/sim/`):
 - A projector builds the read tables from the events. The agent queries only the tables. Rebuilding the project from scratch from the events gives the same result (canonical hash).
 - `data/scenarios.json` lists each planted anomaly with the truth (values, ids, expected trajectory). Tests and evaluation read this manifest.
 - Each row has `origin` (`public`, `synthetic` or `scenario:Sxx`). The documentation reports the real share.
-- Offline: a derived, time-shifted sample is versioned in `data/sample/`, with `NOTICE` for the attribution (CC BY 4.0 allows redistribution with attribution). Without the sample, the synthetic generator with a fixed seed applies. `uv run ledgerlens-sim --days 90 --seed 42 --scenarios all` recreates `data/ledger.db` and `data/scenarios.json`.
-- A local, read-only internal API serves the same SQLite file (internal service versus external API, by kind of use). If the schedule gets tight, it is the first item cut.
+- Offline: a derived, time-shifted sample is versioned in `data/sample/`, with `NOTICE` for the attribution (CC BY 4.0 allows redistribution with attribution). Without the sample, the synthetic generator with a fixed seed applies. `uv run ledgerlens-sim --days 90 --seed 42 --scenarios all` publishes an immutable generation in Supabase PostgreSQL and writes its identifier to `data/ledger.ref.json`. It also writes `data/scenarios.json`.
+- The internal ledger API reads the same PostgreSQL generation. For an account-scoped investigation, the agent queries only the read-only payment views for that account.
 
 ## Alternatives considered
 
@@ -54,3 +54,9 @@ Architecture (code in `ledgerlens/sim/`):
 - The original data is from 2009 to 2011 and the dates are shifted to 2026. The exchange rate uses the real rates of the shifted dates.
 - The extra work (fetch, adapter, projector, manifest, internal API) is the cost of an evaluation that is not circular.
 - The rate of cancellations tied to sales is measured on the first run and recorded in the manifest (not verified beforehand).
+
+## Traceability
+
+| Decision | Behavior | Source |
+|---|---|---|
+| ADR-009 | Simulator publication and internal ledger reads | `ledgerlens/sim/cli.py:32`, `ledgerlens/sim/pipeline.py:750`, `ledgerlens/api/ledger_service.py:28` |

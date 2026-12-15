@@ -25,8 +25,8 @@ from typing import Any
 import numpy as np
 import pytest
 
+from ledgerlens import config, retrieval
 from ledgerlens import embeddings as emb
-from ledgerlens import retrieval
 from ledgerlens.embeddings import FastEmbedEmbeddings
 from ledgerlens.retrieval import (
     IndexStale,
@@ -222,6 +222,30 @@ def test_the_meta_carries_the_digest_of_the_corpus_it_was_built_from(
 def test_the_check_of_the_gate_is_green_on_the_committed_tree() -> None:
     """The committed index describes the committed policies, so the check of the gate passes."""
     assert check_policy_index.main([]) == 0
+
+
+@pytest.mark.parametrize("index_name", (COMMITTED.name, "policies_offline", "policies_fastembed"))
+@pytest.mark.parametrize("stale", (True, False), ids=("stale-corpus", "damaged-artifact"))
+def test_default_gate_refuses_a_stale_or_damaged_shipped_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], index_name: str, stale: bool
+) -> None:
+    data_dir = tmp_path / "data"
+    shutil.copytree(POLICIES, data_dir / "policies")
+    indexes = data_dir / "index"
+    shutil.copytree(COMMITTED.parent, indexes)
+    index = indexes / index_name
+    meta_file = index / retrieval.META_FILE
+    meta = json.loads(meta_file.read_text(encoding="utf-8"))
+    meta["corpus_sha256"] = "0" * 64 if stale else corpus_digest(POLICIES)
+    meta_file.write_text(json.dumps(meta), encoding="utf-8")
+    if not stale:
+        (index / retrieval.INDEX_ARTIFACTS[0]).write_bytes(b"damaged")
+
+    monkeypatch.setattr(config, "PROJECT_ROOT", tmp_path)
+    assert _load_script().main([]) == 1
+    problem = capsys.readouterr().err
+    assert index_name in problem
+    assert ("built from another corpus" if stale else "does not match its SHA-256 digest") in problem
 
 
 @pytest.mark.parametrize("filename", ("index.faiss", "index.pkl"))

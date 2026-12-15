@@ -16,9 +16,6 @@ notes of its records (FR-010, ADR-021, ADR-032).
 
 from __future__ import annotations
 
-import shutil
-import sqlite3
-from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
@@ -31,7 +28,7 @@ from ledgerlens.sandbox.mutation import MutationCommand, MutationRejected, statu
 from ledgerlens.sandbox.projector import EVENT_RECORD_NOTE_INJECTED, ProjectedState, project
 from ledgerlens.sandbox.snapshot import BaseResolver, BaseSnapshot
 from ledgerlens.sandbox.store import BranchStore
-from ledgerlens.sim.projector import canonical_hash
+from tests.ledger_fixture import branch_base_with
 
 # The scenario of the case of the markup: it has a transaction and a refund, and a truth with a range.
 SCENARIO = "S01"
@@ -62,20 +59,6 @@ def _note(
 def _state_of_the_branch(base: BaseSnapshot, store: BranchStore, owner_session: str, branch_id: str) -> ProjectedState:
     """The state of the branch, rebuilt from the base and from the events of the branch alone."""
     return project(base, store.read_events(branch_id, owner_session))
-
-
-def _base_with(base: BaseSnapshot, folder: Path, statements: list[str]) -> BaseSnapshot:
-    """A copy of the base with the given statements applied to it, for the case the published rows do not cover."""
-    target = folder / "base.db"
-    shutil.copyfile(base.db_path, target)
-    conn = sqlite3.connect(target)
-    for statement in statements:
-        conn.execute(statement)
-    conn.commit()
-    conn.close()
-    with closing(sqlite3.connect(target)) as check:
-        digest = canonical_hash(check)
-    return replace(base, db_path=target, canonical_hash=digest)
 
 
 def _layer_over(store: BranchStore, base: BaseSnapshot, clock) -> BranchLayer:
@@ -191,7 +174,7 @@ def test_a_note_can_be_attached_to_any_record_of_the_case(
     record_id: str,
 ) -> None:
     """The note is attached to a transaction, a refund, a chargeback or a settlement of the branch (ADR-032)."""
-    base = _base_with(
+    base = branch_base_with(
         base_snapshot,
         tmp_path,
         [

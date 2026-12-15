@@ -37,11 +37,15 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
 from ledgerlens.agents.routing import LIVE_SLOTS, SLOT_AGENT, SLOT_POLICY, SLOT_SQL, SLOT_TRIAGE, SLOT_VERIFIER
 from ledgerlens.api.live_run import (
+    CANCELLED,
+    CANCELLING,
+    COMPLETED,
     LIVE_MODE,
     MODEL_SELECTION,
     LiveModeOffline,
@@ -50,6 +54,7 @@ from ledgerlens.api.live_run import (
     LiveRunPlan,
     PriceUnknown,
     RouteChanged,
+    RunCancelled,
     resolve_live_route,
 )
 from ledgerlens.byok.adapter import (
@@ -59,10 +64,13 @@ from ledgerlens.byok.adapter import (
     ProviderRequest,
     ProviderResponse,
 )
+from ledgerlens.byok.budget import BudgetCoordinator, CostReport
 from ledgerlens.byok.errors import CapabilityMissing, CredentialUnknown
 from ledgerlens.byok.registry import ModelNotAllowed, ModelProfile, Pricing, ProviderRegistry
 from ledgerlens.byok.vault import CredentialVault
+from ledgerlens.observability.trace_event import TraceEvent
 from ledgerlens.run_context import RunBudget
+from ledgerlens.sandbox.ledger_view import LedgerView
 
 # The marker of the credential of the run: a shape that no known pattern of the repository matches, so only the
 # vault and the adapter of the run can scrub it.
@@ -415,6 +423,113 @@ def test_a_cancelled_run_makes_no_further_provider_call() -> None:
     assert coordinator.events("run-test")[-1].event_type == "run.cancelled"
 
 
+def test_cancellation_before_the_terminal_decision_produces_a_cancelled_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reporting = threading.Event()
+    release_report = threading.Event()
+    report = BudgetCoordinator.report
+
+    def pause_report(budget: BudgetCoordinator) -> CostReport:
+        reporting.set()
+        release_report.wait()
+        return report(budget)
+
+    monkeypatch.setattr(BudgetCoordinator, "report", pause_report)
+    marker = RunCancelled.reason
+    adapter = FakeProviderAdapter(provider="openai", api_key=marker)
+    vault = CredentialVault()
+    handle = vault.accept(marker, "openai", session_id=SESSION)
+    coordinator = _coordinator(adapter, vault, executor=lambda _caller, _plan: "answer")
+    plan = _plan(handle.handle)
+
+    coordinator.start(plan)
+    try:
+        assert reporting.wait(5)
+        assert coordinator.cancel(plan.run_id) is True
+        assert coordinator.status(plan.run_id) == CANCELLING
+    finally:
+        release_report.set()
+        result = coordinator.wait(plan.run_id)
+
+    assert result is not None
+    assert result.status == CANCELLED
+    assert result.error == "[REDACTED]"
+    assert coordinator.events(plan.run_id)[-1].event_type == f"run.{CANCELLED}"
+
+
+def test_cancellation_is_refused_while_the_terminal_trace_is_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reading_trace = threading.Event()
+    release_read = threading.Event()
+    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER)
+    vault = CredentialVault()
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+    coordinator = _coordinator(adapter, vault, executor=lambda _caller, _plan: "answer")
+    plan = _plan(handle.handle)
+    read_from = coordinator.sink.read_from
+
+    def pause_read(run_id: str, after_seq: int, limit: int) -> list[TraceEvent]:
+        reading_trace.set()
+        release_read.wait()
+        return read_from(run_id, after_seq, limit)
+
+    monkeypatch.setattr(coordinator.sink, "read_from", pause_read)
+    coordinator.start(plan)
+    try:
+        assert reading_trace.wait(5)
+        assert read_from(plan.run_id)[-1].event_type == f"run.{COMPLETED}"
+        assert coordinator.cancel(plan.run_id) is False
+        assert coordinator.status(plan.run_id) == COMPLETED
+        published = coordinator.result(plan.run_id)
+        assert published is not None
+        assert published.answer == "answer"
+        assert published.report.model_calls == 0
+    finally:
+        release_read.set()
+        result = coordinator.wait(plan.run_id)
+
+    assert result is not None
+    assert result.events[-1].event_type == f"run.{COMPLETED}"
+
+
+def test_cancellation_is_refused_after_the_result_while_cleanup_is_pending() -> None:
+    entered_cleanup = threading.Event()
+    release_cleanup = threading.Event()
+
+    class Case:
+        def __call__(self, caller: object, plan: LiveRunPlan) -> str:
+            return "answer"
+
+        def forget(self, run_id: str) -> None:
+            entered_cleanup.set()
+            release_cleanup.wait()
+
+    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER)
+    vault = CredentialVault()
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+    coordinator = _coordinator(adapter, vault, executor=Case())
+    plan = _plan(handle.handle)
+
+    coordinator.start(plan)
+    try:
+        assert entered_cleanup.wait(5)
+        assert coordinator.has_unfinished_run(SESSION)
+        result = coordinator.result(plan.run_id)
+        assert result is not None
+        assert result.status == COMPLETED
+        assert coordinator.events(plan.run_id)[-1].event_type == f"run.{COMPLETED}"
+        assert coordinator.cancel(plan.run_id) is False
+        assert coordinator.status(plan.run_id) == COMPLETED
+        assert not coordinator.cancel_requested(plan.run_id)
+    finally:
+        release_cleanup.set()
+        coordinator.wait(plan.run_id)
+
+    assert not coordinator.has_unfinished_run(SESSION)
+
+
 def test_the_cancellation_of_a_call_in_flight_is_a_best_effort() -> None:
     """FR-019: the cancellation cannot promise that a call already at the provider stops."""
     entered = threading.Event()
@@ -533,6 +648,143 @@ def test_the_route_of_a_run_may_not_change() -> None:
     # The same route is the same run: the start answers what the run left behind and starts nothing.
     assert coordinator.start(_plan(handle.handle)) is not None
     assert len(adapter.calls) == 1
+
+
+def test_repeated_start_keeps_the_active_ledger_and_releases_the_unused_one(tmp_path: Path) -> None:
+    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER)
+    vault = CredentialVault()
+    lease_in_use = tmp_path / "active"
+    lease_in_use.touch()
+    ledger = LedgerView(lease_in_use, "C-0412", "branch", 1, "hash")
+    release = threading.Event()
+
+    def case(caller: object, plan: LiveRunPlan) -> str:
+        assert release.wait(5)
+        return "answer"
+
+    coordinator = _coordinator(adapter, vault, executor=case, the_registry=routed_registry())
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+    plan = _plan(handle.handle, ledger=ledger)
+    coordinator.start(plan)
+    try:
+        other_route = _route(dict.fromkeys(LIVE_SLOTS, MODEL_ID))
+        with pytest.raises(RouteChanged):
+            coordinator.start(replace(plan, route=other_route))
+        assert lease_in_use.is_file()
+
+        unused = tmp_path / "unused"
+        unused.touch()
+        assert coordinator.start(replace(plan, ledger=replace(ledger, path=unused))) is None
+        assert not unused.exists()
+        assert lease_in_use.is_file()
+    finally:
+        release.set()
+        coordinator.wait(plan.run_id)
+    assert not lease_in_use.exists()
+
+
+def test_failed_worker_launch_releases_ledger_and_allows_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER)
+    vault = CredentialVault()
+    coordinator = _coordinator(adapter, vault, executor=lambda _caller, _plan: "answer")
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+    target = tmp_path / "ledger"
+    target.touch()
+    plan = _plan(handle.handle, ledger=LedgerView(target, "C-0412", "branch", 1, "hash"))
+
+    def fails_to_start(worker: threading.Thread) -> None:
+        raise RuntimeError("cannot start worker")
+
+    with monkeypatch.context() as failure:
+        failure.setattr(threading.Thread, "start", fails_to_start)
+        with pytest.raises(RuntimeError, match="cannot start worker"):
+            coordinator.start(plan)
+    assert not target.exists()
+    assert coordinator.status(plan.run_id) is None
+
+    target.touch()
+    coordinator.start(plan)
+    result = coordinator.wait(plan.run_id)
+    assert result is not None
+    assert result.answer == "answer"
+    assert not target.exists()
+
+
+def test_failure_looking_up_case_cleanup_leaves_the_run_terminal(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    class Case:
+        def __call__(self, caller: object, plan: LiveRunPlan) -> str:
+            return "answer"
+
+        @property
+        def forget(self) -> None:
+            raise RuntimeError(MARKER)
+
+    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER)
+    vault = CredentialVault()
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+    coordinator = _coordinator(adapter, vault, executor=Case())
+    target = tmp_path / "ledger"
+    target.touch()
+    plan = _plan(handle.handle, ledger=LedgerView(target, "C-0412", "branch", 1, "hash"))
+
+    coordinator.start(plan)
+    run = coordinator._runs[plan.run_id]
+    assert run.thread is not None
+    run.thread.join(5)
+
+    assert run.done.is_set()
+    assert coordinator.status(plan.run_id) == "completed"
+    assert not coordinator.has_unfinished_run(SESSION)
+    assert run.secret is None
+    assert run.caller is None
+    assert run.plan.ledger is None
+    assert not target.exists()
+    assert MARKER not in caplog.text
+
+
+def test_failure_reading_the_terminal_trace_still_wipes_the_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    retained = []
+
+    def case(caller: object, plan: LiveRunPlan) -> str:
+        secret = coordinator._runs[plan.run_id].secret
+        assert secret is not None
+        retained.append(secret)
+        return "answer"
+
+    def unavailable(*args: object) -> None:
+        raise OSError(MARKER)
+
+    adapter = FakeProviderAdapter(provider="openai", api_key=MARKER)
+    vault = CredentialVault()
+    handle = vault.accept(MARKER, "openai", session_id=SESSION)
+    coordinator = _coordinator(adapter, vault, executor=case)
+    target = tmp_path / "ledger"
+    target.touch()
+    plan = _plan(handle.handle, ledger=LedgerView(target, "C-0412", "branch", 1, "hash"))
+
+    with monkeypatch.context() as failure:
+        failure.setattr(coordinator.sink, "read_from", unavailable)
+        coordinator.start(plan)
+        result = coordinator.wait(plan.run_id)
+
+    run = coordinator._runs[plan.run_id]
+    assert run.done.is_set()
+    assert run.secret is None
+    assert run.caller is None
+    assert len(retained) == 1
+    assert retained[0].text == ""
+    assert run.plan.ledger is None
+    assert not target.exists()
+    assert coordinator.status(plan.run_id) == "completed"
+    assert result is not None
+    assert result.answer == "answer"
+    assert result.events == ()
+    assert coordinator.events(plan.run_id)[-1].event_type == "run.completed"
+    assert MARKER not in caplog.text
 
 
 def test_a_handle_of_another_session_never_reaches_the_provider() -> None:

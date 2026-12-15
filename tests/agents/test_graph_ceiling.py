@@ -30,13 +30,12 @@ from ledgerlens.agents.integrator import Integrator, build_integrator, investiga
 from ledgerlens.byok.budget import BudgetCoordinator
 from ledgerlens.byok.registry import ProviderRegistry
 from ledgerlens.embeddings import OfflineEmbeddings
+from ledgerlens.eval.dataset import build_sample_ledger
 from ledgerlens.memory.long_term import CaseMemory
 from ledgerlens.offline import ScriptedChatModel, tool_call_message
 from ledgerlens.retrieval import build_policy_index, index_dir_for, load_policy_documents
 from ledgerlens.run_context import RunBudget
 from ledgerlens.schemas import InvestigationResult
-from ledgerlens.sim.config import SimConfig
-from ledgerlens.sim.pipeline import build_ledger
 from ledgerlens.tools.fx import FxClient
 from tests.tools import test_policies as base
 
@@ -46,8 +45,8 @@ RECORD = {"kind": "transaction", "id": "TX-2048"}
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The ledger of the sample, so the tools of the agent have something to read."""
-    path = tmp_path_factory.mktemp("ledger") / "ledger.db"
-    build_ledger(SimConfig(source="sample"), path).conn.close()
+    path = tmp_path_factory.mktemp("ledger") / "ledger.ref.json"
+    build_sample_ledger(path)
     return path
 
 

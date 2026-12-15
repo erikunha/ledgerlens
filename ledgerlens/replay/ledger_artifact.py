@@ -1,8 +1,8 @@
 """The ledger of the recorded demo, as an artifact of the site: the movements of the account and the reads it made.
 
 Why it exists: the home page of the site promises the ledger rows it read, and today those rows live inside the
-recording and nowhere else. This module turns the recording and the ledger of its account into one JSON document, the
-artifact of the site, and it reads that document back.
+recording. This module combines the recording with its verified PostgreSQL ledger generation and writes the JSON
+artifact used by the static site.
 
 What the artifact carries: the digest of the ledger the recording read (the claim of identity between the artifact and
 the recording), the movements of the account in the shape of the ledger of the branch of the sandbox, and the reads of
@@ -29,21 +29,24 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
 import tempfile
-from collections.abc import Iterator
-from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ledgerlens.api.accounts import account_kind, load_accounts, scoped_ledger
-from ledgerlens.api.ledger_service import open_ledger
-from ledgerlens.replay.bundle import EVENTS_FILE, BundleError, BundleManifest, load_bundle
+import psycopg
+
+from ledgerlens.api.accounts import account_kind
+from ledgerlens.classic_store import LedgerReferenceError, load_document, projection_digest
+from ledgerlens.replay.bundle import (
+    EVENTS_FILE,
+    BundleError,
+    BundleManifest,
+    read_bundle_files,
+    validate_bundle_files,
+)
+from ledgerlens.replay.postgres import StoredRecording, recording_files, snapshot_reference
 from ledgerlens.sandbox.branch import LEDGER_PAGE_SIZE, _ledger_items
-from ledgerlens.sim.config import SimConfig
-from ledgerlens.sim.pipeline import build_ledger
-from ledgerlens.sim.projector import dump_rows
 
 __all__ = [
     "ACCOUNT_PATTERN",
@@ -111,6 +114,10 @@ _RECORD_PATTERN = re.compile(
 
 # The tables of the ledger that hold the movements of an account, in the order the branch layer reads them.
 _MOVEMENT_TABLES = ("transactions", "refunds", "chargebacks")
+_ACCOUNT_FIELDS = {
+    "customer": ("customers", "display_name", "customer_id"),
+    "merchant": ("merchants", "name", "merchant_id"),
+}
 
 
 class LedgerArtifactError(Exception):
@@ -337,25 +344,25 @@ def _records_of(sql: str) -> list[str]:
     return found
 
 
-def build_ledger_artifact(bundle_dir: Path, ledger_db: Path) -> dict[str, Any]:
-    """The artifact of the scenario of the bundle, built from the recording and the ledger of its account.
-
-    Why the two inputs: the recording says what the run read and the ledger says what the account holds. The artifact
-    is the account of the recording (from the note of the manifest), the movements of that account (read with the rule
-    of the branch layer) and the reads of the recording (read with the projection of the events).
-
-    Why the digest of the snapshot is the one of the manifest: the digest is the claim of identity between the artifact
-    and the recording, and the manifest of the bundle is the authority of that claim.
-    """
-    manifest = _manifest_of(bundle_dir)
+def build_ledger_artifact(
+    source: Path | StoredRecording, ledger_db: Path | None = None,
+) -> dict[str, Any]:
+    """Build the artifact from the recording and its verified ledger generation."""
+    try:
+        files = read_bundle_files(source) if isinstance(source, Path) else recording_files(source)
+        manifest, _ = validate_bundle_files(files)
+    except BundleError as exc:
+        raise LedgerArtifactError(f"the recording could not be read: {exc}") from exc
+    except psycopg.Error as exc:
+        raise LedgerArtifactError("the recording database could not be read") from exc
     account_id = account_of_manifest(manifest)
     if account_id is None:
         raise LedgerArtifactError(
-            f"the note of the manifest of {bundle_dir.name} names no account, so the recording owes no ledger"
+            f"the note of the manifest of {manifest.scenario} names no account, so the recording owes no ledger"
         )
     if not manifest.snapshot_sha256:
         raise LedgerArtifactError(
-            f"the manifest of {bundle_dir.name} declares no digest of the ledger, so the artifact could not prove "
+            f"the manifest of {manifest.scenario} declares no digest of the ledger, so the artifact could not prove "
             "which ledger it is"
         )
     try:
@@ -364,11 +371,21 @@ def build_ledger_artifact(bundle_dir: Path, ledger_db: Path) -> dict[str, Any]:
         raise LedgerArtifactError(f"the note of the manifest names {account_id}, which is not an account") from exc
 
     try:
-        accounts = load_accounts(ledger_db, [account_id])
-    except (OSError, sqlite3.Error) as exc:
-        raise LedgerArtifactError(f"the ledger {ledger_db} cannot be read: {exc}") from exc
-    if not accounts:
-        raise LedgerArtifactError(f"the ledger {ledger_db} does not hold the account {account_id} of the recording")
+        with tempfile.TemporaryDirectory(prefix="ledgerlens-ledger-") as work:
+            dsn = source.dsn if isinstance(source, StoredRecording) else None
+            reference = snapshot_reference(manifest, Path(work) / "account.json", dsn=dsn)
+            if ledger_db is not None and projection_digest(ledger_db) != projection_digest(reference):
+                raise LedgerArtifactError("the supplied ledger differs from the recorded generation")
+            document = load_document(reference)
+        rows = {table: document[table]["rows"] for table in _MOVEMENT_TABLES}
+    except (OSError, BundleError, LedgerReferenceError) as exc:
+        raise LedgerArtifactError(f"the ledger of the recording cannot be verified: {exc}") from exc
+    except psycopg.Error as exc:
+        raise LedgerArtifactError("the ledger database could not be read") from exc
+    table, name_field, owner_field = _ACCOUNT_FIELDS[kind]
+    account = next((row for row in document[table]["rows"] if row["id"] == account_id), None)
+    if account is None or any(row[owner_field] != account_id for row in rows["transactions"]):
+        raise LedgerArtifactError(f"the ledger does not match the account {account_id} of the recording")
 
     return {
         "schema_version": LEDGER_SCHEMA_VERSION,
@@ -379,9 +396,9 @@ def build_ledger_artifact(bundle_dir: Path, ledger_db: Path) -> dict[str, Any]:
             {
                 "id": account_id,
                 "kind": kind,
-                "name": accounts[0].name,
-                "rows": _movements_of(ledger_db),
-                "reads": ledger_reads_from_events(_recorded_events(bundle_dir)),
+                "name": account[name_field],
+                "rows": _movements_of(rows),
+                "reads": ledger_reads_from_events(_recorded_events(files[EVENTS_FILE])),
             }
         ],
     }
@@ -427,21 +444,12 @@ def read_ledger_artifact(path: Path) -> dict[str, Any]:
     return payload
 
 
-def check_ledger_artifact(bundle_dir: Path, path: Path) -> list[str]:
-    """The differences between the file on the disk and the artifact the bundle and the ledger produce.
-
-    Why it rebuilds the ledger: the artifact is a function of the recording and of the ledger of the account, and the
-    only way to know that the file on the disk is that one is to build it again and to compare. The check writes
-    nothing: the ledger it rebuilds lives in a temporary folder that goes away with the check.
-
-    The differences are one line each, so the operator sees what moved and not only that something moved.
-    """
-    manifest = _manifest_of(bundle_dir)
-    account_id = account_of_manifest(manifest)
-    if account_id is None:
-        return [f"the note of the manifest of {bundle_dir.name} names no account, so the recording owes no ledger"]
-    with _account_ledger(account_id) as ledger_db:
-        expected = ledger_artifact_bytes(build_ledger_artifact(bundle_dir, ledger_db))
+def check_ledger_artifact(source: Path | StoredRecording, path: Path) -> list[str]:
+    """Check the existing artifact against the recording's stored ledger generation."""
+    try:
+        expected = ledger_artifact_bytes(build_ledger_artifact(source))
+    except LedgerArtifactError as exc:
+        return [str(exc)]
 
     if not path.is_file():
         return [f"missing: {path.name}"]
@@ -464,26 +472,13 @@ def check_ledger_artifact(bundle_dir: Path, path: Path) -> list[str]:
     return differences
 
 
-def _manifest_of(bundle_dir: Path) -> BundleManifest:
-    """The manifest of a bundle, after the core checked the hashes, the secret and the order of the events.
-
-    Why the core is the authority: a bundle whose hash does not match is not a recording, and an artifact of a
-    recording that does not hold up would publish rows without a witness.
-    """
-    try:
-        manifest, _events = load_bundle(bundle_dir)
-    except BundleError as exc:
-        raise LedgerArtifactError(f"the bundle in {bundle_dir.name} does not hold up: {exc}") from exc
-    return manifest
-
-
-def _recorded_events(bundle_dir: Path) -> list[dict[str, Any]]:
+def _recorded_events(payload: bytes) -> list[dict[str, Any]]:
     """The recorded events of a bundle, parsed as they were recorded.
 
     Why the recorded text and not the event the core re-derives: a re-derivation would coerce a wrong type into a
     right one, and the artifact would publish a read the recording never had.
     """
-    text = (bundle_dir / EVENTS_FILE).read_text(encoding="utf-8")
+    text = payload.decode("utf-8")
     events: list[dict[str, Any]] = []
     for line in text.splitlines():
         if not line.strip():
@@ -494,7 +489,7 @@ def _recorded_events(bundle_dir: Path) -> list[dict[str, Any]]:
     return events
 
 
-def _movements_of(ledger_db: Path) -> list[dict[str, Any]]:
+def _movements_of(rows: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
     """The movements of the account, in the shape of the ledger of the branch of the sandbox.
 
     Why the rule of the branch layer: the table of the recorded demo and the table of the branch of the sandbox render
@@ -509,11 +504,6 @@ def _movements_of(ledger_db: Path) -> list[dict[str, Any]]:
     the values of a row as text. A value that is not text is a file the browser refuses, and a panel that shows the
     reason of the refusal is a panel that shows no ledger at all.
     """
-    try:
-        with closing(open_ledger(ledger_db)) as conn:
-            rows = {table: dump_rows(conn, table) for table in _MOVEMENT_TABLES}
-    except (OSError, sqlite3.Error) as exc:
-        raise LedgerArtifactError(f"the ledger {ledger_db} cannot be read: {exc}") from exc
     items = list(_ledger_items(_LedgerRows(rows)))
     requested = {
         str(row.get("id")): str(row.get("requested_currency") or "")
@@ -529,19 +519,3 @@ def _movements_of(ledger_db: Path) -> list[dict[str, Any]]:
             }
         )
     return published
-
-
-@contextmanager
-def _account_ledger(account_id: str) -> Iterator[Path]:
-    """The ledger of the account, rebuilt the way the capture built it, in a temporary folder.
-
-    Why it is rebuilt and not read: the ledger of the account is not in the repository, it is a file the capture wrote
-    and the producer reproduced. The rebuild is deterministic, and the digest of the file it produces is the proof that
-    it is the ledger the recording read.
-    """
-    with tempfile.TemporaryDirectory(prefix="ledgerlens_ledger_") as work:
-        root = Path(work)
-        base = root / "ledger.db"
-        result = build_ledger(SimConfig(source="sample"), base)
-        result.conn.close()
-        yield scoped_ledger(base, account_id, root / "account.db")

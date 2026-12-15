@@ -1,13 +1,7 @@
-"""The standalone and wired routes that serve published evidence graphs.
+"""Verify published evidence graphs from recordings in local PostgreSQL.
 
-What they guarantee, and why: (a) the graph of a run of another account is never served, because the scope of
-the account is applied when the data is read; (b) the refusal discloses nothing about the run, because a refusal
-that names the run is a refusal that confirms the run exists; (c) two reads of the same run return the same
-bytes, because the graph is a read and a read is deterministic; (d) the route publishes the count of the nodes
-it filtered, so a reader knows the graph was scoped.
-
-Everything here runs offline, with no key and with no network: the `TestClient` calls the app in process, and
-the runs are the published bundles of the repository.
+The routes return the same bytes on repeated reads, report how many nodes they filter,
+and keep data from other accounts private. TestClient calls the application in process.
 """
 
 from __future__ import annotations
@@ -22,10 +16,12 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from ledgerlens.api import evidence  # noqa: E402
 from ledgerlens.api.evidence import create_app  # noqa: E402
 from ledgerlens.api.wiring import build_wired_app  # noqa: E402
 from ledgerlens.config import Settings  # noqa: E402
-from ledgerlens.replay.bundle import EVENTS_FILE  # noqa: E402
+from ledgerlens.replay import postgres  # noqa: E402
+from ledgerlens.replay.bundle import EVENTS_FILE, MANIFEST_FILE  # noqa: E402
 from ledgerlens.sandbox.store import FileBranchStore  # noqa: E402
 from ledgerlens.verify.graph import NODE_POLICY  # noqa: E402
 
@@ -112,28 +108,56 @@ def test_policy_digest_is_unknown_without_a_matching_artifact(
     assert {node["digest"] for node in response.json()["nodes"] if node["kind"] == NODE_POLICY} == {""}
 
 
-def test_missing_manifest_event_count_leaves_the_digest_unknown(replay_with_changed_index: Path) -> None:
-    """Readable events still form a graph when the published manifest no longer matches."""
-    path = replay_with_changed_index / "s01" / "manifest.json"
-    manifest = json.loads(path.read_text(encoding="utf-8"))
-    del manifest["events"]
-    path.write_text(json.dumps(manifest), encoding="utf-8")
-    with TestClient(create_app(replay_with_changed_index)) as client:
-        response = client.get("/evidence/replay-s01", params={"account": ACCOUNT})
+@pytest.mark.parametrize("damaged_file", [MANIFEST_FILE, EVENTS_FILE])
+def test_evidence_refuses_an_invalid_postgres_recording(client: TestClient, monkeypatch, damaged_file: str) -> None:
+    original = postgres.recording_files
+
+    def damaged_recording(source):
+        files = original(source)
+        if damaged_file == MANIFEST_FILE:
+            manifest = json.loads(files[MANIFEST_FILE])
+            del manifest["events"]
+            files[MANIFEST_FILE] = json.dumps(manifest).encode()
+        else:
+            files[EVENTS_FILE] += b"\n"
+        return files
+
+    monkeypatch.setattr(postgres, "recording_files", damaged_recording)
+    response = client.get("/evidence/replay-s01", params={"account": ACCOUNT})
+    assert response.status_code == 503
+    assert response.json() == {"detail": "the published recording is unavailable"}
+    assert client.get("/evidence/replay-s01", params={"account": "C-9999"}).status_code == 404
+
+
+def test_published_evidence_reads_postgres_even_without_a_local_manifest(
+    client: TestClient, replay_with_changed_index: Path
+) -> None:
+    expected = client.get("/evidence/replay-s01", params={"account": ACCOUNT})
+    bundle = replay_with_changed_index / "s01"
+    (bundle / MANIFEST_FILE).unlink()
+    (bundle / EVENTS_FILE).write_text("{}")
+
+    with TestClient(create_app(replay_with_changed_index)) as moved_client:
+        response = moved_client.get("/evidence/replay-s01", params={"account": ACCOUNT})
+
     assert response.status_code == 200
-    assert {node["digest"] for node in response.json()["nodes"] if node["kind"] == NODE_POLICY} == {""}
+    assert response.content == expected.content
 
 
-def test_policy_digest_is_unknown_when_the_bundle_files_change(replay_with_changed_index: Path) -> None:
-    """The manifest hash still matches the artifact, but the bundle fails its file hash check."""
-    events_path = replay_with_changed_index / "s01" / EVENTS_FILE
-    events_path.write_bytes(events_path.read_bytes() + b"\n")
+def test_evidence_refuses_a_valid_digest_from_another_run(client: TestClient, monkeypatch, tmp_path: Path) -> None:
+    index = ROOT / "site" / "replay" / "index.json"
+    records = json.loads(index.read_bytes())
+    first, second = records[:2]
+    assert first["id"] == "S01"
+    first["bundle_digest"] = second["bundle_digest"]
+    moved = tmp_path / "replay" / index.name
+    moved.parent.mkdir()
+    moved.write_text(json.dumps(records), encoding="utf-8")
+    monkeypatch.setattr(evidence, "_SITE", tmp_path)
 
-    with TestClient(create_app(replay_with_changed_index)) as client:
-        response = client.get("/evidence/replay-s01", params={"account": ACCOUNT})
-
-    assert response.status_code == 200
-    assert {node["digest"] for node in response.json()["nodes"] if node["kind"] == NODE_POLICY} == {""}
+    response = client.get("/evidence/replay-s01", params={"account": ACCOUNT})
+    assert response.status_code == 503
+    assert response.json() == {"detail": "the published recording is unavailable"}
 
 
 def test_the_wired_app_serves_only_published_replay_evidence_without_a_session(tmp_path: Path) -> None:

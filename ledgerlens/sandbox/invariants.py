@@ -23,9 +23,17 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Protocol
 
-from ledgerlens.sandbox.projector import ProjectedState
+
+class RowSource(Protocol):
+    @property
+    def rows(self) -> dict[str, list[dict[str, Any]]]: ...
+
+
+@dataclass(frozen=True)
+class InvariantRows:
+    rows: dict[str, list[dict[str, Any]]]
 
 # The states the ledger knows for a transaction and for a refund.
 TRANSACTION_STATUSES = frozenset(
@@ -70,15 +78,15 @@ class Invariant:
 
     identifier: str
     description: str
-    predicate: Callable[[ProjectedState], str | None]
+    predicate: Callable[[RowSource], str | None]
 
-    def result(self, state: ProjectedState) -> InvariantResult:
+    def result(self, state: RowSource) -> InvariantResult:
         """The outcome of the rule over one projection."""
         reason = self.predicate(state)
         return InvariantResult(self.identifier, self.description, reason is None, reason or "")
 
 
-def _fx_rate_positive_and_finite(state: ProjectedState) -> str | None:
+def _fx_rate_positive_and_finite(state: RowSource) -> str | None:
     """Every applied rate is a positive and finite number."""
     for row in state.rows.get("fx_applied", []):
         try:
@@ -96,7 +104,7 @@ def _fx_rate_positive_and_finite(state: ProjectedState) -> str | None:
     return None
 
 
-def _refund_not_above_captured(state: ProjectedState) -> str | None:
+def _refund_not_above_captured(state: RowSource) -> str | None:
     """No refund asks for more than the transaction captured."""
     for row in state.rows.get("refunds", []):
         transaction = state.row("transactions", str(row.get("transaction_id")))
@@ -116,7 +124,7 @@ def _refund_not_above_captured(state: ProjectedState) -> str | None:
     return None
 
 
-def _chargeback_deadline_not_before_opening(state: ProjectedState) -> str | None:
+def _chargeback_deadline_not_before_opening(state: RowSource) -> str | None:
     """The deadline of a chargeback is not before the day the case was opened."""
     for row in state.rows.get("chargebacks", []):
         try:
@@ -135,7 +143,7 @@ def _chargeback_deadline_not_before_opening(state: ProjectedState) -> str | None
     return None
 
 
-def _valid_state_transition(state: ProjectedState) -> str | None:
+def _valid_state_transition(state: RowSource) -> str | None:
     """Every record is in a state the ledger knows."""
     for row in state.rows.get("transactions", []):
         if row.get("status") not in TRANSACTION_STATUSES:
@@ -152,7 +160,7 @@ def _valid_state_transition(state: ProjectedState) -> str | None:
     return None
 
 
-def _no_double_settlement(state: ProjectedState) -> str | None:
+def _no_double_settlement(state: RowSource) -> str | None:
     """A merchant is not settled twice for the same period."""
     seen: set[tuple[Any, Any, Any]] = set()
     for row in state.rows.get("settlements", []):
@@ -195,12 +203,12 @@ INVARIANTS: tuple[Invariant, ...] = (
 )
 
 
-def evaluate(state: ProjectedState) -> list[InvariantResult]:
+def evaluate(state: RowSource) -> list[InvariantResult]:
     """The outcome of every rule over one projection, in the order of the rules."""
     return [invariant.result(state) for invariant in INVARIANTS]
 
 
-def failures(state: ProjectedState) -> list[InvariantResult]:
+def failures(state: RowSource) -> list[InvariantResult]:
     """The rules that do not hold over one projection."""
     return [result for result in evaluate(state) if not result.passed]
 

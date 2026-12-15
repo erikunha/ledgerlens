@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
+
+from psycopg import Connection
 
 # type -> (aggregate type, required payload keys).
 EVENT_SHAPES: dict[str, tuple[str, frozenset[str]]] = {
@@ -165,36 +166,37 @@ class AppendResult:
 class EventStore:
     """Append-only access to the `events` table. Updates and deletes are blocked by triggers."""
 
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(self, conn: Connection) -> None:
         self.conn = conn
 
     def append(self, events: Iterable[Event]) -> AppendResult:
-        appended = duplicates = 0
-        for event in events:
-            cursor = self.conn.execute(
-                "INSERT OR IGNORE INTO events (event_uid, occurred_at, type, aggregate_type, aggregate_id, payload, origin, ingested_at)"  # noqa: E501
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    event.event_uid,
-                    event.occurred_at,
-                    event.type,
-                    event.aggregate_type,
-                    event.aggregate_id,
-                    canonical_json(event.payload),
-                    event.origin,
-                    event.ingested_at or event.occurred_at,
-                ),
+        params = [
+            (
+                event.event_uid,
+                event.occurred_at,
+                event.type,
+                event.aggregate_type,
+                event.aggregate_id,
+                canonical_json(event.payload),
+                event.origin,
+                event.ingested_at or event.occurred_at,
             )
-            if cursor.rowcount:
-                appended += 1
-            else:
-                duplicates += 1
-        return AppendResult(appended, duplicates)
+            for event in events
+        ]
+        if not params:
+            return AppendResult(0, 0)
+        with self.conn.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO events (event_uid, occurred_at, type, aggregate_type, aggregate_id, payload, origin,"
+                " ingested_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (event_uid) DO NOTHING",
+                params,
+            )
+            return AppendResult(cursor.rowcount, len(params) - cursor.rowcount)
 
     def read(self, after_id: int = 0) -> Iterator[StoredEvent]:
         rows = self.conn.execute(
             "SELECT event_id, type, aggregate_type, aggregate_id, occurred_at, payload, origin, ingested_at"
-            " FROM events WHERE event_id > ? ORDER BY event_id",
+            " FROM events WHERE event_id > %s ORDER BY event_id",
             (after_id,),
         ).fetchall()
         for event_id, type_, aggregate_type, aggregate_id, occurred_at, payload, origin, ingested_at in rows:

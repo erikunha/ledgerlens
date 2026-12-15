@@ -20,7 +20,7 @@ ask for four things that shape the code:
   two hashes are comparable (FR-010);
 - every branch belongs to exactly one owner session, and a session that asks for a branch it does not own gets a
   generic answer that does not disclose that the branch exists (FR-004, FR-005, FR-027);
-- the published snapshot is never written, and every visitor of a scenario starts from the same bytes (FR-001,
+- the published snapshot is never written, and every visitor of a scenario starts from the same ledger contents (FR-001,
   FR-002).
 
 The repository already holds the pieces that make this possible: the event log and the projector of the simulator,
@@ -38,25 +38,24 @@ because a filesystem may ignore the case of a name and two visitors must never s
 the branch is opaque: `sb_` followed by twenty four hexadecimal characters drawn from `secrets`, carrying no
 session, no scenario and no path.
 
-**Every operation of the store takes the owner session and refuses a branch that belongs to someone else.** The
+**Visitor operations take the owner session and refuse branches that belong to someone else.** The
 refusal raises the same error as a branch that does not exist, so nothing about the existence of a branch leaks.
 The isolation is therefore proven in the data and not only in the path of the domain layer: a store that is asked
 for the branch of another visitor returns nothing, whatever the caller does next.
 
 **The base of a branch is the account scoped projection of the published snapshot, and its identity is the
 canonical hash.** The hash is the one of `ledgerlens/sim/projector.py`, used for the base and for the branch, so
-that a branch rebuilt from its events alone produces the hash the commit reported (SC-003). The byte hash of the
-SQLite file is not the identity of a branch: it moves with the layout of the file and with the vacuum, so two
-branches of the same base could never be compared with it.
+that a branch rebuilt from the same base and events produces the hash the commit reported (SC-003). PostgreSQL
+keeps the published generation immutable. The resolver writes a reference to the account-scoped generation and
+computes the canonical hash of the scoped rows.
 
-**The first implementation is the file backed store.** A branch is a folder of files inside a private folder named
-after the canonical session identifier, under the runtime folder of the repository, which is never a global cache.
-The Postgres implementation arrives next, behind the same protocol, and the contract test suite is written once
-and runs against both.
+**PostgreSQL keeps live branch state.** The API uses `PostgresBranchStore` for branch records, ordered events and
+command receipts. The import command reads the metadata, event and receipt files directly so PostgreSQL can compare
+their original JSON values. The file and PostgreSQL adapters share the branch store contract.
 
-**The published snapshot is read only.** A fork writes neither `data/ledger.db` nor `data/scenarios.json`, and a
-test compares the hash of both before and after the whole fork suite (SC-004). At revision zero the state of a
-branch is the base itself; the private projection of a branch arrives with the milestone that applies a mutation.
+**The published snapshot is read only.** A fork keeps the published generation, its reference and
+`data/scenarios.json` intact (SC-004). At revision zero the branch reads the account-scoped base. For a later
+revision, the projector applies branch events to temporary PostgreSQL tables in its own database session.
 
 ## Alternatives considered
 
@@ -73,10 +72,16 @@ branch is the base itself; the private projection of a branch arrives with the m
 
 ## Consequences
 
-- The domain logic is testable without a database, and the Postgres implementation can arrive without touching it.
+- The file-backed store can be tested without a database. Rebuilding a ledger projection requires PostgreSQL.
 - The contract test suite is written once and runs against every implementation of the protocol.
 - The canonical hash is the identity of a branch; the bytes of a file are not.
 - The base snapshot has to be built deterministically before the first fork, which costs one simulation, and the
   result is cached for the life of the process.
 - The branch of a session that asks for the branch of another one is refused at the storage layer, so a mistake
   in the domain layer cannot leak the data of a visitor.
+
+## Traceability
+
+| Decision | Behavior | Source |
+|---|---|---|
+| ADR-018 | Account-scoped base, canonical hash and branch store selection | `ledgerlens/sandbox/snapshot.py:88`, `ledgerlens/sim/projector.py:66`, `ledgerlens/sandbox/factory.py:16` |

@@ -22,11 +22,10 @@ from __future__ import annotations
 
 import json
 import shutil
-import sqlite3
 import threading
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +48,7 @@ from ledgerlens.byok.adapter import FakeProviderAdapter  # noqa: E402
 from ledgerlens.byok.errors import ByokError  # noqa: E402
 from ledgerlens.byok.registry import ProviderRegistry  # noqa: E402
 from ledgerlens.byok.vault import CredentialVault  # noqa: E402
+from ledgerlens.classic_store import LedgerReferenceError, open_projection, publish  # noqa: E402
 from ledgerlens.embeddings import FastEmbedEmbeddings  # noqa: E402
 from ledgerlens.retrieval import build_policy_index, index_dir_for, load_policy_documents  # noqa: E402
 from ledgerlens.run_context import RunBudget  # noqa: E402
@@ -63,6 +63,7 @@ from ledgerlens.sandbox.snapshot import BaseResolver  # noqa: E402
 from ledgerlens.sandbox.store import BranchNotFound, FileBranchStore  # noqa: E402
 from ledgerlens.sim.config import SimConfig  # noqa: E402
 from ledgerlens.sim.pipeline import build_ledger  # noqa: E402
+from ledgerlens.tools.sql import open_readonly  # noqa: E402
 from tests.byok import test_live_case as harness  # noqa: E402
 from tests.tools import test_policies as base  # noqa: E402
 
@@ -92,7 +93,7 @@ def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     Why the fixture is here and not imported from the harness: the linter of the repository refuses a name that a
     parameter of a test redefines, and a fixture of another module would have to be imported under its own name.
     """
-    path = tmp_path_factory.mktemp("ledger") / "ledger.db"
+    path = tmp_path_factory.mktemp("ledger") / "ledger.ref.json"
     build_ledger(SimConfig(source="sample"), path).conn.close()
     return path
 
@@ -141,13 +142,13 @@ def _scoped_ledger_of_the_run(published: Path, out_path: Path) -> Path:
     agent saw it proves that the agent read the file of the run and not the ledger of the configuration (ADR-038).
     """
     scoped_ledger(published, ACCOUNT, out_path)
-    with sqlite3.connect(out_path) as connection:
+    with open_projection(out_path, writable=True) as connection:
         merchant = connection.execute(
-            "SELECT merchant_id FROM transactions WHERE customer_id = ? LIMIT 1", (ACCOUNT,)
+            "SELECT merchant_id FROM transactions WHERE customer_id = %s LIMIT 1", (ACCOUNT,)
         ).fetchone()[0]
         connection.execute(
             "INSERT INTO transactions (id, merchant_id, customer_id, amount_minor, currency, method, card_brand, "
-            "status, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "status, created_at, origin) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 MUTATION_ID,
                 merchant,
@@ -161,8 +162,7 @@ def _scoped_ledger_of_the_run(published: Path, out_path: Path) -> Path:
                 "sandbox",
             ),
         )
-        connection.commit()
-    return out_path
+        return publish(connection, out_path)
 
 
 def _plan(handle: str, *, ledger: LedgerView | None = None, **overrides: Any) -> LiveRunPlan:
@@ -408,7 +408,7 @@ def test_the_case_of_the_demo_reads_the_ledger_of_the_plan_and_never_the_configu
     monkeypatch.setattr("ledgerlens.tools.sql.get_settings", _refuses_the_configuration)
     monkeypatch.setattr("ledgerlens.tools.ledger_api.get_settings", _refuses_the_configuration)
     monkeypatch.setattr("ledgerlens.verify.escalation.get_settings", _refuses_the_configuration)
-    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.db")
+    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.ref.json")
 
     adapter = _scripted_adapter(SQL_OF_THE_ACCOUNT)
     vault = CredentialVault()
@@ -424,8 +424,8 @@ def test_the_case_of_the_demo_reads_the_ledger_of_the_plan_and_never_the_configu
     assert rows, "the case found no row of the account of the visitor"
     # The row is the mutation of the visitor, and it is in the file of the run and in no other ledger of the machine.
     assert rows[0][0] == MUTATION_ID
-    with sqlite3.connect(ledger_db) as connection:
-        assert not connection.execute("SELECT id FROM transactions WHERE id = ?", (MUTATION_ID,)).fetchall()
+    with open_projection(ledger_db) as connection:
+        assert not connection.execute("SELECT id FROM transactions WHERE id = %s", (MUTATION_ID,)).fetchall()
 
 
 def test_a_run_without_a_ledger_is_refused_before_the_first_call_of_the_provider(
@@ -457,7 +457,7 @@ def test_the_tools_of_the_agent_cannot_read_the_rows_of_another_account(
     captured: dict[str, Any],
 ) -> None:
     """ADR-038: the file of the run holds the rows of the account of the branch, so the other rows are not there."""
-    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.db")
+    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.ref.json")
     adapter = _scripted_adapter(SQL_OF_ANOTHER_ACCOUNT)
     vault = CredentialVault()
     coordinator = _coordinator(adapter, vault, executor=_case(index_root, embeddings, tmp_path))
@@ -471,8 +471,8 @@ def test_the_tools_of_the_agent_cannot_read_the_rows_of_another_account(
     # The SQL asked for the rows of another customer and the tool returned none of them.
     assert _rows_of_the_sql(captured) == []
     # The published ledger does hold those rows, so the run read the ledger of the branch and not that one.
-    with sqlite3.connect(ledger_db) as connection:
-        assert connection.execute("SELECT id FROM transactions WHERE customer_id = ?", (OTHER_ACCOUNT,)).fetchall()
+    with open_projection(ledger_db) as connection:
+        assert connection.execute("SELECT id FROM transactions WHERE customer_id = %s", (OTHER_ACCOUNT,)).fetchall()
 
 
 # --- the route of the live run ------------------------------------------------------------------------
@@ -538,7 +538,7 @@ def test_the_trace_of_the_run_says_which_ledger_was_read(
     ledger_db: Path,
 ) -> None:
     """ADR-038: the trace of the run names the branch, the revision and the canonical hash of the ledger."""
-    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.db")
+    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.ref.json")
     layer = FakeBranchLayer(source=the_ledger)
     vault = CredentialVault()
     adapter = FakeProviderAdapter(provider="openai", api_key=harness.MARKER)
@@ -578,7 +578,7 @@ def test_the_file_of_the_ledger_of_the_run_is_removed_at_the_end_of_the_run(
     ledger_db: Path,
 ) -> None:
     """ADR-038: the file of the run is removed when the run ends, on the path of the success and on the failure."""
-    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.db")
+    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.ref.json")
 
     for fails in (False, True):
         layer = FakeBranchLayer(source=the_ledger)
@@ -636,12 +636,25 @@ def test_the_live_route_runs_the_case_of_the_demo_and_not_the_default_executor(
         assert adapter.calls == []
 
 
-def test_the_route_reads_the_branch_of_the_visitor_with_the_layer_of_the_sandbox(tmp_path: Path) -> None:
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_route_reads_the_branch_of_the_visitor_with_the_layer_of_the_sandbox(tmp_path: Path, fails: bool) -> None:
     """ADR-038: the facade asks the layer of the sandbox, and the layer materializes the file of the run.
 
     Why this test uses the real layer: the double of the other tests proves the mapping of the refusals, and this
     one proves that the facade and the layer speak the same interface (ADR-038).
     """
+    saved_ref = tmp_path / "saved-reference"
+    accounts_read = []
+
+    def case(caller: Any, plan: LiveRunPlan) -> str:
+        assert plan.ledger is not None
+        shutil.copyfile(plan.ledger.path, saved_ref)
+        with closing(open_readonly(plan.ledger.path)) as conn:
+            accounts_read.extend(conn.execute("SELECT id FROM customers").fetchall())
+        if fails:
+            raise RuntimeError("case failed")
+        return "The answer of the run"
+
     layer = BranchLayer(FileBranchStore(tmp_path / "store"), BaseResolver(tmp_path / "bases"))
     vault = CredentialVault()
     adapter = FakeProviderAdapter(provider="openai", api_key=harness.MARKER)
@@ -649,7 +662,7 @@ def test_the_route_reads_the_branch_of_the_visitor_with_the_layer_of_the_sandbox
         registry=harness.registry(),
         vault=vault,
         adapter_factory=lambda _provider, _key: adapter,
-        executor=_the_answer_of_the_run,
+        executor=case,
     )
     app = create_app(
         vault=vault,
@@ -659,7 +672,7 @@ def test_the_route_reads_the_branch_of_the_visitor_with_the_layer_of_the_sandbox
         adapter_factory=lambda _provider, _key: adapter,
         branch_layer=layer,
         coordinator=coordinator,
-        executor=_the_answer_of_the_run,
+        executor=case,
     )
 
     with TestClient(app) as client:
@@ -680,7 +693,12 @@ def test_the_route_reads_the_branch_of_the_visitor_with_the_layer_of_the_sandbox
         run_id = response.json()["run_id"]
         state = _wait_for_the_end(client, run_id)
 
-    assert state["status"] == "completed", state
+    assert state["status"] == ("failed" if fails else "completed"), state
+    assert accounts_read == [(account,)]
+    assert coordinator.wait(run_id) is not None
+    with pytest.raises(LedgerReferenceError):
+        with closing(open_readonly(saved_ref)):
+            pass
     started = [event for event in coordinator.events(run_id) if event.event_type == "run.started"]
     assert started, "the trace of the run has no event of the start"
     payload = dict(started[0].payload)
@@ -714,7 +732,7 @@ def test_the_case_memory_of_the_run_lives_in_the_folder_of_the_session(
     tmp_path: Path,
 ) -> None:
     """ADR-038: the case memory of a run lives in the folder of its session, and not in the folder of the setup."""
-    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.db")
+    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.ref.json")
     adapter = _scripted_adapter(SQL_OF_THE_ACCOUNT)
     vault = CredentialVault()
     case = _Case_that_reads_the_context_while_the_run_lives(
@@ -842,7 +860,7 @@ def test_the_file_of_the_ledger_does_not_outlive_a_run_that_never_started(
     Why two ways of refusing: the coordinator of the first case refuses the model of the run itself, and the
     facade refuses whatever the coordinator refused, and the file of the ledger goes away in both (ADR-038).
     """
-    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.db")
+    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.ref.json")
     vault = CredentialVault()
     adapter = FakeProviderAdapter(provider="openai", api_key=harness.MARKER)
     # The first coordinator does not hold the model of the run, so its start refuses the run.
@@ -922,7 +940,7 @@ def test_the_file_of_the_ledger_does_not_outlive_a_request_that_the_coordinator_
     Why a refusal the route does not know: the route cannot know every way a coordinator may refuse, and the rows
     of a visitor may not stay on the disk of the server for a run that never happened (ADR-038).
     """
-    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.db")
+    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.ref.json")
     layer = FakeBranchLayer(source=the_ledger)
     vault = CredentialVault()
     adapter = FakeProviderAdapter(provider="openai", api_key=harness.MARKER)
@@ -958,7 +976,7 @@ def test_the_file_of_the_ledger_of_a_run_that_started_is_not_removed_by_the_rout
     Why the case waits: the file of the ledger belongs to the run while the run runs, and the only proof that the
     route did not take it is that the file is there while the run is still running (ADR-038).
     """
-    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.db")
+    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.ref.json")
     layer = FakeBranchLayer(source=the_ledger)
     vault = CredentialVault()
     adapter = FakeProviderAdapter(provider="openai", api_key=harness.MARKER)
@@ -1012,7 +1030,7 @@ def test_the_case_forgets_the_run_when_the_run_ends(
     Why the run is forgotten at its end: a case that keeps every run it ever served grows without end in a long
     lived process, one context and four bridges per run (ADR-038).
     """
-    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.db")
+    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.ref.json")
     adapter = _scripted_adapter(SQL_OF_THE_ACCOUNT)
     vault = CredentialVault()
     case = _case(index_root, embeddings, tmp_path)
@@ -1051,7 +1069,7 @@ def test_the_maps_of_the_case_do_not_grow_with_the_runs(
 
     for index in range(RUNS_OF_THE_TEST):
         run_id = f"run-{index}"
-        the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / f"ledger-of-the-run-{index}.db")
+        the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / f"ledger-of-the-run-{index}.ref.json")
         coordinator.start(_plan(handle.handle, run_id=run_id, ledger=_ledger_of_the_run(the_ledger)), case=case)
         result = coordinator.wait(run_id, timeout=20.0)
 
@@ -1081,7 +1099,7 @@ def test_a_run_without_a_case_is_refused_with_a_readable_reason(
     Why no provider is called: the refusal happens before the branch of the visitor is read, so no money of the
     visitor is spent (ADR-038).
     """
-    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.db")
+    the_ledger = _scoped_ledger_of_the_run(ledger_db, tmp_path / "ledger-of-the-run.ref.json")
     layer = FakeBranchLayer(source=the_ledger)
     vault = CredentialVault()
     adapter = FakeProviderAdapter(provider="openai", api_key=harness.MARKER)

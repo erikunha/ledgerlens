@@ -1,6 +1,6 @@
 # Tool contracts
 
-Six tools. Each is a `langchain_core.tools.StructuredTool` built from a Pydantic input model, with the description below as the text the model sees. Types: **hardcoded** means fixed logic with no language-model or embedding step in the tool; **semantic** means the tool turns language into a query (SQL or vector).
+The integrator registers six tools. The catalog also includes the standalone document extractor. Each is a `langchain_core.tools.StructuredTool` built from a Pydantic input model, with the description below as the text the model sees. Types: **hardcoded** means fixed logic with no language-model or embedding step in the tool; **semantic** means the tool turns language into a query (SQL or vector).
 
 | Tool | Type | Kind of integration |
 |---|---|---|
@@ -109,9 +109,9 @@ Errors:
 | `SQL_GENERATION_FAILED` | yes | the model returned no parsable SQL after one repair |
 | `SQL_REJECTED` | yes | the guard refused the statement (message names the rule: not a SELECT, table not allowed, function not allowed, multiple statements) |
 | `SQL_TIMEOUT` | no | the 2-second limit was hit |
-| `DB_UNAVAILABLE` | no | the database file cannot be opened read-only |
+| `DB_UNAVAILABLE` | no | the PostgreSQL read session or its ledger projection is unavailable |
 
-Guard: comments and one trailing semicolon stripped; one statement; root `SELECT` or set operation; tables and functions on allowlists; query wrapped as `SELECT * FROM (...) LIMIT n`; `mode=ro` connection; progress-handler timeout. A rejected statement is logged with its reason and never executed.
+The guard accepts one `SELECT` or set operation, checks allowed tables and functions, and wraps the query in `SELECT * FROM (...) LIMIT n`. PostgreSQL enforces a read-only transaction and `statement_timeout`. The application logs the reason for each rejection.
 
 ## 2. `get_ledger_record`
 
@@ -143,7 +143,7 @@ Output `data`: for `transaction`, `{"transaction": {...row...}, "refunds": [...]
 
 Errors: `INVALID_ID` (no; the message says which kind takes the id when it is a valid id of another kind, for example `ST-0002` under `merchant_settlements` points to kind `settlement`), `NOT_FOUND` (no; HTTP 404), `API_UNAVAILABLE` (yes; connection or 5xx after one retry).
 
-Internal service (`ledgerlens/api/ledger_service.py`, FastAPI, read-only over the same SQLite file opened with `mode=ro` on every request; needs the `api` extra; started with `ledgerlens-api --host 127.0.0.1 --port 8000`):
+Internal service (`ledgerlens/api/ledger_service.py`, FastAPI, opens a read-only PostgreSQL session on the account generation for each request; needs the `api` extra; started with `ledgerlens-api --host 127.0.0.1 --port 8000`):
 
 | Method and path | Response |
 |---|---|

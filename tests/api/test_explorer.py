@@ -3,27 +3,26 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 import pytest
+from psycopg import sql
+from psycopg.rows import dict_row
 
 from ledgerlens.api.accounts import scoped_ledger
 from ledgerlens.api.explorer import explore_rows
-from ledgerlens.sim.config import SimConfig
-from ledgerlens.sim.pipeline import build_ledger
+from ledgerlens.classic_store import LedgerReferenceError, open_projection
+from ledgerlens.eval.dataset import build_sample_ledger
 
 
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    path = tmp_path_factory.mktemp("explorer") / "ledger.db"
-    build_ledger(SimConfig(source="sample"), path).conn.close()
-    return path
+    return build_sample_ledger(tmp_path_factory.mktemp("explorer") / "ledger.ref.json")
 
 
 def test_customer_explorer_shows_only_its_payments_and_related_rows(ledger_db: Path, tmp_path: Path) -> None:
-    ledger = scoped_ledger(ledger_db, "C-0412", tmp_path / "customer.db")
+    ledger = scoped_ledger(ledger_db, "C-0412", tmp_path / "customer.ref.json")
     assert explore_rows(ledger, "transactions") == [
         {
             "id": "TX-2048",
@@ -53,7 +52,7 @@ def test_customer_explorer_shows_only_its_payments_and_related_rows(ledger_db: P
 
 
 def test_payment_events_include_the_chronological_refund_chain(ledger_db: Path, tmp_path: Path) -> None:
-    ledger = scoped_ledger(ledger_db, "C-0412", tmp_path / "customer.db")
+    ledger = scoped_ledger(ledger_db, "C-0412", tmp_path / "customer.ref.json")
     events = explore_rows(ledger, "events", "TX-2048")
     assert [(row["type"], row["aggregate_id"]) for row in events] == [
         ("payment.authorized", "TX-2048"),
@@ -78,7 +77,7 @@ def test_payment_events_include_the_chronological_refund_chain(ledger_db: Path, 
 
 
 def test_chargeback_projection_and_events_follow_the_transaction(ledger_db: Path, tmp_path: Path) -> None:
-    ledger = scoped_ledger(ledger_db, "C-0291", tmp_path / "customer.db")
+    ledger = scoped_ledger(ledger_db, "C-0291", tmp_path / "customer.ref.json")
     (chargeback,) = explore_rows(ledger, "chargebacks", "TX-2077")
     assert (chargeback["id"], chargeback["transaction_id"], chargeback["stage"], chargeback["deadline"]) == (
         "CB-0310",
@@ -95,7 +94,7 @@ def test_chargeback_projection_and_events_follow_the_transaction(ledger_db: Path
 
 
 def test_merchant_settlements_are_available_only_without_a_payment_filter(ledger_db: Path, tmp_path: Path) -> None:
-    ledger = scoped_ledger(ledger_db, "M-03", tmp_path / "merchant.db")
+    ledger = scoped_ledger(ledger_db, "M-03", tmp_path / "merchant.ref.json")
     settlements = explore_rows(ledger, "settlements")
     assert {row["merchant_id"] for row in settlements} == {"M-03"}
     assert any(row["id"] == "ST-0044" and row["net_minor"] == 2999287 for row in settlements)
@@ -110,21 +109,21 @@ def test_unknown_dataset_is_rejected(ledger_db: Path) -> None:
 
 
 def test_a_missing_ledger_is_not_created(tmp_path: Path) -> None:
-    missing_path = tmp_path / "missing.db"
-    with pytest.raises(sqlite3.OperationalError):
+    missing_path = tmp_path / "missing.ref.json"
+    with pytest.raises(LedgerReferenceError):
         explore_rows(missing_path, "transactions")
     assert not missing_path.exists()
 
 
 def test_full_sample_rows_match_each_native_table(ledger_db: Path) -> None:
-    with closing(sqlite3.connect(ledger_db)) as conn:
-        conn.row_factory = sqlite3.Row
+    with closing(open_projection(ledger_db)) as conn:
         tables = conn.execute(
-            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            "SELECT relname FROM pg_class WHERE relnamespace = pg_my_temp_schema() AND relkind = 'v' ORDER BY relname"
         ).fetchall()
         assert len(tables) == 9
+        conn.row_factory = dict_row
         for (table,) in tables:
-            expected = [dict(row) for row in conn.execute(f'SELECT * FROM "{table}"')]
+            expected = conn.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(table))).fetchall()
             actual = explore_rows(ledger_db, table, full_sample=True)
             for row in actual:
                 assert list(row) == list(expected[0])

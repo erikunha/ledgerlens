@@ -12,7 +12,30 @@ A LangChain agent that investigates payment complaints. It queries a transaction
 
 ![Investigations showing the TX-2048 refund, the suggested question and activity for the demo account](docs/img/streamlit_hero.png)
 
+## Run locally
+
+With Docker running, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started). From the root of your checkout, run:
+
+```bash
+bash scripts/start_demo.sh
+```
+
+Open the address printed in the terminal. The first start downloads Python dependencies and container images. The app runs on your machine with the bundled data, without a model API key or a cloud account. Try **Investigations** for a payment question, **Recordings** for a saved run, or **Case simulator** to explore a change on a copy of the ledger.
+
+The portal defaults to `http://127.0.0.1:55524`, the simulator API to port `8011`, and the demo database to port `55622`. Stop the app with Ctrl+C. Run the same command to reopen it with your local data.
+
+For development, install the locked test dependencies and check the bundled case profile:
+
+```bash
+uv sync --locked --extra dev --extra api --extra app
+.venv/bin/python -m pytest -q tests/multiagent/test_profile.py
+```
+
+See [multiagent investigations](docs/multiagent-investigations.md) for CLI commands, human review and PostgreSQL permissions.
+
 ## Why an agent
+
+For the LangGraph investigator, independent auditor and resumable review, see [Multiagent payment investigations](docs/multiagent-investigations.md).
 
 A payment operations analyst gets complaints like "the refund came back lower", "I was charged twice" or "the chargeback did not post". To answer, they combine four sources: the transaction ledger, policies, a reference exchange rate, and arithmetic that cannot be wrong. The path changes with every case:
 
@@ -32,7 +55,7 @@ A fixed chain either runs every step every time or leaves cases out. The agent p
   - `get_reference_fx`: ECB reference exchange rates through the Frankfurter API;
   - `calculate`: a calculator built on `Decimal`, so numbers never come from the model;
   - `recall_cases`: long-term case memory.
-- Keeps the session history and retrieves similar past cases by meaning.
+- Keeps the classic portal conversation in session memory. The AgentExecutor stores [conversation history](docs/conversation-history.md) in PostgreSQL. The agents retrieve similar past cases by meaning.
 - Checks claims against cited evidence. The scripted demo uses deterministic checks. In OpenAI mode a model checks text claims. The NLI (natural language inference) verifier is also available for evaluating textual support. Code checks amounts, rates and exchange-rate dates.
 - Escalates to human review by rule: a dispute deadline close to expiring, suspicious text in a record, an exchange-rate source that is down, claims with no evidence.
 - Returns an `InvestigationResult`: the answer, each claim with its evidence, a verdict per claim (`supported`, `contradicted`, `not_enough_evidence`), what is missing, and whether human review is needed.
@@ -52,11 +75,11 @@ The roadmap of this repository is the design package imported in [`docs/design/`
 
 ```mermaid
 flowchart TB
-  U["Analyst: CLI or Streamlit"] --> S["Session: thread_id with checkpointer"]
+  U["Analyst: CLI or Streamlit"] --> S["Analyst session"]
   S --> T["Triage: intent, entities, plan (Pydantic)"]
-  T -->|"plan in context"| A["Integrator agent: create_agent or AgentExecutor"]
+  T -->|"plan in context"| A["Integrator agent<br/>create_agent: checkpoint<br/>AgentExecutor: PostgreSQL message history"]
   Q["Standalone question"] --> R{"Router: LLMRouterChain or LCEL equivalent"}
-  R -->|"policy question"| PC["Policy chain (RAG)"]
+  R -->|"policy question"| PC["Policy prompt"]
   R -->|"investigation"| IC["Investigation chain"]
   R -->|"other"| D["Default route"]
   A --> TL["Tools"]
@@ -89,7 +112,7 @@ sequenceDiagram
   Ve-->>An: claims with verdicts and what is missing
 ```
 
-The integrator comes in two versions with the same tools, the same prompt and the same verifier: `create_agent` (LangChain 1.x, with a checkpointer) and `AgentExecutor` with `RunnableWithMessageHistory` over a SQLite history. The legacy APIs sit next to their current equivalents, for comparison ([ADR-010](docs/decisions/ADR-010-modern-integrator-legacy-as-demonstration.md)).
+The integrator comes in two versions with the same tools, the same prompt and the same verifier: `create_agent` (LangChain 1.x, with a checkpointer) and `AgentExecutor` with `RunnableWithMessageHistory` over a PostgreSQL history in Supabase. The legacy APIs sit next to their current equivalents, for comparison ([ADR-010](docs/decisions/ADR-010-modern-integrator-legacy-as-demonstration.md)).
 
 Details are in [`docs/architecture.md`](docs/architecture.md), [`docs/tools.md`](docs/tools.md) and the [decision records (ADRs)](docs/decisions/). The [readiness audit of 2027](docs/readiness-2027.md) covers twelve areas of the system and says what each one still has to prove, with the file and the line behind every claim.
 
@@ -111,16 +134,40 @@ Events go into an append-only `events` table, and a projector builds the tables 
 
 ### Offline, no keys
 
-Needs Python 3.12 and [uv](https://docs.astral.sh/uv/).
+Install Python 3.12, uv, Docker and the Supabase CLI. Run these commands from the repository root. [uv](https://docs.astral.sh/uv/) · [Supabase local development](https://supabase.com/docs/guides/local-development).
 
 ```bash
-uv sync --extra dev --extra app --extra api
+uv sync --extra dev --extra app --extra api --extra comparison --extra deployment
+supabase start
+supabase migration up --local
 export LEDGERLENS_OFFLINE=1
-uv run python -c 'from ledgerlens.eval.dataset import build_sample_ledger; build_sample_ledger("data/ledger.db")'
-bash scripts/gate.sh        # ruff and pytest, all offline
+export LEDGERLENS_DATABASE_URL='postgresql://postgres@127.0.0.1:55522/postgres'
+export PGPASSWORD=postgres
+uv run python -c 'from ledgerlens.eval.dataset import build_sample_ledger; build_sample_ledger("data/ledger.ref.json")'
+uv run python -m scripts.seed_recording_snapshots
+uv run python -m scripts.replay_store sync
 ```
 
 Offline mode uses scripted chat, recorded HTTP responses and a ledger built from the versioned sample data. Policy and case search use deterministic word counts with 64 hash buckets. They require no model download. Online search defaults to OpenAI. Set `LEDGERLENS_EMBEDDINGS=fastembed` and build its index to use FastEmbed explicitly. The offline policy index lives in `data/index/policies_offline/`. Rebuild it with `LEDGERLENS_OFFLINE=1 uv run python scripts/build_index.py`.
+
+## Ledger and recordings in PostgreSQL
+
+The simulator publishes all nine relations as one immutable PostgreSQL generation. `data/ledger.ref.json` contains its identifier. The agent reads seven payment views scoped to one account. The API replays webhooks by ingestion order from the same generation.
+
+Apply the SQL migrations in `supabase/migrations/` to the selected Supabase project. Export its database owner's connection as `LEDGERLENS_DATABASE_URL` for the following setup commands.
+
+```bash
+uv run python -c 'from ledgerlens.eval.dataset import build_sample_ledger; build_sample_ledger("data/ledger.ref.json")'
+uv run python -m scripts.seed_recording_snapshots
+uv run python -m scripts.replay_store sync
+uv run python -m scripts.replay_store play MANIFEST_SHA256
+```
+
+The commands prepare the sample, import the published synthetic snapshots and print each recording's manifest digest. Playback reads the original event stream from PostgreSQL by that digest. Historical recordings retain their original byte hashes. New recordings pin the PostgreSQL generation.
+
+For Docker Compose, prepare the same local Supabase project first. The API and portal reach it through the Docker host on port 55522. To select another project, set `LEDGERLENS_COMPOSE_DATABASE_URL` to a database connection reachable inside the containers. The case simulator stores branches, mutations and command receipts in the same project. Set `LEDGERLENS_SANDBOX_DATABASE_URL` only to use a dedicated PostgreSQL database. Run `uv run python -m scripts.apply_sandbox_schema` against a dedicated database before starting the API.
+
+To reopen an existing Compose branch database, run `docker compose --profile legacy-sandbox up -d postgres` and set the dedicated URL to that service before starting the API. To copy a previous file-based branch store, stop writers, retain its runtime directory and run `uv run python -m scripts.import_sandbox_branches --source data/runtime/sandbox`. The import checks every branch, event and command receipt before it commits.
 
 ### Demo app (Streamlit)
 
@@ -134,7 +181,7 @@ uv run uvicorn app.server:portal --host 127.0.0.1 --port 8501
 
 ### Streamlit workspace
 
-Open http://localhost:8501. Choose **Use this question**, review the question and press **Send**. Open **Explore data** to check the full sample database. A payment shortcut opens the corresponding account records and events. Open the recorded calculation to inspect the evidence. **Recordings** works without a key. The mode indicator shows whether answers are scripted or use your key. **Use my OpenAI key** opens the settings panel. **Project details** explains how the agent works and shows published scores, evaluation data and proofs. Start the API in a second terminal for Case simulator and Live.
+Open http://localhost:8501. Choose **Use this question**, review the question and press **Send**. Open **Explore data** to check the full sample database. A payment shortcut opens the corresponding account records and events. Open the recorded calculation to inspect the evidence. **Recordings** works without a key. The mode indicator shows whether answers are scripted or use your key. **Use my OpenAI key** opens the settings panel. **Project details** explains how the agent works and shows published scores, evaluation data and proofs. For Case simulator and Live, open a second terminal. Export the same `LEDGERLENS_DATABASE_URL` and `PGPASSWORD` as in the quickstart, then start the API.
 
 ```bash
 uv run ledgerlens-demo --port 8010
@@ -203,14 +250,13 @@ The full report is in [`data/eval/report_online.md`](data/eval/report_online.md)
 
 ## Tests and gate
 
-`bash scripts/gate.sh` runs `ruff check` and `pytest -q` with `LEDGERLENS_OFFLINE=1`. From a fresh checkout, build the sample database first:
+`bash scripts/gate.sh` runs `ruff check` and `pytest -q` with `LEDGERLENS_OFFLINE=1`. Prepare the local Supabase database and recordings using the [quickstart](#offline-no-keys). Run the gate in the same shell.
 
 ```bash
-uv run python -c 'from ledgerlens.eval.dataset import build_sample_ledger; build_sample_ledger("data/ledger.db")'
 bash scripts/gate.sh
 ```
 
-CI runs both commands. The replay tests compare the original SQLite file digest, so the Python job uses the build that includes SQLite 3.53.1. The tests also cover the SQL guard, the calculator, the tools, the verifier and escalation, both integrators with deterministic scripts, the simulator and the evaluation. [Python CI configuration](.github/workflows/gate.yml)
+CI prepares its own PostgreSQL test database. The replay checks verify the original recording bytes and the PostgreSQL ledger generation. The tests also cover the SQL guard, the calculator, the tools, the verifier and escalation, both integrators with deterministic scripts, the simulator and the evaluation. [Python CI configuration](.github/workflows/gate.yml) · [Archiving and restoring ledger files](docs/ledger-archives.md).
 
 ## Layout
 

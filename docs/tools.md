@@ -58,7 +58,7 @@ Each tool falls into one kind of integration: external web API, internal service
 | External web API | `get_reference_fx` | 5 s timeout, two retries with growing waits, cache by (source, date, pair), recorded responses in offline mode, source pinned to the ECB | the data comes from outside, can fail and changes by day; a failure becomes data (`UPSTREAM_UNAVAILABLE`) so the agent can reason about it |
 | Internal service | `get_ledger_record` | local read-only API (no write routes, tested with a 405), validated identifiers, one extra attempt | our own data, a stable contract, no quota cost; it is the way to read a record by id |
 | Serverless-style function (pure function with no state) | `calculate` | validated inputs, `Decimal`, no network, no side effects | the arithmetic cannot depend on a model; a pure function runs anywhere |
-| Database | `query_ledger` | SQL guard, `mode=ro` connection, row limit, time limit | flexible access through natural language needs all three layers of protection |
+| Database | `query_ledger` | SQL guard, `read-only` connection, row limit, time limit | flexible access through natural language needs all three layers of protection |
 | Vector store | `search_policies`, `recall_cases` | index loaded and never rebuilt by the agent, embedding check, retrieved text treated as data | search by meaning covers vocabulary the user does not repeat |
 | File of the repository | `extract_document` | the path is checked before the open, the file security, the license, the deterministic parser | the document is a source of a claim and never an authority, and the repository keeps no document of a visitor |
 
@@ -72,10 +72,10 @@ flowchart LR
   A --> F[get_reference_fx]
   A --> C[calculate]
   A --> M[recall_cases]
-  A --> D[extract_document]
-  Q -->|"validated SQL, mode=ro"| DB[(ledger.db)]
+  E[Standalone extraction] --> D[extract_document]
+  Q -->|"validated SQL, read-only"| DB[(Supabase PostgreSQL)]
   R -->|"HTTP, in process or by URL"| S[Internal ledger API]
-  S -->|"mode=ro"| DB
+  S -->|"read-only"| DB
   P --> V[(Policy index)]
   M --> K[(Case index)]
   F -->|"HTTPS, retries and cache"| W[External web API: Frankfurter, ECB]
@@ -95,7 +95,7 @@ The internal API (`ledgerlens/api/ledger_service.py`) is optional: without it, `
 
 ## 4. Text-to-query on structured data
 
-`query_ledger` follows the pattern: a natural-language question, the schema of the seven tables in the prompt, generated SQL, validation, execution and an answer with the rows. The guard applies these points: one statement, only `SELECT` or a union of `SELECT`s, allowed tables and functions, comments removed, the query wrapped with `LIMIT`, a read-only connection and a time limit. The internal tables (`events`, `projector_state`, `sqlite_*`) are off limits. Money values come back in minor units, and each `x_minor` column is followed by `x_major`, the same value in major units as text (`54931` and `"549.31"`), computed by code; the model does not convert, and any arithmetic goes through `calculate`.
+`query_ledger` follows the pattern: a natural-language question, the schema of the seven tables in the prompt, generated SQL, validation, execution and an answer with the rows. The guard applies these points: one statement, only `SELECT` or a union of `SELECT`s, allowed tables and functions, comments removed, the query wrapped with `LIMIT`, a read-only connection and a time limit. The internal tables (`events`, `projector_state`, `pg_catalog`) are off limits. Money values come back in minor units, and each `x_minor` column is followed by `x_major`, the same value in major units as text (`54931` and `"549.31"`), computed by code; the model does not convert, and any arithmetic goes through `calculate`.
 
 Example (scenario S01): "refunds for TX-2048" produces something like `SELECT id, requested_amount_minor, requested_currency, payout_amount_minor, payout_currency, status FROM refunds WHERE transaction_id = 'TX-2048'`, which the guard rewrites with `LIMIT` and runs.
 

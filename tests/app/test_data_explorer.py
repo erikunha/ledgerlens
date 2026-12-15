@@ -1,7 +1,6 @@
 """Exercise filtering and record inspection against the same scoped ledger the portal uses."""
 
 import json
-import sqlite3
 from contextlib import closing
 from datetime import date
 from pathlib import Path
@@ -10,22 +9,20 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from ledgerlens.api.accounts import scoped_ledger
-from ledgerlens.sim.config import SimConfig
-from ledgerlens.sim.pipeline import build_ledger
+from ledgerlens.classic_store import open_projection
+from ledgerlens.eval.dataset import build_sample_ledger
 
 
 @pytest.fixture(scope="module")
 def sample_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    base = tmp_path_factory.mktemp("explorer") / "sample.db"
-    build_ledger(SimConfig(source="sample"), base).conn.close()
-    return base
+    return build_sample_ledger(tmp_path_factory.mktemp("explorer") / "sample.ref.json")
 
 
 @pytest.fixture(scope="module")
 def explorer_page(sample_db: Path) -> str:
     folder = sample_db.parent
     base = sample_db
-    ledgers = {account: scoped_ledger(base, account, folder / f"{account}.db") for account in ("M-09", "C-0412")}
+    ledgers = {account: scoped_ledger(base, account, folder / f"{account}.ref.json") for account in ("M-09", "C-0412")}
     paths = {account: str(path) for account, path in ledgers.items()}
     return f"""
 from pathlib import Path
@@ -134,10 +131,14 @@ render_explorer(Path({str(sample_db)!r}), "sample", None, None, full_sample=True
 """).run()
     assert not page.exception
     dataset = _element(page.selectbox, "Record type")
-    with closing(sqlite3.connect(sample_db)) as conn:
-        table_names = {name for (name,) in conn.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+    with closing(open_projection(sample_db)) as conn:
+        table_names = {
+            name for (name,) in conn.execute(
+                "SELECT relname FROM pg_class WHERE relnamespace = pg_my_temp_schema() AND relkind = 'v'"
+            )
+        }
         identifiers = [row[0] for row in conn.execute("SELECT id FROM transactions ORDER BY created_at DESC, id")]
-    assert set(dataset.options) == table_names - {"sqlite_sequence", "events"}
+    assert set(dataset.options) == table_names - {"events"}
     assert any(f"{len(identifiers):,} matching rows" in item.value for item in page.caption)
     assert not any(element.label == "Ask about this record" for element in page.button)
     assert "card_fingerprint" in page.dataframe[0].value.columns
@@ -156,7 +157,8 @@ render_explorer(Path({str(sample_db)!r}), "sample", None, None, full_sample=True
     _element(page.selectbox, "Record type").select("projector_state").run()
     assert not page.date_input and not page.multiselect
     assert "last_event_id" in page.dataframe[0].value.columns
-    assert any("CREATE TABLE projector_state" in item.value for item in page.code)
+    assert "PostgreSQL schema" in [item.label for item in page.expander]
+    assert any("CREATE TABLE projector_state (name text, last_event_id bigint)" in item.value for item in page.code)
     _element(page.text_input, "Search by name").set_value("missing-projector").run()
     assert not page.dataframe
     assert "0 matching rows" in [item.value for item in page.caption]

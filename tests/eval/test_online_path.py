@@ -21,8 +21,10 @@ import pytest
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langsmith import Client, RunTree, tracing_context
+from langsmith.utils import get_env_var
 
-from ledgerlens.config import get_settings
+from ledgerlens.config import ConfigError, get_settings
 from ledgerlens.eval import run as eval_run
 from ledgerlens.eval.dataset import load_cases, load_verification_cases
 from ledgerlens.retrieval import build_policy_index, index_dir_for, load_policy_documents
@@ -66,7 +68,7 @@ class FakeClient:
 
     def list_examples(self, *, dataset_name: str) -> list[Any]:
         self.asked.append(dataset_name)
-        return self.verification_examples if dataset_name == eval_run.VERIFICATION_DATASET else self.examples
+        return self.verification_examples if dataset_name.endswith("-verification") else self.examples
 
 
 class FakeResults(list):
@@ -74,6 +76,7 @@ class FakeResults(list):
     url = "https://example.invalid/experiment"
 
 
+@tracing_context(enabled=False)
 def fake_evaluate(target, *, data, evaluators, **kwargs: Any) -> FakeResults:
     """Does what `evaluate` does: runs the target on each example, applies the evaluators, returns the rows."""
     results = FakeResults()
@@ -189,6 +192,153 @@ def test_the_langsmith_environment_is_set_for_the_run_and_restored(online_settin
     assert os.environ["LANGSMITH_TRACING"] == "false"  # the test's value, restored
 
 
+@pytest.mark.parametrize("args", [[], ["--verification-only"]])
+def test_online_export_requires_explicit_project(monkeypatch, capsys, args) -> None:
+    monkeypatch.setenv("LEDGERLENS_OFFLINE", "0")
+    monkeypatch.setenv("LANGSMITH_API_KEY", FAKE_KEY)
+    monkeypatch.setenv("LANGSMITH_PROJECT", "  ")
+    monkeypatch.setenv("LANGCHAIN_PROJECT", "ambient-project")
+    monkeypatch.setenv("LEDGERLENS_TRACE_PROJECT", "deployment-only")
+    attempted = []
+
+    def unexpected(*args, **kwargs):
+        attempted.append((args, kwargs))
+        raise AssertionError("attempted to export without a project")
+
+    monkeypatch.setattr("langsmith.Client", unexpected)
+    monkeypatch.setattr(eval_run, "run_online", unexpected)
+    assert eval_run.main(["--online", *args]) == 2
+    assert "LANGSMITH_PROJECT" in capsys.readouterr().err
+    assert attempted == []
+
+
+def test_probe_uses_the_explicit_project_and_workspace(monkeypatch, online_settings) -> None:
+    calls = []
+
+    class Client:
+        def __init__(self, **kwargs):
+            calls.append(kwargs)
+
+        def create_run(self, **kwargs):
+            calls.append(kwargs)
+
+    monkeypatch.setattr("langsmith.Client", Client)
+    settings = online_settings.model_copy(
+        update={"langsmith_project": "explicit-eval", "langsmith_workspace_id": "configured-workspace"}
+    )
+    assert eval_run.ingestion_refusal(settings) is None
+    assert calls[0] == {"api_key": FAKE_KEY, "workspace_id": "configured-workspace", "auto_batch_tracing": False}
+    assert calls[1]["project_name"] == "explicit-eval"
+
+
+def test_online_evaluation_names_resources_for_the_configured_project(
+    monkeypatch, online_settings, patched, tmp_path
+) -> None:
+    cases = load_cases()[:1]
+    (case,) = cases
+    generic_example = eval_run._example(case)
+    client = FakeClient([generic_example])
+    client_args = []
+    evaluation_args = []
+
+    def open_client(**kwargs):
+        client_args.append(kwargs)
+        return client
+
+    def evaluate(target, **kwargs):
+        evaluation_args.append(kwargs)
+        return fake_evaluate(target, **kwargs)
+
+    monkeypatch.setattr("langsmith.Client", open_client)
+    settings = online_settings.model_copy(
+        update={"langsmith_project": "explicit-eval", "langsmith_workspace_id": "configured-workspace"}
+    )
+    report = eval_run.run_online(
+        cases,
+        variants=("A",),
+        settings=settings,
+        evaluate_fn=evaluate,
+        work_dir=tmp_path / "w",
+        model=AnswerModel(),
+    )
+    assert client_args == [{"api_key": FAKE_KEY, "workspace_id": "configured-workspace"}]
+    assert client.asked == ["explicit-eval-eval", "explicit-eval-verification"]
+    assert client.updated["updates"][0]["id"] != generic_example.id
+    assert report["experiments"]["A"]["name"] == "explicit-eval-A-abc"
+    assert report["experiments"]["verification"]["name"] == "explicit-eval-verification-abc"
+    assert [kwargs.get("disable_evaluator_tracing") for kwargs in evaluation_args] == [True, True]
+
+
+@pytest.mark.parametrize("overrides", [{"langsmith_project": None}, {"offline": True}])
+def test_direct_online_export_cannot_bypass_destination_checks(
+    monkeypatch, online_settings, overrides
+) -> None:
+    from ledgerlens.config import ConfigError
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("attempted to create a client for a disabled export")
+
+    settings = online_settings.model_copy(update=overrides)
+    monkeypatch.setattr("langsmith.Client", unexpected)
+    with pytest.raises(ConfigError):
+        eval_run.run_online([], settings=settings, model=AnswerModel(), refusal=lambda _: None)
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["LANGSMITH_RUNS_ENDPOINTS", "LANGCHAIN_RUNS_ENDPOINTS", "context", "parent", "foreign-parent", "cached"],
+)
+@pytest.mark.parametrize("entry", ["experiment", "cli-verification", "verification"])
+def test_online_evaluation_rejects_inherited_replicas(monkeypatch, tmp_path, online_settings, capsys, source, entry):
+    replica_url = "https://foreign.invalid"
+    monkeypatch.delenv("LANGSMITH_RUNS_ENDPOINTS", raising=False)
+    monkeypatch.delenv("LANGCHAIN_RUNS_ENDPOINTS", raising=False)
+    get_env_var.cache_clear()
+    client = Client(api_url="https://approved.invalid", api_key=FAKE_KEY, auto_batch_tracing=False,
+                    profile_config_path=str(tmp_path / "absent.toml"))
+    replicas = None
+    parent = None
+    replica = {"api_url": replica_url, "project_name": "foreign"}
+    if source == "context":
+        replicas = [replica]
+    elif source == "parent":
+        parent = RunTree(name="external-parent", client=client, replicas=[replica])
+    elif source == "foreign-parent":
+        foreign_client = Client(api_url=replica["api_url"], api_key="synthetic-other-key", auto_batch_tracing=False,
+                                profile_config_path=str(tmp_path / "absent.toml"))
+        parent = RunTree(name="external-parent", client=foreign_client, replicas=[])
+    else:
+        variable = "LANGSMITH_RUNS_ENDPOINTS" if source == "cached" else source
+        monkeypatch.setenv(variable, json.dumps({replica_url: FAKE_KEY}))
+        if source == "cached":
+            assert get_env_var("RUNS_ENDPOINTS")
+            monkeypatch.delenv(variable)
+
+    def unexpected_request(*args, **kwargs):
+        pytest.fail("LangSmith SDK tried a request before validating the single destination")
+
+    monkeypatch.setattr(Client, "request_with_retries", unexpected_request)
+    monkeypatch.setattr(eval_run, "_langsmith_client", lambda *args, **kwargs: client)
+    monkeypatch.setattr(eval_run, "get_settings", lambda: online_settings)
+    monkeypatch.setattr(eval_run, "get_nli", lambda *args, **kwargs: StubNli())
+    try:
+        with tracing_context(replicas=replicas, parent=parent):
+            if entry == "cli-verification":
+                assert eval_run.main(["--online", "--verification-only", "--out", str(tmp_path)]) == 2
+                message = capsys.readouterr().err
+            else:
+                with pytest.raises(ConfigError) as exc:
+                    if entry == "experiment":
+                        eval_run.run_online([], settings=online_settings, model=AnswerModel())
+                    else:
+                        eval_run.evaluate_verification(StubNli(), client=client, upload=True, experiment_prefix="test")
+                message = str(exc.value)
+        assert "RUNS_ENDPOINTS" in message
+        assert replica_url not in message and FAKE_KEY not in message
+    finally:
+        get_env_var.cache_clear()
+
+
 def test_the_cost_comes_from_the_table_price_and_is_unknown_off_the_table() -> None:
     usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000}
     assert eval_run._price("openai:gpt-4.1-mini", usage) == pytest.approx(2.0)
@@ -237,6 +387,7 @@ def test_the_online_run_refuses_to_fall_back_to_the_stub_nli(
 ) -> None:
     monkeypatch.setattr(eval_run, "get_embeddings", lambda settings=None: eval_run.OfflineEmbeddings())
     monkeypatch.setattr(eval_run, "_online_model", lambda: AnswerModel())
+    monkeypatch.setattr(eval_run, "ingestion_refusal", lambda settings: None)
     _hide_transformers(monkeypatch)
     cases = load_cases()[:1]
     with pytest.raises(RuntimeError, match="verify"):

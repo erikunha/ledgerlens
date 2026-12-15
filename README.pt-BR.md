@@ -14,7 +14,30 @@ Um agente LangChain que investiga reclamações de pagamento. Ele consulta o led
 
 ![Tela Investigations com o reembolso de TX-2048, a pergunta sugerida e a atividade da conta de demonstração](docs/img/streamlit_hero.png)
 
+## Rodar na sua máquina
+
+Com o Docker em execução, instale o [uv](https://docs.astral.sh/uv/getting-started/installation/) e a [CLI do Supabase](https://supabase.com/docs/guides/local-development/cli/getting-started). Na raiz do repositório, rode:
+
+```bash
+bash scripts/start_demo.sh
+```
+
+Abra o endereço indicado no terminal. A primeira execução baixa as dependências do Python e as imagens dos contêineres. O aplicativo usa os dados que acompanham o projeto e dispensa conta na nuvem ou chave de modelo. Em **Investigations**, faça uma pergunta sobre um pagamento. Em **Recordings**, acompanhe uma execução gravada. Em **Case simulator**, explore alterações em uma cópia do razão.
+
+O portal abre por padrão em `http://127.0.0.1:55524`. A API do simulador usa a porta `8011` e o banco da demonstração usa a `55622`. Encerre o aplicativo com Ctrl+C. Rode o mesmo comando para reabri-lo com seus dados locais.
+
+Para desenvolver, instale as dependências de teste nas versões do projeto e confira os casos de exemplo:
+
+```bash
+uv sync --locked --extra dev --extra api --extra app
+.venv/bin/python -m pytest -q tests/multiagent/test_profile.py
+```
+
+O [guia multiagente](docs/multiagent-investigations.md) descreve a CLI, a revisão humana e os papéis de acesso ao PostgreSQL.
+
 ## Por que um agente
+
+O modo LangGraph reúne um investigador, um auditor independente e revisão com retomada pela CLI. Consulte o [guia do modo multiagente](docs/multiagent-investigations.md).
 
 Um analista de operações de pagamento recebe reclamações como "o reembolso voltou menor", "me cobraram duas vezes" ou "o chargeback não foi lançado". Para responder, ele combina quatro fontes: o ledger de transações, as políticas, uma taxa de câmbio de referência e uma aritmética que não pode dar errado. O caminho muda a cada caso:
 
@@ -34,7 +57,7 @@ Uma chain fixa ou executa todas as etapas todas as vezes, ou deixa casos de fora
   - `get_reference_fx`: taxas de câmbio de referência do BCE pela API Frankfurter;
   - `calculate`: uma calculadora construída sobre `Decimal`, de modo que os números nunca vêm do modelo;
   - `recall_cases`: memória de casos de longo prazo.
-- Mantém o histórico da sessão e recupera casos passados semelhantes por significado.
+- Mantém a conversa do portal clássico na memória da sessão. O AgentExecutor guarda o [histórico da conversa](docs/conversation-history.md) no PostgreSQL. Os agentes recuperam casos anteriores por significado.
 - Verifica as afirmações contra as evidências citadas. A demonstração usa verificações determinísticas. No modo OpenAI, um modelo verifica o texto. O avaliador de NLI também está disponível para avaliar a relação entre texto e evidência. O código confere valores, taxas e datas de câmbio.
 - Escala para revisão humana por regra: prazo de disputa perto de expirar, texto suspeito em um registro, fonte de taxa de câmbio fora do ar, afirmações sem evidência.
 - Retorna um `InvestigationResult`: a resposta, cada afirmação com sua evidência, um veredito por afirmação (`supported`, `contradicted`, `not_enough_evidence`), o que falta e se a revisão humana é necessária.
@@ -54,44 +77,44 @@ O roadmap deste repositório é o pacote de design importado em [`docs/design/`]
 
 ```mermaid
 flowchart TB
-  U["Analyst: CLI or Streamlit"] --> S["Session: thread_id with checkpointer"]
-  S --> T["Triage: intent, entities, plan (Pydantic)"]
-  T -->|"plan in context"| A["Integrator agent: create_agent or AgentExecutor"]
-  Q["Standalone question"] --> R{"Router: LLMRouterChain or LCEL equivalent"}
-  R -->|"policy question"| PC["Policy chain (RAG)"]
-  R -->|"investigation"| IC["Investigation chain"]
-  R -->|"other"| D["Default route"]
-  A --> TL["Tools"]
-  TL --> T1["query_ledger: text-to-SQL, read-only"]
-  TL --> T2["get_ledger_record: internal API"]
+  U["Analista: CLI ou Streamlit"] --> S["Sessão do analista"]
+  S --> T["Triagem: intenção, entidades, plano (Pydantic)"]
+  T -->|"plano no contexto"| A["Agente integrador<br/>create_agent: checkpoint<br/>AgentExecutor: histórico de mensagens no Supabase"]
+  Q["Pergunta avulsa"] --> R{"Roteador: LLMRouterChain ou equivalente LCEL"}
+  R -->|"pergunta de política"| PC["Prompt de política"]
+  R -->|"investigação"| IC["Chain de investigação"]
+  R -->|"outra"| D["Rota padrão"]
+  A --> TL["Ferramentas"]
+  TL --> T1["query_ledger: text-to-SQL, só leitura"]
+  TL --> T2["get_ledger_record: API interna"]
   TL --> T3["search_policies: FAISS"]
-  TL --> T4["get_reference_fx: Frankfurter, ECB"]
+  TL --> T4["get_reference_fx: Frankfurter, BCE"]
   TL --> T5["calculate: Decimal"]
-  TL --> T6["recall_cases: case memory"]
-  A --> V["Verifier: cited claims, numbers and coherence"]
-  V --> O["InvestigationResult with verdicts"]
-  O --> W["Write to case memory"]
+  TL --> T6["recall_cases: memória de casos"]
+  A --> V["Verificador: afirmações citadas, números e coerência"]
+  V --> O["InvestigationResult com vereditos"]
+  O --> W["Gravação na memória de casos"]
 ```
 
 Uma investigação, passo a passo:
 
 ```mermaid
 sequenceDiagram
-  participant An as Analyst
-  participant Tr as Triage
-  participant Ag as Agent
-  participant To as Tools
-  participant Ve as Verifier
-  An->>Tr: "the refund came back lower"
-  Tr->>Ag: plan: SQL, policy, exchange rate, calculation
-  Ag->>To: query_ledger, search_policies, get_reference_fx
-  To-->>Ag: rows, passages, rate (with evidence ids)
-  Ag->>To: calculate(difference)
-  Ag->>Ve: answer with claims
-  Ve-->>An: claims with verdicts and what is missing
+  participant An as Analista
+  participant Tr as Triagem
+  participant Ag as Agente
+  participant Fe as Ferramentas
+  participant Ve as Verificador
+  An->>Tr: "o reembolso veio menor"
+  Tr->>Ag: plano: SQL, política, câmbio, cálculo
+  Ag->>Fe: query_ledger, search_policies, get_reference_fx
+  Fe-->>Ag: linhas, trechos, taxa (com ids de evidência)
+  Ag->>Fe: calculate(diferença)
+  Ag->>Ve: resposta com afirmações
+  Ve-->>An: afirmações com veredito e o que falta
 ```
 
-O integrador vem em duas versões com as mesmas ferramentas, o mesmo prompt e o mesmo verificador: `create_agent` (LangChain 1.x, com checkpointer) e `AgentExecutor` com `RunnableWithMessageHistory` sobre um histórico em SQLite. As APIs legadas ficam ao lado das equivalentes atuais, para comparação ([ADR-010](docs/decisions/ADR-010-modern-integrator-legacy-as-demonstration.md)).
+O integrador vem em duas versões com as mesmas ferramentas, o mesmo prompt e o mesmo verificador: `create_agent` (LangChain 1.x, com checkpointer) e `AgentExecutor` com `RunnableWithMessageHistory` sobre um histórico no PostgreSQL do Supabase. As APIs legadas ficam ao lado das equivalentes atuais, para comparação ([ADR-010](docs/decisions/ADR-010-modern-integrator-legacy-as-demonstration.md)).
 
 Os detalhes estão em [`docs/architecture.md`](docs/architecture.md), [`docs/tools.md`](docs/tools.md) e nos [registros de decisão (ADRs)](docs/decisions/). A [auditoria de prontidão para 2027](docs/readiness-2027.md) examina doze áreas do sistema e diz o que cada um ainda precisa provar, com o arquivo e a linha por trás de cada afirmação.
 
@@ -113,16 +136,40 @@ Os eventos entram em uma tabela `events` append-only, e um projetor constrói as
 
 ### Offline, sem chaves
 
-Precisa de Python 3.12 e do [uv](https://docs.astral.sh/uv/).
+Instale Python 3.12, uv, Docker e a CLI do Supabase. Execute os comandos na raiz do repositório. [uv](https://docs.astral.sh/uv/) · [Desenvolvimento local com Supabase](https://supabase.com/docs/guides/local-development).
 
 ```bash
-uv sync --extra dev --extra app --extra api
+uv sync --extra dev --extra app --extra api --extra comparison --extra deployment
+supabase start
+supabase migration up --local
 export LEDGERLENS_OFFLINE=1
-uv run python -c 'from ledgerlens.eval.dataset import build_sample_ledger; build_sample_ledger("data/ledger.db")'
-bash scripts/gate.sh        # ruff and pytest, all offline
+export LEDGERLENS_DATABASE_URL='postgresql://postgres@127.0.0.1:55522/postgres'
+export PGPASSWORD=postgres
+uv run python -c 'from ledgerlens.eval.dataset import build_sample_ledger; build_sample_ledger("data/ledger.ref.json")'
+uv run python -m scripts.seed_recording_snapshots
+uv run python -m scripts.replay_store sync
 ```
 
 No modo offline, o chat segue um roteiro, o HTTP lê respostas gravadas e os dados vêm da amostra versionada. A busca de políticas e casos conta palavras em 64 posições de hash, sem baixar modelos. A busca online usa OpenAI por padrão. Para usar FastEmbed, defina `LEDGERLENS_EMBEDDINGS=fastembed` e construa o índice correspondente. O índice de políticas offline fica em `data/index/policies_offline/`. Para reconstruí-lo, execute `LEDGERLENS_OFFLINE=1 uv run python scripts/build_index.py`.
+
+## Razão e gravações no Supabase
+
+O simulador publica as nove tabelas de cada geração no PostgreSQL. O arquivo `data/ledger.ref.json` contém o identificador da geração. As consultas do agente abrem sete views de pagamentos para a conta selecionada. O PostgreSQL restringe a conexão à leitura. A API lê os eventos da mesma geração e entrega os webhooks em ordem de ingestão.
+
+Com as migrações aplicadas e `LEDGERLENS_DATABASE_URL` exportada para o projeto escolhido, execute os comandos a partir da raiz correspondente.
+
+```bash
+uv run python -c 'from ledgerlens.eval.dataset import build_sample_ledger; build_sample_ledger("data/ledger.ref.json")'
+uv run python -m scripts.seed_recording_snapshots
+uv run python -m scripts.replay_store sync
+uv run python -m scripts.replay_store play HASH_DO_MANIFESTO
+```
+
+O primeiro comando cria ou recupera a amostra. O segundo importa os dados sintéticos das gravações publicadas. O terceiro imprime o hash de cada manifesto. O último recupera o fluxo de eventos do banco. As gravações históricas conservam o hash dos bytes originais. As novas usam o hash da geração PostgreSQL.
+
+Antes de subir o Docker Compose, prepare o mesmo Supabase local. A API e o portal acessam a porta 55522 da máquina pelo host do Docker. Para selecionar outro projeto, configure `LEDGERLENS_COMPOSE_DATABASE_URL` com uma conexão acessível nos contêineres. O simulador guarda as revisões, os eventos e os recibos dos comandos no mesmo banco. Para usar um PostgreSQL dedicado, configure `LEDGERLENS_SANDBOX_DATABASE_URL` e prepare o esquema com `uv run python -m scripts.apply_sandbox_schema`.
+
+Para importar um histórico antigo em arquivos, pare os processos que gravam nele e preserve o diretório original. Execute `uv run python -m scripts.import_sandbox_branches --source data/runtime/sandbox`. O comando confere os registros antes de confirmar a transação. O perfil `legacy-sandbox` do Compose permite reabrir um volume PostgreSQL antigo.
 
 ### Aplicativo de demonstração (Streamlit)
 
@@ -136,7 +183,7 @@ uv run uvicorn app.server:portal --host 127.0.0.1 --port 8501
 
 ### Portal Streamlit
 
-Abra http://localhost:8501. Clique em **Use this question**, revise a pergunta e pressione **Send**. Abra **Explore data** para consultar a base de demonstração completa. O atalho de um pagamento abre os registros e eventos daquela conta. Abra o cálculo gravado para conferir as evidências. **Recordings** funciona sem chave. O indicador mostra se as respostas são simuladas ou usam sua chave. **Use my OpenAI key** abre o painel de configuração. **Project details** explica como o agente funciona e reúne os scores publicados, os dados da avaliação e os comprovantes. Para usar Case simulator e Live, inicie a API em outro terminal.
+Abra http://localhost:8501. Clique em **Use this question**, revise a pergunta e pressione **Send**. Abra **Explore data** para consultar a base de demonstração completa. O atalho de um pagamento abre os registros e eventos daquela conta. Abra o cálculo gravado para conferir as evidências. **Recordings** funciona sem chave. O indicador mostra se as respostas são simuladas ou usam sua chave. **Use my OpenAI key** abre o painel de configuração. **Project details** explica como o agente funciona e reúne os scores publicados, os dados da avaliação e os comprovantes. Para usar Case simulator e Live, abra outro terminal. Exporte `LEDGERLENS_DATABASE_URL` e `PGPASSWORD` com os mesmos valores da preparação e inicie a API.
 
 ```bash
 uv run ledgerlens-demo --port 8010
@@ -205,7 +252,7 @@ O relatório completo está em [`data/eval/report_online.md`](data/eval/report_o
 
 ## Testes e gate
 
-`bash scripts/gate.sh` executa `ruff check` e `pytest -q` com `LEDGERLENS_OFFLINE=1`. É o mesmo comando que o CI executa ([`.github/workflows/gate.yml`](.github/workflows/gate.yml)). Os testes cobrem a guarda de SQL, a calculadora, as ferramentas, o verificador e o escalonamento, os dois integradores com scripts determinísticos, o simulador e a avaliação. O CI gera `data/ledger.db` a partir da amostra versionada antes de executar o gate.
+`bash scripts/gate.sh` executa `ruff check` e `pytest -q` com `LEDGERLENS_OFFLINE=1`. É o mesmo comando que o CI executa ([`.github/workflows/gate.yml`](.github/workflows/gate.yml)). Os testes cobrem a guarda de SQL, a calculadora, as ferramentas, o verificador e o escalonamento, os dois integradores com scripts determinísticos, o simulador e a avaliação. Prepare o Supabase e as gravações conforme o [início rápido](#offline-sem-chaves). Rode o gate no mesmo terminal. O CI prepara seu próprio banco de teste.
 
 ## Estrutura
 

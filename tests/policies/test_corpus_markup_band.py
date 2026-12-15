@@ -14,15 +14,15 @@ Everything here runs offline, with no key and with no network.
 from __future__ import annotations
 
 import re
-import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+from ledgerlens.classic_store import open_projection
 from ledgerlens.sim.fx import FxTable
 
 ROOT = Path(__file__).resolve().parents[2]
-LEDGER = ROOT / "data" / "ledger.db"
+LEDGER = ROOT / "data" / "ledger.ref.json"
 POLICY = ROOT / "data" / "policies" / "fx-reference-rates.md"
 
 
@@ -70,8 +70,7 @@ def _implied_markups() -> list[tuple[str, Decimal]]:
         if "implied_markup_pct" in truth and Decimal(str(truth["implied_markup_pct"])) > Decimal("3.0"):
             planted.update(truth.get("refund_ids", []))
             planted.update(scenario.get("ids", {}).get("refund_ids", []))
-    conn = sqlite3.connect(LEDGER)
-    conn.row_factory = sqlite3.Row
+    conn = open_projection(LEDGER, named=True)
     fx = FxTable.from_file()
     try:
         rows = conn.execute(

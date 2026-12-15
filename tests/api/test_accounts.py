@@ -8,10 +8,10 @@ the agent's model writes cannot read another customer's records; (c) the source 
 from __future__ import annotations
 
 import hashlib
-import sqlite3
 from pathlib import Path
 
 import pytest
+from psycopg import errors
 
 pytest.importorskip("fastapi")
 
@@ -22,21 +22,20 @@ from ledgerlens.api.accounts import (  # noqa: E402
     load_accounts,
     scoped_ledger,
 )
+from ledgerlens.classic_store import open_projection  # noqa: E402
+from ledgerlens.eval.dataset import build_sample_ledger  # noqa: E402
 from ledgerlens.offline import ScriptedChatModel  # noqa: E402
-from ledgerlens.sim.config import SimConfig  # noqa: E402
-from ledgerlens.sim.pipeline import build_ledger  # noqa: E402
 from ledgerlens.tools.sql import build_query_ledger_tool  # noqa: E402
 
 
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    path = tmp_path_factory.mktemp("ledger") / "ledger.db"
-    build_ledger(SimConfig(source="sample"), path).conn.close()
-    return path
+    path = tmp_path_factory.mktemp("ledger") / "ledger.ref.json"
+    return build_sample_ledger(path)
 
 
 def _ids(db: Path, sql: str) -> set[str]:
-    with sqlite3.connect(db) as conn:
+    with open_projection(db) as conn:
         return {row[0] for row in conn.execute(sql)}
 
 
@@ -108,7 +107,7 @@ def test_the_profile_is_the_account_row(ledger_db: Path) -> None:
 
 def test_a_customer_copy_holds_only_that_customer(ledger_db: Path, tmp_path: Path) -> None:
     before = hashlib.sha256(ledger_db.read_bytes()).hexdigest()
-    db = scoped_ledger(ledger_db, "C-0733", tmp_path / "c.db")
+    db = scoped_ledger(ledger_db, "C-0733", tmp_path / "customer.ref.json")
     assert hashlib.sha256(ledger_db.read_bytes()).hexdigest() == before  # the source is untouched
     assert _ids(db, "SELECT DISTINCT customer_id FROM transactions") == {"C-0733"}
     assert _ids(db, "SELECT id FROM customers") == {"C-0733"}
@@ -122,7 +121,7 @@ def test_a_customer_copy_holds_only_that_customer(ledger_db: Path, tmp_path: Pat
 
 
 def test_a_merchant_copy_holds_its_payments_customers_and_payouts(ledger_db: Path, tmp_path: Path) -> None:
-    db = scoped_ledger(ledger_db, "M-03", tmp_path / "m.db")
+    db = scoped_ledger(ledger_db, "M-03", tmp_path / "merchant.ref.json")
     assert _ids(db, "SELECT DISTINCT merchant_id FROM transactions") == {"M-03"}
     assert _ids(db, "SELECT DISTINCT merchant_id FROM settlements") == {"M-03"}
     assert "ST-0044" in _ids(db, "SELECT id FROM settlements")
@@ -131,15 +130,15 @@ def test_a_merchant_copy_holds_its_payments_customers_and_payouts(ledger_db: Pat
 
 
 def test_the_copy_keeps_the_events_append_only(ledger_db: Path, tmp_path: Path) -> None:
-    db = scoped_ledger(ledger_db, "C-0412", tmp_path / "c.db")
-    with sqlite3.connect(db) as conn, pytest.raises(sqlite3.IntegrityError, match="append-only"):
+    db = scoped_ledger(ledger_db, "C-0412", tmp_path / "customer.ref.json")
+    with open_projection(db, writable=True) as conn, pytest.raises(errors.RaiseException, match="append-only"):
         conn.execute("DELETE FROM events")
 
 
 def test_a_query_over_the_copy_cannot_read_another_customer(ledger_db: Path, tmp_path: Path) -> None:
     """The model writes SQL with no filter at all, as a careless or manipulated model would: only the account's
     rows come back."""
-    db = scoped_ledger(ledger_db, "C-0412", tmp_path / "c.db")
+    db = scoped_ledger(ledger_db, "C-0412", tmp_path / "customer.ref.json")
     sql = "SELECT t.id, t.customer_id, c.display_name FROM transactions t JOIN customers c ON c.id = t.customer_id"
     tool = build_query_ledger_tool(ScriptedChatModel(script=[sql]), db_path=db)
     out = tool.invoke({"question": "every transaction of every customer"})

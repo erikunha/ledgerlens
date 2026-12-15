@@ -19,12 +19,11 @@ import pytest
 from ledgerlens.agents.executor_integrator import build_executor_integrator, investigate_with_executor
 from ledgerlens.agents.integrator import Integrator, build_integrator, investigate
 from ledgerlens.embeddings import OfflineEmbeddings
+from ledgerlens.eval.dataset import build_sample_ledger
 from ledgerlens.memory.long_term import CaseMemory
 from ledgerlens.offline import ScriptedChatModel, text_message, tool_call_message
 from ledgerlens.retrieval import build_policy_index, index_dir_for, load_policy_documents
 from ledgerlens.schemas import Claim, Coherence, Entities, Evidence, InvestigationResult, PlanStep, Triage, Verdict
-from ledgerlens.sim.config import SimConfig
-from ledgerlens.sim.pipeline import build_ledger
 from ledgerlens.tools.fx import FxClient
 from ledgerlens.verify.nli import StubNli
 from tests.tools import test_policies as base
@@ -39,8 +38,8 @@ FX_SQL = "SELECT kind, applied_rate, applied_at FROM fx_applied WHERE transactio
 
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    path = tmp_path_factory.mktemp("ledger") / "ledger.db"
-    build_ledger(SimConfig(source="sample"), path).conn.close()
+    path = tmp_path_factory.mktemp("ledger") / "ledger.ref.json"
+    build_sample_ledger(path)
     return path
 
 

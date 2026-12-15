@@ -6,24 +6,23 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from ledgerlens.api.ledger_service import open_ledger
+from ledgerlens.classic_store import open_ledger
+from ledgerlens.ledger import CHARGEBACKS as CHARGEBACKS
+from ledgerlens.ledger import CUSTOMERS as CUSTOMERS
+from ledgerlens.ledger import EVENTS as EVENTS
+from ledgerlens.ledger import FX as FX
+from ledgerlens.ledger import MERCHANTS as MERCHANTS
+from ledgerlens.ledger import PROJECTOR_STATE as PROJECTOR_STATE
+from ledgerlens.ledger import REFUNDS as REFUNDS
+from ledgerlens.ledger import SETTLEMENTS as SETTLEMENTS
+from ledgerlens.ledger import TRANSACTIONS as TRANSACTIONS
 
-TRANSACTIONS = "transactions"
-REFUNDS = "refunds"
-CHARGEBACKS = "chargebacks"
-FX = "fx_applied"
-SETTLEMENTS = "settlements"
-EVENTS = "events"
-CUSTOMERS = "customers"
-MERCHANTS = "merchants"
-PROJECTOR_STATE = "projector_state"
-
-_BY_TRANSACTION = "transaction_id = :payment_id"
+_BY_TRANSACTION = "transaction_id = %(payment_id)s"
 _PAYMENT_EVENTS = """
 aggregate_id IN (
-    SELECT id FROM transactions WHERE id = :payment_id
-    UNION ALL SELECT id FROM refunds WHERE transaction_id = :payment_id
-    UNION ALL SELECT id FROM chargebacks WHERE transaction_id = :payment_id
+    SELECT id FROM transactions WHERE id = %(payment_id)s
+    UNION ALL SELECT id FROM refunds WHERE transaction_id = %(payment_id)s
+    UNION ALL SELECT id FROM chargebacks WHERE transaction_id = %(payment_id)s
 )
 """
 
@@ -33,7 +32,7 @@ _DATASETS: dict[str, tuple[str, str, str | None]] = {
         "SELECT id, merchant_id, customer_id, amount_minor, currency, method, card_brand, status, "
         "created_at, captured_at FROM transactions",
         "created_at DESC, id",
-        "id = :payment_id",
+        "id = %(payment_id)s",
     ),
     REFUNDS: (
         "SELECT id, transaction_id, requested_amount_minor, requested_currency, payout_amount_minor, "
@@ -61,7 +60,7 @@ _DATASETS: dict[str, tuple[str, str, str | None]] = {
     ),
     EVENTS: (
         "SELECT event_id, occurred_at, type, aggregate_type, aggregate_id, "
-        "json_remove(payload, '$.card_fingerprint', '$.source_ref') AS payload FROM events",
+        "(payload::jsonb - 'card_fingerprint' - 'source_ref')::text AS payload FROM events",
         "occurred_at, event_id",
         _PAYMENT_EVENTS,
     ),
@@ -74,7 +73,7 @@ _SAMPLE_DATASETS = {
         "SELECT id, merchant_id, customer_id, amount_minor, currency, method, card_brand, card_fingerprint, "
         "status, created_at, captured_at, origin, source_ref FROM transactions",
         "created_at DESC, id",
-        "id = :payment_id",
+        "id = %(payment_id)s",
     ),
     EVENTS: (
         "SELECT event_id, event_uid, occurred_at, type, aggregate_type, aggregate_id, payload, origin, ingested_at "
@@ -85,13 +84,13 @@ _SAMPLE_DATASETS = {
     CUSTOMERS: (
         "SELECT id, display_name, country, billing_currency, created_at FROM customers",
         "id",
-        "id IN (SELECT customer_id FROM transactions WHERE id = :payment_id)",
+        "id IN (SELECT customer_id FROM transactions WHERE id = %(payment_id)s)",
     ),
     MERCHANTS: (
         "SELECT id, name, country, category, settlement_currency, fx_plan, refund_window_days, onboarded_at "
         "FROM merchants",
         "id",
-        "id IN (SELECT merchant_id FROM transactions WHERE id = :payment_id)",
+        "id IN (SELECT merchant_id FROM transactions WHERE id = %(payment_id)s)",
     ),
     PROJECTOR_STATE: ("SELECT name, last_event_id FROM projector_state", "name", None),
 }
@@ -119,8 +118,10 @@ def explore_rows(
 
 
 def explore_schema(path: Path | str, dataset: str) -> str:
-    """Read the SQLite table definition for an allowlisted sample table."""
+    """Describe the columns exposed by this generation, including historical versions."""
     if dataset not in _SAMPLE_DATASETS:
         raise ValueError(f"Unknown explorer dataset: {dataset}")
     with closing(open_ledger(path)) as conn:
-        return conn.execute("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?", (dataset,)).fetchone()[0]
+        columns = conn.execute(f"SELECT * FROM {dataset} LIMIT 0").description
+        fields = ", ".join(f"{c.name} {conn.adapters.types[c.type_code].regtype}" for c in columns)
+        return f"CREATE TABLE {dataset} ({fields});"

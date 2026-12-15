@@ -33,6 +33,8 @@ file, one store of the branches and one branch layer over the resolver of the ba
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -55,7 +57,14 @@ from pydantic import ValidationError  # noqa: E402
 from ledgerlens.agents.routing import LIVE_SLOTS  # noqa: E402
 from ledgerlens.api import byok as byok_api  # noqa: E402
 from ledgerlens.api.byok import LiveRunRequest, RunLimits, create_app  # noqa: E402
-from ledgerlens.api.live_run import LiveRunCoordinator, LiveRunPlan, ModelCaller  # noqa: E402
+from ledgerlens.api.live_run import (  # noqa: E402
+    CANCELLED,
+    RUNNING,
+    LiveRunCoordinator,
+    LiveRunPlan,
+    LiveRunResult,
+    ModelCaller,
+)
 from ledgerlens.api.sandbox import SESSION_COOKIE, ContractError  # noqa: E402
 from ledgerlens.byok.adapter import (  # noqa: E402
     ENDPOINT_LINK_LOCAL,
@@ -66,12 +75,11 @@ from ledgerlens.byok.adapter import (  # noqa: E402
 )
 from ledgerlens.byok.registry import ModelNotAllowed, ModelProfile, Pricing, ProviderRegistry  # noqa: E402
 from ledgerlens.byok.vault import DEFAULT_TTL_SECONDS, CredentialHandle, CredentialVault  # noqa: E402
-from ledgerlens.config import Settings  # noqa: E402
 from ledgerlens.run_context import RunBudget  # noqa: E402
 from ledgerlens.sandbox.branch import BranchLayer  # noqa: E402
-from ledgerlens.sandbox.factory import build_branch_store  # noqa: E402
 from ledgerlens.sandbox.session import SessionIssuer  # noqa: E402
 from ledgerlens.sandbox.snapshot import BaseResolver  # noqa: E402
+from ledgerlens.sandbox.store import FileBranchStore  # noqa: E402
 
 # The marker of the credential of the visitor: a shape that no known pattern of the repository matches, so only the
 # vault and the adapter of the run can scrub it.
@@ -203,12 +211,10 @@ def branch_layer(tmp_path_factory: pytest.TempPathFactory) -> BranchLayer:
     holds the resolver of the base, which builds the base of a scenario once and keeps it. A layer per test would
     build the same base again and again for nothing (ADR-038).
 
-    Why the store comes from the factory: the factory is what turns the configuration into a store, and the tests
-    use the file backed one, in a temporary folder, so the suite never touches the database of the machine (ADR-020).
+    The test supplies its own branch store in a temporary folder to isolate its branches from the deployment.
     """
     root = tmp_path_factory.mktemp("sandbox")
-    settings = Settings(runtime_dir=root / "runtime")
-    return BranchLayer(build_branch_store(settings), BaseResolver(root / "bases"))
+    return BranchLayer(FileBranchStore(root / "branches"), BaseResolver(root / "bases"))
 
 
 def _the_branch_of(layer: BranchLayer, session_id: str) -> str:
@@ -602,6 +608,72 @@ def test_the_state_of_a_run_carries_its_route_and_the_decisions(client: TestClie
     assert set(state["decisions"]) == set(LIVE_SLOTS)
     assert state["decisions"]["agent"]["chosen_model"] == MODEL_ID
     assert "model_profile_id" not in state
+
+
+def test_the_state_route_reads_one_snapshot_during_cancellation(
+    online: None,
+    vault: CredentialVault,
+    issuer: SessionIssuer,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entered_case = threading.Event()
+    finish_case = threading.Event()
+
+    def case(_caller: ModelCaller, _plan: LiveRunPlan) -> str:
+        entered_case.set()
+        finish_case.wait()
+        return FINAL_ANSWER
+
+    registry = _registry()
+    coordinator = LiveRunCoordinator(
+        registry=registry, vault=vault, adapter_factory=lambda _provider, _key: _adapter(), executor=case
+    )
+    read_result = coordinator.result
+
+    def cancel_between_reads(run_id: str) -> LiveRunResult | None:
+        result = read_result(run_id)
+        assert coordinator.cancel(run_id)
+        finish_case.set()
+        assert coordinator.wait(run_id) is not None
+        return result
+
+    app = create_app(
+        vault=vault, registry=registry, session_issuer=issuer, coordinator=coordinator, runtime_dir=tmp_path
+    )
+    with TestClient(app) as client:
+        session_id = client.post("/v1/sessions").json()["id"]
+        plan = LiveRunPlan(
+            run_id="run-snapshot",
+            session_id=session_id,
+            credential_handle=_credential(client),
+            question="What happened to TX-2048?",
+            budget=RunBudget(),
+            account_id=ACCOUNT_ID,
+            scenario_id=SCENARIO_ID,
+            variant="B",
+        )
+        coordinator.start(plan)
+        try:
+            assert entered_case.wait(5)
+            with monkeypatch.context() as during_read:
+                during_read.setattr(coordinator, "result", cancel_between_reads)
+                response = client.get(f"/v1/live-runs/{plan.run_id}")
+            assert response.status_code == 200
+            state = response.json()
+            assert state["status"] == RUNNING
+            assert state["answer"] == ""
+            assert state["error"] is None
+            assert state["cancel_requested"] is False
+            assert coordinator.cancel(plan.run_id)
+        finally:
+            finish_case.set()
+            coordinator.wait(plan.run_id)
+
+        terminal = client.get(f"/v1/live-runs/{plan.run_id}").json()
+        assert terminal["status"] == CANCELLED
+        assert terminal["error"]
+        assert terminal["cancel_requested"] is True
 
 
 def test_the_run_route_never_accepts_a_raw_key(client: TestClient) -> None:
@@ -1027,7 +1099,6 @@ def test_the_sandbox_drops_the_credentials_of_the_session_that_ends(
     """
     from ledgerlens.api.sandbox import create_app as create_sandbox_app
     from ledgerlens.sandbox.snapshot import BaseResolver
-    from ledgerlens.sandbox.store import FileBranchStore
 
     _credential(client)
     assert len(vault) == 1
@@ -1052,7 +1123,6 @@ def test_the_sandbox_refuses_the_cookie_of_a_live_mode_with_a_issuer_of_its_own(
     """ADR-035: the two facades share the session when they are given the same issuer, and not by accident."""
     from ledgerlens.api.sandbox import create_app as create_sandbox_app
     from ledgerlens.sandbox.snapshot import BaseResolver
-    from ledgerlens.sandbox.store import FileBranchStore
 
     _credential(client)
     sandbox = create_sandbox_app(
@@ -1070,6 +1140,42 @@ def test_the_sandbox_refuses_the_cookie_of_a_live_mode_with_a_issuer_of_its_own(
 
 
 # --- the contract of the request ----------------------------------------------------------------------
+
+
+def test_the_run_request_schema_loads_without_the_specs_tree(tmp_path: Path) -> None:
+    """The distributed package validates live requests without the specification files."""
+    api = Path(byok_api.__file__).resolve().parent
+    package = api.parent
+    checkout = package.parent
+    shutil.copytree(package, tmp_path / package.name, ignore=shutil.ignore_patterns("__pycache__"))
+    load_schema = """
+import json
+from pathlib import Path
+
+from ledgerlens.api import byok
+
+assert Path(byok.__file__).resolve().is_relative_to(Path.cwd())
+print(json.dumps(byok._validator_of_the_request().schema))
+"""
+    loaded = subprocess.run(
+        [sys.executable, "-c", load_schema],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert loaded.returncode == 0, loaded.stderr
+    schema = json.loads(loaded.stdout)
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    body = _valid_body()
+    body["limits"] = {**cast(dict[str, object], body["limits"]), "max_estimated_usd": "0.25"}
+    assert validator.is_valid(body)
+    assert not validator.is_valid({**body, "model_profile_id": PROFILE_ID})
+
+    original = checkout / "specs" / "003-r3-bring-your-own-key" / "contracts" / "live-run-request.schema.json"
+    if original.is_file():
+        assert byok_api.RUN_REQUEST_SCHEMA_PATH.read_bytes() == original.read_bytes()
 
 
 def test_the_run_route_refuses_the_mode_of_the_sandbox(client: TestClient) -> None:

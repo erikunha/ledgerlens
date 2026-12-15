@@ -56,13 +56,15 @@ from __future__ import annotations
 import json
 import logging
 import re
-import sqlite3
 from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
 from typing import Any
 
+import psycopg
+
+from ledgerlens.classic_store import open_projection
 from ledgerlens.config import get_settings
 from ledgerlens.policy_limits import (
     FX_MARKUP_LIMIT_PCT,
@@ -170,16 +172,16 @@ def _select(table: str, columns: str, ids: list[str], ledger_db: Path | str | No
     path = Path(ledger_db) if ledger_db is not None else get_settings().ledger_db
     if not ids or not path.is_file():
         return []
-    marks = ", ".join("?" for _ in ids)
+    marks = ", ".join("%s" for _ in ids)
     try:
-        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+        conn = open_projection(path)
         try:
             found = conn.execute(f"SELECT {columns} FROM {table} WHERE id IN ({marks})", ids)
             names = [d[0] for d in found.description]
             return [dict(zip(names, row, strict=True)) for row in found.fetchall()]
         finally:
             conn.close()
-    except sqlite3.Error as exc:
+    except psycopg.Error as exc:
         log.warning("could not read %s %s from the ledger: %s", table, ids, exc)
         return []
 
@@ -332,14 +334,14 @@ def _ledger_query(sql: str, params: Sequence[Any], ledger_db: Path | str | None)
     if not path.is_file():
         return []
     try:
-        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+        conn = open_projection(path)
         try:
             found = conn.execute(sql, params)
             names = [d[0] for d in found.description]
             return [dict(zip(names, row, strict=True)) for row in found.fetchall()]
         finally:
             conn.close()
-    except sqlite3.Error as exc:
+    except psycopg.Error as exc:
         log.warning("could not read the FX rows of the ledger: %s", exc)
         return []
 
@@ -352,7 +354,7 @@ def _refund_conversions(transactions: Sequence[str], ledger_db: Path | str | Non
     """
     if not transactions:
         return []
-    marks = ", ".join("?" for _ in transactions)
+    marks = ", ".join("%s" for _ in transactions)
     return _ledger_query(
         "SELECT transaction_id, refund_id, from_currency, to_currency, applied_rate, applied_at FROM fx_applied "
         f"WHERE kind = 'refund' AND transaction_id IN ({marks})",
@@ -365,7 +367,7 @@ def _plans_of(transactions: Sequence[str], ledger_db: Path | str | None) -> dict
     """The merchant and the FX plan of each transaction, read from the ledger."""
     if not transactions:
         return {}
-    marks = ", ".join("?" for _ in transactions)
+    marks = ", ".join("%s" for _ in transactions)
     rows = _ledger_query(
         "SELECT t.id AS transaction_id, t.merchant_id, m.fx_plan FROM transactions t "
         "JOIN merchants m ON m.id = t.merchant_id "

@@ -3,7 +3,7 @@
     ledgerlens-sim --days 90 --seed 42 --scenarios all
 
 The same seed, source and options always give the same database hash and the same manifest bytes.
-Nothing here uses the network. The run prints which source it used.
+The run publishes the projection to the configured PostgreSQL database and prints which source it used.
 """
 
 from __future__ import annotations
@@ -14,6 +14,8 @@ import sys
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
+
+from psycopg import Error as PostgresError
 
 from ledgerlens.sim.config import (
     DATA,
@@ -27,7 +29,7 @@ from ledgerlens.sim.fx import FxUnavailable
 from ledgerlens.sim.pipeline import SourceUnavailable, build_ledger, write_manifest
 from ledgerlens.sim.sources.sample import write_sample
 
-DEFAULT_DB = DATA / "ledger.db"
+DEFAULT_DB = DATA / "ledger.ref.json"
 DEFAULT_MANIFEST = DATA / "scenarios.json"
 DEFAULT_LOCK = DATA / "sources.lock.json"
 
@@ -41,14 +43,16 @@ def _scenarios(text: str) -> tuple[str, ...]:
     wanted = tuple(part.strip().upper() for part in text.split(",") if part.strip())
     unknown = [item for item in wanted if item not in SCENARIO_IDS]
     if unknown:
-        raise argparse.ArgumentTypeError(f"unknown scenario(s): {', '.join(unknown)} (use all, none or S01 to S13)")
+        raise argparse.ArgumentTypeError(
+            f"unknown scenario(s): {', '.join(unknown)} (use all, none or S01 to {SCENARIO_IDS[-1]})"
+        )
     return tuple(sorted(set(wanted)))
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ledgerlens-sim",
-        description="Build data/ledger.db and data/scenarios.json from public data, the sample or a seeded generator.",
+        description="Publish a ledger projection in PostgreSQL and write its reference and scenario manifest.",
     )
     parser.add_argument(
         "--days", type=int, default=90, help="days of the source to use, counted back from its last day"
@@ -61,7 +65,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-transactions", type=int, default=DEFAULT_MAX_TRANSACTIONS)
     parser.add_argument("--end", type=date.fromisoformat, default=DEFAULT_END, help="last simulated day (YYYY-MM-DD)")
     parser.add_argument(
-        "--db", type=Path, default=DEFAULT_DB, help="SQLite file to create (an existing one is replaced)"
+        "--db", type=Path, default=DEFAULT_DB, help="path for the JSON reference to the published ledger"
     )
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--raw", type=Path, default=None, help="Online Retail II file (zip, xlsx or csv)")
@@ -127,6 +131,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"error: {error}. The recorded exchange-rate series does not cover the window; "
             "use fewer --days or run scripts/record_fixtures.py with a wider --start.",
             file=sys.stderr,
+        )
+        return 1
+
+    except PostgresError:
+        print(
+            "error: could not publish the ledger in PostgreSQL. Check the database URL and migrations.", file=sys.stderr
         )
         return 1
 

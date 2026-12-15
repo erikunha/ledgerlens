@@ -914,46 +914,49 @@ class LiveRunCoordinator:
         gives none gets the case this coordinator was built with. The coordinator is never rewritten, so the
         coordinator of the caller keeps the case it was built with (ADR-038).
 
-        Why the file of the ledger goes away when the run never starts: a run that never starts has no thread and
-        no end, and the rows of a visitor may not stay on the disk of the server for a run that never happened
-        (ADR-038).
+        The coordinator owns admission, including disposal of any ledger the worker does not use.
         """
-        if offline():
-            # The run never starts, so the file of the ledger of the run goes away with it (ADR-038).
-            remove_the_ledger_of_the_run(plan.ledger)
-            raise LiveModeOffline(
-                "the live mode is off because the product runs offline (LEDGERLENS_OFFLINE=1); "
-                "the replay and the sandbox keep working exactly as before"
-            )
-        try:
-            if plan.route is None:
-                route = resolve_live_route(
-                    self._registry, variant=plan.variant, case_id=plan.run_id, budget=plan.budget
-                )
-            else:
-                route = plan.route
-                validate_live_route(self._registry, route, variant=plan.variant)
-        except ByokError:
-            # The run never starts, so the file of the ledger of the run goes away with it (ADR-038).
-            remove_the_ledger_of_the_run(plan.ledger)
-            raise
         with self.session_lock(plan.session_id), self._lock:
             existing = self._runs.get(plan.run_id)
-            if existing is not None:
-                if existing.route != route:
-                    # This run never starts, and the file of the ledger of the request goes away with it (ADR-038).
-                    remove_the_ledger_of_the_run(plan.ledger)
-                    raise RouteChanged(
-                        f"the run '{plan.run_id}' runs the route {dict(existing.route.slots)}, and the route of a run "
-                        "may not change: start a new run with a new run identifier"
+            active_ledger = None if existing is None else existing.plan.ledger
+            discard_ledger = plan.ledger is not None and (
+                active_ledger is None or active_ledger.path != plan.ledger.path
+            )
+            try:
+                if offline():
+                    raise LiveModeOffline(
+                        "the live mode is off because the product runs offline (LEDGERLENS_OFFLINE=1); "
+                        "the replay and the sandbox keep working exactly as before"
                     )
-                return existing.result
-            run = _Run(plan=plan, route=route, case=case if case is not None else self._executor)
-            self._runs[plan.run_id] = run
-        thread = threading.Thread(target=self._execute, args=(run,), name="ledgerlens-live-run", daemon=True)
-        run.thread = thread
-        thread.start()
-        return None
+                if plan.route is None:
+                    route = resolve_live_route(
+                        self._registry, variant=plan.variant, case_id=plan.run_id, budget=plan.budget
+                    )
+                else:
+                    route = plan.route
+                    validate_live_route(self._registry, route, variant=plan.variant)
+                if existing is not None:
+                    if existing.route != route:
+                        raise RouteChanged(
+                            f"the run '{plan.run_id}' runs the route {dict(existing.route.slots)}, and the route of "
+                            "a run may not change: start a new run with a new run identifier"
+                        )
+                    return existing.result
+                run = _Run(plan=plan, route=route, case=case if case is not None else self._executor)
+                run.thread = threading.Thread(
+                    target=self._execute, args=(run,), name="ledgerlens-live-run", daemon=True
+                )
+                self._runs[plan.run_id] = run
+                try:
+                    run.thread.start()
+                except BaseException:
+                    del self._runs[plan.run_id]
+                    raise
+                discard_ledger = False
+                return None
+            finally:
+                if discard_ledger:
+                    remove_the_ledger_of_the_run(plan.ledger)
 
     def wait(self, run_id: str, timeout: float = 10.0) -> LiveRunResult | None:
         """Waits for the end of a run and answers what it left behind, or None when it did not end in time."""
@@ -975,6 +978,14 @@ class LiveRunCoordinator:
         with self._lock:
             run = self._runs.get(run_id)
         return run.status if run is not None else None
+
+    def state(self, run_id: str) -> tuple[str | None, LiveRunResult | None, bool]:
+        """Read the status, result and cancellation request at the same point in the run."""
+        with self._lock:
+            run = self._runs.get(run_id)
+            if run is None:
+                return None, None, False
+            return run.status, run.result, run.cancel.is_set()
 
     def session_of(self, run_id: str) -> str | None:
         """The session that owns a run, or None when there is no such run.
@@ -1006,16 +1017,15 @@ class LiveRunCoordinator:
         """
         with self._lock:
             run = self._runs.get(run_id)
-        if run is None:
-            return False
-        if run.status != RUNNING:
-            return False
-        run.cancel.set()
-        # The run is stopping, and the interface has to be able to say so before the run is over.
-        run.status = CANCELLING
-        if run.caller is not None and run.caller.in_flight:
-            run.best_effort = True
-        return True
+            if run is None or run.status != RUNNING:
+                return False
+            run.cancel.set()
+            # The run is stopping, and the interface has to be able to say so before the run is over.
+            run.status = CANCELLING
+            caller = run.caller
+            if caller is not None and caller.in_flight:
+                run.best_effort = True
+            return True
 
     def events(self, run_id: str, after_seq: int = 0, limit: int = 100) -> list[TraceEvent]:
         """The events of the trace of a run, after the given number."""
@@ -1028,11 +1038,21 @@ class LiveRunCoordinator:
         try:
             self._run_the_case(run)
         finally:
-            if run.result is None:
-                # The run failed in a way that left no answer at all. The status says so, because a run that never
-                # ends is a run the visitor waits for forever (FR-020).
-                run.status = FAILED
-            run.done.set()
+            try:
+                # The coordinator releases both the secret holder and the credential-owning adapter.
+                if run.secret is not None:
+                    run.secret.wipe()
+                run.secret = None
+                run.caller = None
+                ledger = run.plan.ledger
+                run.plan = replace(run.plan, ledger=None)
+                remove_the_ledger_of_the_run(ledger)
+                _forget_the_run(run.case, run.plan.run_id)
+            finally:
+                with self._lock:
+                    if run.result is None:
+                        run.status = FAILED
+                    run.done.set()
 
     def _run_the_case(self, run: _Run) -> None:
         """The case of the run, the trace of it and the report of what it consumed.
@@ -1134,11 +1154,6 @@ class LiveRunCoordinator:
                 # A call left the route and a layer of the agent swallowed the refusal: the run still ends failed,
                 # because its answer was written by a run that did not keep its route (ADR-109).
                 raise caller.refusal
-            if run.cancel.is_set():
-                # The visitor asked for the end of the run while the last call was at the provider. The run stops
-                # and it says so, because the answer of a run that the visitor stopped is not the answer of a run
-                # that finished (FR-019).
-                raise RunCancelled("the run was cancelled while the last call was at the provider")
             status = COMPLETED
         except RunCancelled as cancelled:
             status = CANCELLED
@@ -1165,6 +1180,28 @@ class LiveRunCoordinator:
             report = budget.report() if budget is not None else _NO_CONSUMPTION
             if cut_by is not None:
                 report = replace(report, cut_by=cut_by)
+            answer = self._scrub(answer, run)
+            cancelled_error = self._scrub(RunCancelled.reason, run)
+            # Settle cancellation before emitting the terminal event. A terminal status also makes the answer
+            # and cost available to readers while trace delivery and cleanup are still pending.
+            with self._lock:
+                if run.cancel.is_set() and status != CANCELLED:
+                    status = CANCELLED
+                    error = cancelled_error
+                result = LiveRunResult(
+                    run_id=plan.run_id,
+                    status=status,
+                    answer=answer,
+                    error=error,
+                    report=report,
+                    provider=route.provider,
+                    route=dict(route.slots),
+                    decisions=route.decisions_as_contract(),
+                    context=context,
+                    best_effort=run.best_effort,
+                )
+                run.result = result
+                run.status = status
             try:
                 trace.finish(
                     status,  # type: ignore[arg-type]
@@ -1181,33 +1218,15 @@ class LiveRunCoordinator:
                         run,
                     ),
                 )
-            except Exception as failure:  # noqa: BLE001 - a trace that cannot be written never fails the run
-                log.warning("the terminal event of the live run %s could not be written: %s", plan.run_id, failure)
-            run.result = LiveRunResult(
-                run_id=plan.run_id,
-                status=status,
-                answer=self._scrub(answer, run),
-                error=error,
-                report=report,
-                provider=route.provider,
-                route=dict(route.slots),
-                decisions=route.decisions_as_contract(),
-                context=context,
-                best_effort=run.best_effort,
-                events=tuple(self._sink.read_from(plan.run_id, 0, 1000)),
-            )
-            run.status = status
-            # The run drops the secret of the run when it ends: the key of the visitor lives in the memory of the
-            # process and nowhere else, and a run that is over has nothing left to protect (FR-002, FR-003).
-            if run.secret is not None:
-                run.secret.wipe()
-            run.secret = None
-            # The file of the ledger of the run goes away with the run, on every path: a file that outlives its run
-            # holds the rows of a visitor on the disk of the server longer than the run needs it (ADR-038).
-            remove_the_ledger_of_the_run(plan.ledger)
-            # The case forgets the run when the run ends: the case holds a context and bridges for every run
-            # it ever served, and a long lived process would grow without end (ADR-038).
-            _forget_the_run(run.case, plan.run_id)
+            except Exception:  # noqa: BLE001 - a trace that cannot be written never fails the run
+                log.warning("the terminal event of the live run %s could not be written", plan.run_id)
+            try:
+                events = tuple(self._sink.read_from(plan.run_id, 0, 1000))
+            except Exception:  # noqa: BLE001 - an unavailable trace does not discard the result
+                log.warning("the trace of the live run %s could not be read", plan.run_id)
+                events = ()
+            with self._lock:
+                run.result = replace(result, events=events)
 
     def _check_the_access_of_the_key(self, run: _Run, adapter: ProviderAdapter, route: LiveRoute) -> None:
         """Check that the key may use every model of the route, before the first paid call (ADR-109).
@@ -1397,18 +1416,11 @@ def _real_adapter(provider: str, api_key: str) -> ProviderAdapter:
 
 
 def remove_the_ledger_of_the_run(ledger: LedgerView | None) -> None:
-    """The file of the ledger of the run goes away when the run ends, on every path (ADR-038).
-
-    Why the run removes it and not the facade: the facade does not wait for the end of the run, and a file that
-    outlives its run holds the rows of a visitor on the disk of the server for longer than the run needs them.
-
-    Why the removal never raises: the file is already gone or already unreadable, and the run has answered.
-
-    Why this is public: the facade removes the file too when the coordinator refuses to start the run, and a run
-    that never started has no thread of its own to remove it (ADR-038).
-    """
+    """Release the private rows before attempting to remove the reference file (ADR-038)."""
     if ledger is None:
         return
+    if ledger.lease is not None:
+        ledger.lease.release()
     remove_the_ledger_file(ledger.path)
 
 
@@ -1421,13 +1433,12 @@ def _forget_the_run(case: CaseExecutor, run_id: str) -> None:
     Why a failure is only logged: a case that cannot forget keeps a little more memory, and it must never fail a
     run that is already over (FR-020).
     """
-    forget = getattr(case, "forget", None)
-    if forget is None:
-        return
     try:
-        forget(run_id)
-    except Exception as failure:  # noqa: BLE001 - a case that cannot forget never fails the run
-        log.warning("the case of the live run %s could not forget the run: %s", run_id, failure)
+        forget = getattr(case, "forget", None)
+        if forget is not None:
+            forget(run_id)
+    except Exception:  # noqa: BLE001 - a case that cannot forget never fails the run
+        log.warning("the case of the live run %s could not forget the run", run_id)
 
 
 def remove_the_ledger_file(path: Path | str) -> None:
@@ -1436,8 +1447,7 @@ def remove_the_ledger_file(path: Path | str) -> None:
     Why the folder goes with it: the file is the only thing the folder holds, and a folder of nothing is left over
     from a run that nobody reads again.
 
-    Why the temporary file goes too: the materialization writes the file under a temporary name, and that temporary
-    file holds the rows of a visitor for as long as the file itself would hold them.
+    A temporary reference file is also removed.
 
     Why a failure never fails the run: the file is already gone or already unreadable, and the run has answered.
     """

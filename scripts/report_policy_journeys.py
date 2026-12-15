@@ -20,6 +20,7 @@ from langchain_openai import OpenAIEmbeddings
 from langsmith import tracing_context
 
 from ledgerlens.agents.integrator import Integrator, build_integrator, investigate
+from ledgerlens.classic_store import DATABASE_ENV
 from ledgerlens.config import PROJECT_ROOT, get_chat_model, get_settings
 from ledgerlens.embeddings import DEFAULT_OPENAI_MODEL
 from ledgerlens.memory.long_term import CaseMemory
@@ -254,7 +255,7 @@ async def run_journeys(root: Path, case_ids: list[str], *, checkpoint=None, conf
     provider_settings = get_settings().model_copy(update={"offline": False, "embeddings": "openai"})
     with patch.dict(os.environ):
         for name in tuple(os.environ):
-            if name.startswith(CONFIG_PREFIXES):
+            if name.startswith(CONFIG_PREFIXES) and name != DATABASE_ENV:
                 del os.environ[name]
         os.environ.update(
             {
@@ -359,7 +360,7 @@ async def run_journeys(root: Path, case_ids: list[str], *, checkpoint=None, conf
                     repetitions[case_id] += 1
                     case_root = root / f"{case_id}-{repetitions[case_id]}"
                     case_root.mkdir()
-                    db_path = case_root / "ledger.db"
+                    db_path = case_root / "ledger.ref.json"
                     # Policy questions need the ledger schema but have no customer records.
                     create_database(db_path).close()
                     conditions = []

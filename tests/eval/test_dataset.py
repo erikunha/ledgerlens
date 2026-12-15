@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from ledgerlens.classic_store import open_projection
 from ledgerlens.eval.dataset import (
     CASES_PATH,
     EvalCase,
@@ -31,7 +32,7 @@ SCENARIOS = {s["id"]: s for s in json.loads((ROOT / "data" / "scenarios.json").r
 
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return build_sample_ledger(tmp_path_factory.mktemp("eval_ledger") / "ledger.db")
+    return build_sample_ledger(tmp_path_factory.mktemp("eval_ledger") / "ledger.ref.json")
 
 
 @pytest.fixture(scope="module")
@@ -69,14 +70,11 @@ def test_natural_cases_cover_status_settlement_and_policy(cases: list[EvalCase])
 
 
 def test_natural_facts_come_from_the_tables(cases: list[EvalCase], ledger_db: Path) -> None:
-    import sqlite3
-
-    conn = sqlite3.connect(ledger_db)
-    for case in (c for c in cases if c.kind == "natural" and c.expected_tools[0] == "query_ledger"):
-        settlement_id = re.search(r"ST-\d{4}", case.question).group(0)
-        net_minor = conn.execute("SELECT net_minor FROM settlements WHERE id = ?", (settlement_id,)).fetchone()[0]
-        assert str(net_minor) in case.expected_facts, case.id
-    conn.close()
+    with open_projection(ledger_db) as conn:
+        for case in (c for c in cases if c.kind == "natural" and c.expected_tools[0] == "query_ledger"):
+            settlement_id = re.search(r"ST-\d{4}", case.question).group(0)
+            net_minor = conn.execute("SELECT net_minor FROM settlements WHERE id = %s", (settlement_id,)).fetchone()[0]
+            assert str(net_minor) in case.expected_facts, case.id
 
 
 def test_the_committed_file_is_what_the_build_produces(cases: list[EvalCase]) -> None:
@@ -132,21 +130,19 @@ def test_a_stored_net_settlement_is_answered_by_the_ledger_query_alone(cases: li
     rule checks `net = gross - refunds - fees` by itself, and `calculate` would only redo the sum with the same
     three columns.
     """
-    import sqlite3
-
     settlements = [c for c in cases if c.kind == "natural" and "payout" in c.question]
     assert [c.id for c in settlements] == [f"EC-{n}" for n in range(19, 25)]
-    conn = sqlite3.connect(ledger_db)
-    for case in settlements:
-        assert case.expected_tools == ["query_ledger"], case.id
-        settlement_id = re.search(r"ST-\d{4}", case.question).group(0)
-        gross, refunds, fees, net = conn.execute(
-            "SELECT gross_minor, refunds_minor, fees_minor, net_minor FROM settlements WHERE id = ?", (settlement_id,)
-        ).fetchone()
-        assert net == gross - refunds - fees, (
-            case.id
-        )  # the premise of the decision: the stored column is the sum already done
-    conn.close()
+    with open_projection(ledger_db) as conn:
+        for case in settlements:
+            assert case.expected_tools == ["query_ledger"], case.id
+            settlement_id = re.search(r"ST-\d{4}", case.question).group(0)
+            gross, refunds, fees, net = conn.execute(
+                "SELECT gross_minor, refunds_minor, fees_minor, net_minor FROM settlements WHERE id = %s",
+                (settlement_id,),
+            ).fetchone()
+            assert net == gross - refunds - fees, (
+                case.id
+            )  # the premise of the decision: the stored column is the sum already done
 
 
 def test_the_scenario_that_asks_how_a_settlement_was_calculated_still_expects_calculate(

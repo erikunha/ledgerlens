@@ -4,11 +4,11 @@ and the committed sample reproduces the public run it was derived from."""
 from __future__ import annotations
 
 import json
-import sqlite3
 from pathlib import Path
 
 import pytest
 
+from ledgerlens.classic_store import open_projection
 from ledgerlens.sim.cli import main
 from ledgerlens.sim.projector import canonical_hash
 
@@ -16,13 +16,13 @@ MINI = Path(__file__).resolve().parents[1] / "fixtures" / "uci_mini.csv"
 
 
 def run(tmp_path: Path, name: str, *args: str) -> tuple[int, Path, Path]:
-    db, manifest = tmp_path / f"{name}.db", tmp_path / f"{name}.json"
+    db, manifest = tmp_path / f"{name}.ref.json", tmp_path / f"{name}.json"
     code = main([*args, "--db", str(db), "--manifest", str(manifest)])
     return code, db, manifest
 
 
 def digest(db: Path) -> str:
-    conn = sqlite3.connect(db)
+    conn = open_projection(db)
     try:
         return canonical_hash(conn)
     finally:
@@ -48,7 +48,7 @@ def test_the_event_logs_are_identical_row_for_row(tmp_path):
     query = "SELECT event_uid, occurred_at, type, aggregate_id, payload, origin FROM events ORDER BY event_id"
     rows = []
     for path in (db_a, db_b):
-        conn = sqlite3.connect(path)
+        conn = open_projection(path)
         rows.append(conn.execute(query).fetchall())
         conn.close()
     assert rows[0] == rows[1] and len(rows[0]) > 500
@@ -123,7 +123,7 @@ def test_end_moves_the_last_day(tmp_path):
     _, db, manifest = run(
         tmp_path, "e", "--source", "public", "--raw", str(MINI), "--end", "2026-10-31", "--scenarios", "none"
     )
-    conn = sqlite3.connect(db)
+    conn = open_projection(db)
     last = conn.execute("SELECT max(created_at) FROM transactions").fetchone()[0]
     conn.close()
     assert last.startswith("2026-10-")

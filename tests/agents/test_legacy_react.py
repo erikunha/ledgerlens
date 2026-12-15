@@ -23,9 +23,8 @@ from ledgerlens.agents.legacy_react import (
     build_legacy_tools,
     single_string_tool,
 )
+from ledgerlens.eval.dataset import build_sample_ledger
 from ledgerlens.offline import ScriptedChatModel
-from ledgerlens.sim.config import SimConfig
-from ledgerlens.sim.pipeline import build_ledger
 from ledgerlens.tools.calculator import build_calculate_tool
 from ledgerlens.tools.fx import FxClient, build_get_reference_fx_tool
 from ledgerlens.tools.sql import build_query_ledger_tool
@@ -44,8 +43,8 @@ LEDGER_SQL = (
 
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    path = tmp_path_factory.mktemp("ledger") / "ledger.db"
-    build_ledger(SimConfig(source="sample"), path).conn.close()
+    path = tmp_path_factory.mktemp("ledger") / "ledger.ref.json"
+    build_sample_ledger(path)
     return path
 
 

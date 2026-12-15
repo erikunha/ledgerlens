@@ -171,7 +171,8 @@ class CleanupWorker:
             try:
                 cleanup_expired_branches(self.store, clock=self._clock)
             except Exception:
-                log.warning("cleanup: the sweep failed", exc_info=True)
+                # Connection exceptions can include credentials.
+                log.warning("cleanup: the sweep failed")
             # The wait on the event is what makes the thread stop at once, and not at the end of the interval.
             self._stop.wait(self.interval_seconds)
 

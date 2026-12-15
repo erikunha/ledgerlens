@@ -1,8 +1,7 @@
 """The branch store over Postgres: the second implementation of the `BranchStore` protocol.
 
-Why it exists: ADR-020 put the branch data of the deployment in Postgres, so that the branches of every visitor live
-in one database and the isolation is a condition of the query and not a folder on the disk. The file backed store
-stays the one the fast unit tests use and the one that runs when no database is configured.
+The deployed branch store keeps every visitor's branches in the configured database. Queries use the owner to
+isolate visitor data. Unit tests also exercise the file backed implementation of the same protocol.
 
 What this module guarantees, and what the contract suite proves:
 
@@ -55,8 +54,7 @@ SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 # The tables of the store, in the order of the dependency between them.
 SCHEMA_TABLES = ("sandbox_branches", "sandbox_events", "sandbox_commands")
 
-# The url of the container of `docker-compose.yml`. It is the fallback of the setting of the database url, so that
-# the schema script and the suite of the store work on a machine with the container up and nothing else.
+# Local Compose DSN for direct calls to apply_schema() and the database store tests.
 DEFAULT_DATABASE_URL = "postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_sandbox"
 
 # The columns of a branch, in the order the queries read them.
@@ -643,8 +641,8 @@ def _unique_violation(error: Exception) -> bool:
 def apply_schema(database_url: str | None = None) -> tuple[str, ...]:
     """Applies the schema of the store to the database and returns the tables that are there.
 
-    Why it is safe to run twice: every statement of the schema carries `IF NOT EXISTS`, so a database that already has
-    the shape is left as it is.
+    The schema adds missing objects and columns and retires any direct API grants in the same transaction.
+    The configured connection's search path selects the schema, so existing data stays in place.
     """
     url = database_url or DEFAULT_DATABASE_URL
     # The driver comes with the `api` extra, so the import is here and not at the top of the module.

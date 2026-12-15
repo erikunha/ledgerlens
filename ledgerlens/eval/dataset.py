@@ -23,13 +23,20 @@ checked by a test: if the generator or the data change, the test asks to regener
 from __future__ import annotations
 
 import json
-import sqlite3
 import tempfile
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
 from typing import Any
 
+import psycopg
+
+from ledgerlens.classic_store import (
+    LedgerReferenceError,
+    open_projection,
+    projection_digest,
+    write_generation_reference,
+)
 from ledgerlens.config import PROJECT_ROOT
 from ledgerlens.retrieval import POLICIES_DIR, load_policy_documents
 from ledgerlens.schemas import Claim, Coherence, Evidence, InvestigationResult, Strict
@@ -149,6 +156,12 @@ def build_sample_ledger(db_path: Path | str) -> Path:
     from ledgerlens.sim.pipeline import build_ledger
 
     path = Path(db_path)
+    default = Path(__file__).resolve().parents[2] / "data" / "ledger.ref.json"
+    if default.is_file():
+        try:
+            return write_generation_reference(projection_digest(default), path)
+        except LedgerReferenceError:
+            pass  # A new database still needs the sample projection.
     path.parent.mkdir(parents=True, exist_ok=True)
     build_ledger(SimConfig(source="sample"), path).conn.close()
     return path
@@ -490,13 +503,13 @@ def _scenario_cases(scenarios: dict[str, Any], sentences: dict[str, str]) -> lis
     return cases
 
 
-def _natural_cases(conn: sqlite3.Connection, sentences: dict[str, str]) -> list[dict[str, Any]]:
+def _natural_cases(conn: psycopg.Connection, sentences: dict[str, str]) -> list[dict[str, Any]]:
     """The 18 natural cases, with the expected values read from the tables."""
     cases: list[dict[str, Any]] = []
     for status in STATUS_CASES:
         # Only transactions from the public base: the scenario ones already have their own case.
         (tx_id,) = conn.execute(
-            "SELECT id FROM transactions WHERE status = ? AND origin = 'public' ORDER BY id LIMIT 1", (status,)
+            "SELECT id FROM transactions WHERE status = %s AND origin = 'public' ORDER BY id LIMIT 1", (status,)
         ).fetchone()
         cases.append(
             {
@@ -512,7 +525,7 @@ def _natural_cases(conn: sqlite3.Connection, sentences: dict[str, str]) -> list[
         )
     rows = conn.execute(
         "SELECT id, merchant_id, gross_minor, refunds_minor, fees_minor, net_minor FROM settlements "
-        "WHERE refunds_minor > 0 AND id NOT IN ('ST-0044') ORDER BY id LIMIT ?",
+        "WHERE refunds_minor > 0 AND id NOT IN ('ST-0044') ORDER BY id LIMIT %s",
         (SETTLEMENT_CASES,),
     ).fetchall()
     for settlement_id, merchant_id, _gross, _refunds, _fees, net in rows:
@@ -588,7 +601,7 @@ def build_cases(db_path: Path | str, *, scenarios_path: Path = SCENARIOS_PATH) -
     """
     scenarios = json.loads(scenarios_path.read_text(encoding="utf-8"))
     sentences = _policy_sentences()
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = open_projection(db_path)
     try:
         scenario_items = _scenario_cases(scenarios, sentences)
         natural_items = _natural_cases(conn, sentences)
@@ -616,7 +629,7 @@ def load_cases(path: Path = CASES_PATH) -> list[EvalCase]:
 def main() -> None:
     """Regenerates `data/eval/eval_cases.jsonl` over a ledger built from the versioned sample."""
     with tempfile.TemporaryDirectory(prefix="ledgerlens_eval_") as work:
-        cases = build_cases(build_sample_ledger(Path(work) / "ledger.db"))
+        cases = build_cases(build_sample_ledger(Path(work) / "ledger.ref.json"))
     write_cases(cases)
     print(f"{len(cases)} cases in {CASES_PATH}")
 

@@ -31,7 +31,7 @@ from ledgerlens import embeddings as emb
 from ledgerlens.chains.dialogue import DialogueState, TurnTag, next_step, tag_turn
 from ledgerlens.chains.triage import build_triage_declarative, load_triage_cases
 from ledgerlens.embeddings import FastEmbedEmbeddings
-from ledgerlens.memory.history import SQLiteChatHistory
+from ledgerlens.memory.history import PostgresChatHistory
 from ledgerlens.memory.long_term import CaseMemory
 from ledgerlens.offline import ScriptedChatModel
 from ledgerlens.schemas import Triage
@@ -140,7 +140,7 @@ def test_the_chargeback_of_turn_2_resolves_to_the_transaction_of_turn_1(
 
 def test_a_long_conversation_is_trimmed_and_summarized_keeping_the_entity_ids(tmp_path: Path) -> None:
     summarizer = ScriptedChatModel(script=["The analyst investigated a refund."])
-    history = SQLiteChatHistory("session-a", tmp_path / "history.db", max_tokens=40, model=summarizer, keep_recent=2)
+    history = PostgresChatHistory("session-a", tmp_path / "history.db", max_tokens=40, model=summarizer, keep_recent=2)
     turns = [TURN_1, TURN_2, TURN_3]
     for question, answer in zip(turns, ANSWERS, strict=True):
         history.add_messages([HumanMessage(question), AIMessage(answer)])
@@ -177,7 +177,7 @@ def test_the_complex_request_is_decomposed_into_plan_steps(
 
 
 def test_a_past_case_is_recalled_in_a_new_session(tmp_path: Path, fake_embeddings: FastEmbedEmbeddings) -> None:
-    history = SQLiteChatHistory("session-b", tmp_path / "history.db")
+    history = PostgresChatHistory("session-b", tmp_path / "history.db")
     assert history.messages == []  # session B starts empty: nothing came from session A
     model = ScriptedChatModel(
         script=[

@@ -1,9 +1,7 @@
-"""`RunnableWithMessageHistory` over the SQLite history: stores and reloads by session id.
+"""Verifies persistent history through `RunnableWithMessageHistory`.
 
-What they guarantee, and why: each session id has its own conversation; a new session starts empty; and the
-conversation survives a new process, because it lives in the SQLite file and not in the object's memory. The
-integrator uses the checkpointer for the same purpose inside the process; this is the demonstration of the
-legacy API, over the history the project wrote. The model is a `ScriptedChatModel` that records what it gets.
+Each session gets its own context, including after a process restart.
+The scripted model records each turn so the tests can check what history reached the prompt.
 """
 
 from __future__ import annotations
@@ -40,7 +38,7 @@ def test_the_history_is_kept_per_session_id(tmp_path: Path) -> None:
     assert "TX-2048" not in seen(model, 2)  # the new session starts empty
 
 
-def test_the_history_is_reloaded_by_a_new_chain_on_the_same_file(tmp_path: Path) -> None:
+def test_the_history_is_reloaded_by_a_new_chain_in_the_same_scope(tmp_path: Path) -> None:
     db = tmp_path / "history.db"
     first = ScriptedChatModel(script=[text_message("Noted: TX-2048.")])
     build_history_runnable(first, db_path=db).invoke({"question": "Remember TX-2048"}, config("s1"))

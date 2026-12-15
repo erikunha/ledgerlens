@@ -21,36 +21,40 @@ import re
 from pathlib import Path
 from typing import Any
 
+import psycopg
 from fastapi import APIRouter, FastAPI, HTTPException
 
-from ledgerlens.replay.bundle import BundleError, bundle_digest, load_bundle
+from ledgerlens.replay.bundle import EVENTS_FILE, BundleError, BundleManifest
 from ledgerlens.replay.graph_artifact import ARTIFACT_SCHEMA_VERSION
+from ledgerlens.replay.postgres import StoredRecording, validated_recording
 from ledgerlens.replay.verdict import published_result_with_claims
-from ledgerlens.schemas import InvestigationResult
 from ledgerlens.verify.graph import EvidenceGraph, build_graph
 
 _EVIDENCE_GRAPH_ARTIFACT = "evidence_graph"
 _CORPUS_DIGEST_PATTERN = re.compile(r"[0-9a-f]{64}")
+_SITE = Path(__file__).resolve().parents[2] / "site"
+_CATALOGS = {"replay", "replay-real"}
+_NO_RUN = "the run was not found"
+_UNAVAILABLE = "the published recording is unavailable"
 
 
-def _result_of(bundle_dir: Path) -> InvestigationResult:
-    """The result of the run of the bundle, with the claims and the verdicts of the spans of the verifier."""
-    return published_result_with_claims(bundle_dir)
+def _indexed_record(bundle_root: Path, run_id: str) -> dict[str, Any] | None:
+    """Look up a published run by its catalog entry without opening local manifests."""
+    catalog = bundle_root.name
+    if catalog not in _CATALOGS:
+        return None
+    match = re.fullmatch(rf"{catalog}-(s[0-9]+)", run_id)
+    if match is None:
+        return None
+    folder = match.group(1)
+    try:
+        records = json.loads((_SITE / catalog / "index.json").read_bytes())
+        return next((row for row in records if row["id"] == folder.upper() and row["bundle_path"] == folder), None)
+    except (OSError, ValueError, TypeError, KeyError):
+        raise HTTPException(status_code=503, detail=_UNAVAILABLE) from None
 
 
-def _bundle_of(bundle_root: Path, run_id: str) -> Path | None:
-    """The bundle of the run, or None when no published bundle carries the run."""
-    for manifest_path in sorted(bundle_root.glob("*/manifest.json")):
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        if manifest.get("run_id") == run_id:
-            return manifest_path.parent
-    return None
-
-
-def _published_corpus_digest(bundle_dir: Path) -> str:
+def _published_corpus_digest(bundle_dir: Path, bundle_digest: str, manifest: BundleManifest) -> str:
     """Read the corpus digest recorded for this bundle. An empty digest means it is unknown."""
     path = bundle_dir.parent / "graph" / f"{bundle_dir.name}.json"
     try:
@@ -60,9 +64,8 @@ def _published_corpus_digest(bundle_dir: Path) -> str:
         digest = artifact.get("corpus_digest")
         if not isinstance(digest, str) or not _CORPUS_DIGEST_PATTERN.fullmatch(digest):
             return ""
-        if artifact.get("bundle_digest") != bundle_digest(bundle_dir):
+        if artifact.get("bundle_digest") != bundle_digest:
             return ""
-        manifest, _events = load_bundle(bundle_dir)
         expected = {
             "artifact": _EVIDENCE_GRAPH_ARTIFACT,
             "schema_version": ARTIFACT_SCHEMA_VERSION,
@@ -70,7 +73,7 @@ def _published_corpus_digest(bundle_dir: Path) -> str:
             "run_id": str(manifest.run_id),
             "snapshot_hash": str(manifest.snapshot_sha256 or ""),
         }
-    except (OSError, ValueError, KeyError, TypeError, BundleError):
+    except (OSError, ValueError, KeyError, TypeError):
         return ""
     if any(artifact.get(field) != value for field, value in expected.items()):
         return ""
@@ -146,24 +149,32 @@ def _graph_dict(graph: EvidenceGraph) -> dict[str, Any]:
 
 
 def evidence_router(bundle_root: Path) -> APIRouter:
-    """Serve evidence graphs from the supplied published replay directory.
+    """Serve the evidence graph for a published recording stored in PostgreSQL.
 
-    The account query selects the matching account in the public replay. The wired app supplies the synthetic
-    repository fixtures, which visitors can read without a session.
+    The directory holds the derived artifacts that define the account scope.
+    Public recordings contain synthetic data and are accessible without a session.
     """
     router = APIRouter()
 
     @router.get("/evidence/{run_id}")
     def evidence_graph(run_id: str, account: str) -> dict[str, Any]:
-        bundle_dir = _bundle_of(bundle_root, run_id)
-        if bundle_dir is None:
-            raise HTTPException(status_code=404, detail="the run was not found")
+        record = _indexed_record(bundle_root, run_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail=_NO_RUN)
+        bundle_dir = bundle_root / record["bundle_path"]
         # The scope of the account is applied when the data is read: a run of another account is refused with
         # a reason that says nothing about the run.
         if _account_of(bundle_dir) != account:
-            raise HTTPException(status_code=404, detail="the run was not found")
+            raise HTTPException(status_code=404, detail=_NO_RUN)
 
-        result = _result_of(bundle_dir)
+        try:
+            source = StoredRecording(record["bundle_digest"])
+            manifest, files = validated_recording(source)
+            if manifest.run_id != run_id or manifest.scenario != record["id"]:
+                raise BundleError("the recording does not match the published catalog entry")
+        except (BundleError, psycopg.Error, KeyError, TypeError):
+            raise HTTPException(status_code=503, detail=_UNAVAILABLE) from None
+        result = published_result_with_claims(files[EVENTS_FILE])
         # The scope of the account: an evidence of the ledger is in the graph when every record it names
         # belongs to the account, and an evidence that names a record of another account is out of the graph.
         # The count of the nodes it filtered is published.
@@ -180,11 +191,10 @@ def evidence_router(bundle_root: Path) -> APIRouter:
             in_scope.append(evidence)
         result.evidence = in_scope
 
-        manifest = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
         graph = build_graph(
             result,
-            corpus_digest=_published_corpus_digest(bundle_dir),
-            snapshot_hash=str(manifest.get("snapshot_sha256", "")),
+            corpus_digest=_published_corpus_digest(bundle_dir, source.digest, manifest),
+            snapshot_hash=manifest.snapshot_sha256 or "",
         )
         body = _graph_dict(graph)
         body["filtered"] = filtered

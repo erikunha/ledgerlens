@@ -7,10 +7,10 @@ calls the app in process, so no test opens a port or uses the network.
 from __future__ import annotations
 
 import hashlib
-import sqlite3
 from pathlib import Path
 
 import pytest
+from psycopg import errors
 
 pytest.importorskip("fastapi")
 
@@ -18,15 +18,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from ledgerlens.api import ledger_service  # noqa: E402
 from ledgerlens.api.ledger_service import create_app, open_ledger  # noqa: E402
-from ledgerlens.sim.config import SimConfig  # noqa: E402
-from ledgerlens.sim.pipeline import build_ledger  # noqa: E402
+from ledgerlens.classic_store import open_projection  # noqa: E402
+from ledgerlens.eval.dataset import build_sample_ledger  # noqa: E402
 
 
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    path = tmp_path_factory.mktemp("ledger") / "ledger.db"
-    build_ledger(SimConfig(source="sample"), path).conn.close()
-    return path
+    path = tmp_path_factory.mktemp("ledger") / "ledger.ref.json"
+    return build_sample_ledger(path)
 
 
 @pytest.fixture
@@ -130,7 +129,7 @@ def test_replay_needs_an_aggregate_id(client: TestClient) -> None:
 
 
 def test_health_counts_events(client: TestClient, ledger_db: Path) -> None:
-    with sqlite3.connect(ledger_db) as conn:
+    with open_projection(ledger_db) as conn:
         total = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
     assert client.get("/health").json() == {"status": "ok", "events": total}
 
@@ -148,7 +147,7 @@ def test_every_write_method_answers_405(client: TestClient, method: str, path: s
 
 
 def test_no_route_accepts_a_write_method() -> None:
-    app = create_app(Path("unused.db"))
+    app = create_app(Path("unused.ref.json"))
     methods = {m for route in app.routes for m in getattr(route, "methods", set())}
     assert methods <= {"GET", "HEAD", "OPTIONS"}
 
@@ -156,7 +155,8 @@ def test_no_route_accepts_a_write_method() -> None:
 def test_the_database_is_opened_read_only(ledger_db: Path) -> None:
     conn = open_ledger(ledger_db)
     try:
-        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+        assert conn.read_only is True
+        with pytest.raises(errors.ObjectNotInPrerequisiteState, match="cannot delete from view"):
             conn.execute("DELETE FROM refunds")
     finally:
         conn.close()
@@ -170,7 +170,7 @@ def test_serving_requests_never_changes_the_file(client: TestClient, ledger_db: 
 
 
 def test_missing_database_is_503_and_is_not_created(tmp_path: Path) -> None:
-    missing = tmp_path / "none.db"
+    missing = tmp_path / "missing.ref.json"
     response = TestClient(create_app(missing)).get("/health")
     assert response.status_code == 503
     assert not missing.exists()

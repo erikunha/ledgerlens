@@ -1,36 +1,23 @@
-"""A replay of a published bundle writes nothing: the digest of the ledger of the base does not move.
+"""Replaying either copy of a recording preserves the published PostgreSQL ledger."""
 
-What they guarantee, and why: a replay of a published bundle of `ledgerlens/replay/bundle.py` writes nothing,
-and the digest of the ledger of the base is the same before and after the replay, because a replay is a reading
-of a recording and never an execution, and a reading that wrote something would be a writing wearing the name
-of a reading.
-
-Everything here runs offline, with no key and with no network.
-"""
-
-from __future__ import annotations
-
-import hashlib
 from pathlib import Path
 
+from ledgerlens.classic_store import document_digest, load_document, projection_digest
 from ledgerlens.observability.trace_event import InMemoryTraceSink
-from ledgerlens.replay.bundle import replay
+from ledgerlens.replay.bundle import bundle_digest, replay
+from ledgerlens.replay.postgres import StoredRecording
 
-ROOT = Path(__file__).resolve().parents[2]
-BUNDLE = ROOT / "data" / "eval" / "replay" / "s01"
-LEDGER = ROOT / "data" / "ledger.db"
-
-
-def _digest(path: Path) -> str:
-    """The sha256 of the file, for the check of the test."""
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+DATA = Path(__file__).resolve().parents[2] / "data"
+BUNDLE = DATA / "eval" / "replay" / "s01"
+LEDGER = DATA / "ledger.ref.json"
 
 
 def test_a_replay_of_a_published_bundle_writes_nothing() -> None:
-    """The replay reads the recording, and the ledger of the base is the same before and after."""
-    before = _digest(LEDGER)
+    """Compare both event streams and verify the stored rows against the original generation."""
+    before = projection_digest(LEDGER)
+    source_events = replay(BUNDLE, InMemoryTraceSink())
+    stored_events = replay(StoredRecording(bundle_digest(BUNDLE)), InMemoryTraceSink())
 
-    events = replay(BUNDLE, InMemoryTraceSink())
-
-    assert events
-    assert _digest(LEDGER) == before
+    assert source_events and stored_events == source_events
+    assert projection_digest(LEDGER) == before
+    assert document_digest(load_document(LEDGER)) == before

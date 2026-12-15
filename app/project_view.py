@@ -57,7 +57,8 @@ The bundled sample starts with public UCI Online Retail II orders and cancellati
 rates from the ECB. Investigations can also request Brazil's PTAX reference rate for BRL pairs.
 A seeded simulator adds payment behavior the source data
 does not cover, including disputes, payouts, fees and exchange-rate margins. The simulator writes an append-only
-event stream. A projector turns those events into the SQLite tables the account browser and agent read.
+event stream. A projector builds an immutable PostgreSQL generation from those events. The account browser and agent
+query read-only views of that generation.
 
 When you send a question, triage identifies the intent and the records involved. A LangGraph workflow uses that
 context to plan tool calls. The tools can query the account's read-only ledger, look up records by ID and retrieve

@@ -1,11 +1,11 @@
-"""The ledger of the visitor, materialized in a file the tools of the agent can read.
+"""The PostgreSQL projection that a live run leases for the visitor.
 
 Why this file exists: ADR-038 decides that the live run reads the ledger of the branch of the visitor, and that the
 branch is the only truth of the visitor. The promises of that decision are easy to state and easy to get wrong:
 
-* the file of the view holds the rows of the account of the branch and of no other account, and the counterparties
+* the view holds the rows of the account of the branch, and the counterparties
   of the transactions of that account;
-* the file holds the state of the branch and not the state of the base, so the mutations of the visitor are in it;
+* the view holds the state of the branch with the mutations of the visitor;
 * a branch of another session, a branch that cannot prove its own state, an account that is not the account of the
   branch and a revision that moved are all refused, and a refused branch leaves no file behind;
 * a branch that cannot prove its own state is not even touched: the row of the branch is the same before and after
@@ -14,20 +14,24 @@ branch is the only truth of the visitor. The promises of that decision are easy 
 * the view names the branch, the revision and the canonical hash of the state the run read;
 * a view of the branch is an activity of the visitor on it, so the idle deadline of the branch moves.
 
-Why the file is opened with the helper of the tools: the promise is that the tools of the agent can read the file, so
-the tests read it the way the tools read it, in read only mode.
+The tests open the ledger reference through the same read-only helper as the agent tools.
 """
 
 from __future__ import annotations
 
 import hashlib
+import os
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 
+from ledgerlens.api.live_run import remove_the_ledger_of_the_run
+from ledgerlens.classic_store import DATABASE_ENV, LedgerReferenceError
 from ledgerlens.sandbox.branch import (
     BranchHashMismatch,
     BranchLayer,
@@ -57,6 +61,14 @@ def _query(path: Path, sql: str) -> list[tuple[Any, ...]]:
     """The rows of a query over a ledger file, opened the way the tools of the agent open it."""
     with closing(open_readonly(path)) as conn:
         return conn.execute(sql).fetchall()
+
+
+def _catalog_sizes() -> tuple[int, int]:
+    with psycopg.connect(os.environ[DATABASE_ENV]) as conn:
+        return conn.execute(
+            "SELECT (SELECT count(*) FROM ledgerlens_classic.generations), "
+            "(SELECT count(*) FROM ledgerlens_classic.relations)"
+        ).fetchone()
 
 
 def _canonical_hash_of(path: Path) -> str:
@@ -125,6 +137,7 @@ def test_the_ledger_of_the_view_holds_the_mutations_of_the_branch(
     is in the file and the rate of the base is not.
     """
     layer.commit_mutation(session_id, forked_branch.branch_id, adjustment)
+    before = _catalog_sizes()
     target = tmp_path / "ledger.db"
 
     view = layer.ledger_view(
@@ -143,6 +156,43 @@ def test_the_ledger_of_the_view_holds_the_mutations_of_the_branch(
     assert payout_in_view != payout_in_base
     assert view.revision == 1
     assert view.canonical_hash != forked_branch.base_canonical_hash
+    remove_the_ledger_of_the_run(view)
+    assert _catalog_sizes() == before
+
+
+def test_same_revision_has_independent_temporary_readers_and_leases(
+    layer: BranchLayer,
+    session_id: str,
+    forked_branch: SandboxBranch,
+    base_snapshot: BaseSnapshot,
+    adjustment: MutationCommand,
+    tmp_path: Path,
+) -> None:
+    layer.commit_mutation(session_id, forked_branch.branch_id, adjustment)
+    view_args = {"account_id": base_snapshot.account_id, "expected_revision": 1}
+    first = layer.ledger_view(session_id, forked_branch.branch_id, target=tmp_path / "one" / "ledger", **view_args)
+    second = layer.ledger_view(session_id, forked_branch.branch_id, target=tmp_path / "two" / "ledger", **view_args)
+    saved_first = tmp_path / "saved-first"
+    saved_first.write_bytes(first.path.read_bytes())
+    query = "SELECT applied_rate FROM fx_applied WHERE refund_id = 'R-0731'"
+
+    try:
+        assert layer.store.delete_branch(forked_branch.branch_id, forked_branch.owner_session)
+        with ThreadPoolExecutor(max_workers=1) as pool, closing(open_readonly(first.path)) as reader:
+            assert reader.execute(query).fetchall() == [("5.4125",)]
+            assert reader.execute("SHOW transaction_read_only").fetchone() == ("on",)
+            assert reader.execute("SELECT to_regclass('pg_temp.events')").fetchone() == (None,)
+            assert reader.execute("SELECT to_regclass('pg_temp.projector_state')").fetchone() == (None,)
+            assert pool.submit(_query, second.path, query).result(timeout=5) == [("5.4125",)]
+            remove_the_ledger_of_the_run(first)
+            assert not first.path.exists()
+            assert reader.execute(query).fetchall() == [("5.4125",)]
+            assert pool.submit(_query, second.path, query).result(timeout=5) == [("5.4125",)]
+            with pytest.raises(LedgerReferenceError):
+                _query(saved_first, query)
+    finally:
+        remove_the_ledger_of_the_run(first)
+        remove_the_ledger_of_the_run(second)
 
 
 # --- the refusals of the view ------------------------------------------------------------------------------
@@ -360,7 +410,7 @@ def test_the_ledger_of_the_view_holds_the_counterparty_of_the_transactions_of_th
     published_ledger: Path,
     tmp_path: Path,
 ) -> None:
-    """The file holds the rows of the account of the branch and the counterparties of its transactions (ADR-038).
+    """The view holds the branch account and the counterparties of its transactions (ADR-038).
 
     Why the counterparty is there and is named out loud: a transaction names the merchant it is with, and the name
     of the merchant is part of the story the run reads. It is a third party, and it is on the disk of the server for

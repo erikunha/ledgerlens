@@ -22,9 +22,8 @@ from ledgerlens.agents.modern import (
     build_modern_tools,
     build_tools_agent_executor,
 )
+from ledgerlens.eval.dataset import build_sample_ledger
 from ledgerlens.offline import ScriptedChatModel, text_message, tool_call_message
-from ledgerlens.sim.config import SimConfig
-from ledgerlens.sim.pipeline import build_ledger
 from ledgerlens.tools.fx import FxClient
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,8 +36,8 @@ FX_SQL = "SELECT kind, applied_rate, applied_at FROM fx_applied WHERE transactio
 
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    path = tmp_path_factory.mktemp("ledger") / "ledger.db"
-    build_ledger(SimConfig(source="sample"), path).conn.close()
+    path = tmp_path_factory.mktemp("ledger") / "ledger.ref.json"
+    build_sample_ledger(path)
     return path
 
 
