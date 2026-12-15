@@ -26,6 +26,8 @@ Abra o endereço indicado no terminal. A primeira execução baixa as dependênc
 
 O portal abre por padrão em `http://127.0.0.1:55524`. A API do simulador usa a porta `8011` e o banco da demonstração usa a `55622`. Encerre o aplicativo com Ctrl+C. Rode o mesmo comando para reabri-lo com seus dados locais.
 
+Para usar seu próprio Supabase e ativar o LangSmith, siga o [guia dos perfis](docs/demo.md#choose-your-database-and-tracing). Escolha `dev` para o banco local ou `prod` para seu projeto hospedado. Nos dois casos o portal roda na sua máquina.
+
 Para desenvolver, instale as dependências de teste nas versões do projeto e confira os casos de exemplo:
 
 ```bash

@@ -24,6 +24,8 @@ Open the address printed in the terminal. The first start downloads Python depen
 
 The portal defaults to `http://127.0.0.1:55524`, the simulator API to port `8011`, and the demo database to port `55622`. Stop the app with Ctrl+C. Run the same command to reopen it with your local data.
 
+To use your own hosted Supabase and optional LangSmith account, follow the [profile setup](docs/demo.md#choose-your-database-and-tracing). Choose `dev` for a local database or `prod` for a dedicated hosted project. Both run the portal on your machine.
+
 For development, install the locked test dependencies and check the bundled case profile:
 
 ```bash
