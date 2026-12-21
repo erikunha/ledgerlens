@@ -11,13 +11,13 @@ Status: accepted. Date: 2026-11-24.
 ## Context
 
 The design package
-[LL-V3-R18-02, source-grounded document extraction](../design/advanced-specs/R18-02-source-grounded-document-extraction.md)
+LL-V3-R18-02, source-grounded document extraction
 proposes a document pipeline that reads the fields of a document, says where on the page it read each one, and
 hands the result to the verifier as evidence. The repository reads three things: the ledger, the corpus of the
 policies and a reference rate. It cannot read a picture of a receipt, and it has no way to hold two accounts of
 the same event at once.
 
-The milestone of [specs/019](../../specs/019-r18-source-grounded-document-extraction/spec.md) adds the
+The milestone of work item 019 adds the
 pipeline, and the rule that shapes every decision of it is that a document is a source of a claim and never an
 authority. The ledger states what happened; the corpus states the rules; a document states what someone wrote
 down about it.
@@ -86,5 +86,3 @@ publishes a value the deterministic parser did not confirm.**
 - [ADR-054, the agent loop has a ceiling in every path](ADR-054-the-agent-loop-has-a-ceiling-in-every-path.md)
 - [ADR-074, a case ends in a decision and the decision belongs to the code](ADR-074-a-case-ends-in-a-decision-and-the-decision-belongs-to-the-code.md)
 - [the page of the documents](../documents.md)
-- [the specification of the milestone](../../specs/019-r18-source-grounded-document-extraction/spec.md)
-- [the design package](../design/advanced-specs/R18-02-source-grounded-document-extraction.md)

@@ -93,7 +93,7 @@ about being a fiction.
 5. **The notice and the lock of the sources**: the three conditions of the ECB are quoted, and the notice says
    that the cross rates of the recordings are computed through the euro by this project.
 
-The tasks live in `specs/006-r4-the-truth-of-the-policies-and-the-money/`, one per gap, each with the test that
+The tasks live in work item 006, one per gap, each with the test that
 would hold it. The four tests of the audit are written to fail first: a test that fails is the proof that the
 gap is real, and a test that passes before the correction would prove nothing.
 
@@ -120,13 +120,13 @@ tree while the reading happened, so the reading was blind in the only sense that
 The verifier keeps its discipline: the numbers come from the tool and the label comes from the evidence, and
 the verifier never picks a side. The gap is in what the analyst, the merchant and the reader are told. A
 sentence in `escalation-and-review.md` that says a contradiction with a policy may mean that the policy is
-wrong, and a way to cite a rule of the world next to a policy, are part of the work of `specs/006`. The
+wrong, and a way to cite a rule of the world next to a policy, are part of the policy review. The
 alternative, an agent that answers "the policy says this" when the policy says something the world does not,
 is a product that repeats its own fiction as a fact.
 
 ## Consequences
 
-- The corpus of the policies keeps saying what it says until the tasks of `specs/006` are done. This record
+- The corpus of the policies keeps saying what it says until the tasks of work item 006 are done. This record
   decides what it is going to say and in what order, and it does not rewrite eight files by hand in the same
   breath as the decision.
 - Every correction moves the corpus, so it moves the hash that the index carries
@@ -155,11 +155,10 @@ is a product that repeats its own fiction as a fact.
   words of a network is a claim about the network, and it is the exact confusion this record exists to end.
 - **Let the simulator keep paying a negative net and change the corpus to match.** Refused for now. Which of
   the two is the design is a question about the world of the demo and not about the truth of a rule, and the
-  task of `specs/006` decides it rule by rule, with the test that holds it.
+  task of work item 006 decides it rule by rule, with the test that holds it.
 
 ## Links
 
 - [the document of the truth of the policies](../policies-of-acme.md)
-- [the tasks of the correction](../../specs/006-r4-the-truth-of-the-policies-and-the-money/tasks.md)
 - [the blind reading of the held out set](ADR-059-the-held-out-set-is-read-by-two-blind-machines-and-adjudicated.md)
 - [the evaluation of the verifier](ADR-052-the-manifest-of-the-eval-datasets.md)

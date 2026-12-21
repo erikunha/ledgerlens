@@ -1,6 +1,6 @@
 # LedgerLens cognitive architecture
 
-This document covers the anatomy of the agent, its type and maturity level, the planning design, the choice between imperative and declarative composition, and the live mode in which the visitor brings a key of their own. The tools are in `docs/tools.md`. The recorded demo of the first public release is in [the quickstart of the release](../specs/001-r1-public-replay/quickstart.md), where a reader finds how to install the repository, how to capture the recording, how to publish the artifacts the site reads and how to run the two gates of the repository.
+This document covers the anatomy of the agent, its type and maturity level, the planning design, the choice between imperative and declarative composition, and the live mode in which the visitor brings a key of their own. The tools are in `docs/tools.md`. The recorded demo of the first public release is in [the demo guide](demo.md), where a reader finds how to install the repository, how to capture the recording, how to publish the artifacts the site reads and how to run the two gates of the repository.
 
 ## 1. Anatomy of the agent
 
@@ -466,7 +466,7 @@ The refusals of the branch keep the codes of the contract of the sandbox, so the
 
 The live facade takes the branch layer as a dependency, exactly like the vault and the session issuer, and it never goes looking for one. An application built without a branch layer refuses every run that names a branch with the code `BRANCH_LAYER_MISSING`, and it never answers with the ledger of the configuration, because that fallback would hand the model the rows of every account of the repository.
 
-The deployment wires one session issuer, one store of branches and one branch layer for the two facades, so the branch that the sandbox forks is the branch that the live run reads. ADR-035 is not changed by that: the two facades keep their own issuer by default and the wiring stays a decision of the deployment. The repository writes that deployment down, and [the quickstart of the live mode](../specs/003-r3-bring-your-own-key/quickstart.md) shows the one command that serves it.
+The deployment wires one session issuer, one store of branches and one branch layer for the two facades, so the branch that the sandbox forks is the branch that the live run reads. ADR-035 is not changed by that: the two facades keep their own issuer by default and the wiring stays a decision of the deployment. The repository writes that deployment down, and [the demo guide](demo.md) shows the one command that serves it.
 
 ### 7.5 The wired application of the demo
 

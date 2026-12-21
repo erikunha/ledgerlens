@@ -16,7 +16,7 @@ static export of Next.js in `apps/web/`, with the recorded demo on `/replay` and
 with no key, no account and no network (ADR-040, ADR-042).
 
 That milestone is a reader, not a site. The plan of the first release,
-`specs/001-r1-public-replay/tasks.md`, asks for much more, and almost none of it was built. The
+work item 001, asks for much more, and almost none of it was built. The
 plan names a tree and a timeline selector, a provenance helper, a money formatter, a duration
 formatter, a status mapper, a URL contract, a view preference store, a client of the static
 artifacts, a shell, a state machine of the replay, a catalog, a route of the scenario, an

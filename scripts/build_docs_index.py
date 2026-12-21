@@ -73,6 +73,7 @@ NO_DESCRIPTION = "the document has no description."
 # The index of the documentation leaves itself out, because a file cannot describe its own listing. The handoff
 # of a cycle leaves the scan too: it names the paths of the machine of its author, so it never reaches git, and a
 # committed index cannot list a file that a clone of the repository does not have.
+PLANNING_DIRS = frozenset({"specs", ".specify", "advanced-specs"})
 LOCAL_ONLY = frozenset({"README.md", "handoff-v3.md"})
 # The folder that holds the Portuguese edition of the documents, and the prefix of the paths inside it.
 PORTUGUESE_FOLDER = "pt-BR"
@@ -379,6 +380,7 @@ def _documents_of_the_disk(docs: Path) -> list[str]:
         path.relative_to(docs).as_posix()
         for path in sorted(docs.rglob("*.md"))
         if path.relative_to(docs).as_posix() not in LOCAL_ONLY
+        and not PLANNING_DIRS.intersection(path.relative_to(docs).parts)
     ]
 
 

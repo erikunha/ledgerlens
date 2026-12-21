@@ -98,7 +98,7 @@ flowchart LR
 - [ADR-104](ADR-104-the-routing-reads-the-registry-and-the-budget-and-never-writes-them.md): "the live path keeps one
   model" is replaced by: the live path keeps one frozen route. The routing still reads the registry and the budget and
   never writes them.
-- `specs/003-r3-bring-your-own-key/spec.md`: the first scenario of User Story 1 no longer chooses a model, and User
+- work item 003: the first scenario of User Story 1 no longer chooses a model, and User
   Story 4 is rewritten as the route the server chooses.
 
 ## Alternatives considered

@@ -112,8 +112,8 @@ Use `--index PATH` to verify another index built with artifact digests.
 
 ### 5. The tasks
 
-The tasks follow the format of `specs/004-r4-verifier-calibration/tasks.md`. The file that carries them,
-`specs/005-r4-runtime-latency-and-cost-per-case/tasks.md`, holds these ids.
+The tasks follow the format of work item 004. The file that carries them,
+work item 005, holds these ids.
 
 - [x] T121 Write the digest of the corpus in `ledgerlens/retrieval.py`, over the sorted names and the sha256 of the
   bytes of every `*.md` of the folder, and write the field `corpus_sha256` in the meta of `build_policy_index`, with

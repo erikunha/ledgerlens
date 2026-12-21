@@ -10,8 +10,7 @@ Status: accepted. Date: 2026-11-22.
 
 ## Context
 
-The milestone thirteen of the release R2 closes the two tasks that the plan of the feature
-(`specs/002-r2-visitor-sandbox/tasks.md`) left open in its last phase:
+The milestone thirteen of the release R2 closes the two tasks that the feature plan left open in its last phase:
 
 - **T077**, at line 250: "Publish the branch lifecycle over server sent events in
   `ledgerlens/api/sandbox.py` with a monotonically increasing sequence, a heartbeat and a resume by the last
@@ -109,7 +108,7 @@ setting of the configuration. The three settings that T081 needs do not exist an
 the media type `text/event-stream` and the headers of the version of the schema, of the erasure of the key and of
 the no store. The generator `_events_of` at line 1287 writes `event: {event_type}\ndata: {event.to_json()}\n\n` and
 nothing else: the stream of the live mode carries NO `id:` line, NO heartbeat and NO resume, and it always starts
-from the beginning. The design package asks for more than the code delivers: `docs/design/specs/LL-R0-03-trace-event-transport.md`
+from the beginning. The design package asks for more than the code delivers: LL R0 03 trace event transport
 says that each event carries `id=<seq>`, `event=<event_type>` and `data=<JSON>`, that the idle heartbeat is every
 fifteen seconds, and that the reconnection uses `Last-Event-ID` and answers with the catch-up when it is available
 or with an explicit resync when the buffer evicted it. The browser side has a client of the stream in
@@ -342,7 +341,7 @@ in the queue one turn of the loop later, and a close that was put in the queue a
 ### Decision 4: the heartbeat
 
 **The heartbeat is every fifteen seconds, and the number is the one the design package names for the idle
-heartbeat of the trace transport** (`docs/design/specs/LL-R0-03-trace-event-transport.md`). One number for the two
+heartbeat of the trace transport**. One number for the two
 streams of the deployment is better than two numbers that nobody compares.
 
 **The heartbeat keeps the connection alive and lets the client detect a dead one.** The intermediaries of a

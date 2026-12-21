@@ -11,14 +11,14 @@ Status: accepted. Date: 2026-11-24.
 ## Context
 
 The design package
-[LL-V3-R12-04, versioned memory with a poisoning quarantine](../design/advanced-specs/R12-04-versioned-memory-with-poisoning-quarantine.md)
+LL-V3-R12-04, versioned memory with a poisoning quarantine
 proposes a memory that is versioned, that carries a trust tier and an approval state, and that quarantines
 what a poisoned case put in it. The repository had a memory already: the case memory of
 [`ledgerlens/memory/long_term.py`](../../ledgerlens/memory/long_term.py) holds what a verified case concluded,
 it refuses anything the verifier did not support, and it lives in the folder of the session that owns it
 ([ADR-030](ADR-030-case-memory-scoped-to-the-session.md)). What the memory of today did not have was a version,
 a tier, an approval and a quarantine, and the milestone of
-[specs/014](../../specs/014-r12-versioned-memory-with-quarantine/spec.md) adds exactly those four things.
+work item 014 adds exactly those four things.
 
 Three questions of the milestone had to be answered before the code: who approves a promotion when the
 repository has no review service, what a quarantine is when a deletion would teach nothing about the attack,
@@ -96,5 +96,3 @@ a snapshot freezes the memory of a run, and the file format of the case memory o
 - [ADR-029, the expiry and the cleanup job](ADR-029-the-expiry-and-the-cleanup-job.md)
 - [ADR-030, the case memory scoped to the session](ADR-030-case-memory-scoped-to-the-session.md)
 - [the page of the versioned memory](../memory.md)
-- [the specification of the milestone](../../specs/014-r12-versioned-memory-with-quarantine/spec.md)
-- [the design package](../design/advanced-specs/R12-04-versioned-memory-with-poisoning-quarantine.md)

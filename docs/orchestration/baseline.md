@@ -12,7 +12,7 @@ beat.
 
 | What | Value |
 | --- | --- |
-| The commit the baseline was frozen at | `b407c10e83db65a551b4beeb104493d8e948a8d5` |
+| The commit the baseline was frozen at | `4270a6d8c66235f011695a637a896b905a1d2403` |
 | The message of that commit | `feat(runtime): the turn ceiling, the vector protocol and the numbers` |
 | The branch | `feature/v3` |
 

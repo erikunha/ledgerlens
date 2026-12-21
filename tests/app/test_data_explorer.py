@@ -111,7 +111,7 @@ def test_refund_event_opens_its_record_without_leaving_the_payment(explorer_page
     event = int(page.dataframe[0].value.iloc[0]["Event ID"])
     _element(page.selectbox, "Event to inspect").set_value(event).run()
     assert json.loads(page.get("json")[0].value)
-    assert any("refund.requested" in item.value and "R-0731" in item.value for item in page.caption)
+    assert {"refund.requested", "R-0731"} <= {item.value for item in page.text}
 
     _element(page.button, "View refund record").click().run()
     assert not page.exception
@@ -133,7 +133,8 @@ render_explorer(Path({str(sample_db)!r}), "sample", None, None, full_sample=True
     dataset = _element(page.selectbox, "Record type")
     with closing(open_projection(sample_db)) as conn:
         table_names = {
-            name for (name,) in conn.execute(
+            name
+            for (name,) in conn.execute(
                 "SELECT relname FROM pg_class WHERE relnamespace = pg_my_temp_schema() AND relkind = 'v'"
             )
         }
@@ -175,3 +176,14 @@ render_explorer(Path({str(sample_db)!r}), "sample", None, None, full_sample=True
     _element(page.selectbox, "Event to inspect").set_value(int(authorization["event_id"])).run()
     payload = json.loads(page.get("json")[0].value)
     assert "card_fingerprint" in payload and "source_ref" in payload
+
+
+def test_single_row_count_in_both_languages():
+    for locale, expected in (("en", "1 matching row ·"), ("pt-BR", "1 registro encontrado ·")):
+        page = AppTest.from_string("""
+from app.data_explorer import _show_rows
+_show_rows([{"id": "TX-2048"}], "transactions", "single", True)
+""")
+        page.query_params["lang"] = locale
+        page.run()
+        assert any(item.value.startswith(expected) for item in page.caption)

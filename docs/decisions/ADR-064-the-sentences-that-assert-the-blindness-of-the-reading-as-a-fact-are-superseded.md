@@ -47,7 +47,7 @@ company that does not exist. What this record changes is the tense of six senten
 ### What the repository can prove about the blindness
 
 - **The instruction.** Each session was forbidden to open the answer key, the module of the generator, the README of
-  the folder, `docs/`, `specs/` and the research folder of the audits. The instruction is in the transcript of the
+  the folder, `docs/` and the research folder of the audits. The instruction is in the transcript of the
   coordinator and it is the shape of the three readings.
 - **That the readings are not a copy of the key.** Each of the two readings disagrees with the key in two of the
   forty eight cases, and the adjudicated reading disagrees with it in two as well. A reading that had the key open

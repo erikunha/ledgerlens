@@ -1,6 +1,6 @@
 # LedgerLens v3 - Open Implementation Backlog
 
-This file extends, **does not supersede**, the original `roadmap/IMPLEMENTATION-BACKLOG.md`. Its IDs have `LL-V3-` prefix to avoid collision. A line is a concrete candidate work unit, not yet an implementation-ready feature spec. See `advanced-specs/` for detailed contracts.
+This file extends, **does not supersede**, the original `roadmap/IMPLEMENTATION-BACKLOG.md`. Its IDs have `LL-V3-` prefix to avoid collision. A line is a concrete candidate work unit, not yet an implementation-ready feature spec. See `contracts/` for interface definitions.
 
 | ID | Release | Task | Evidence required |
 |---|---|---|---|
@@ -172,4 +172,4 @@ Task moves to `verified` only after: exact source SHA recorded; affected schemas
 
 ## Promotion from broad vision to engineering spec
 
-For any chosen task, create a `advanced-specs/LL-V3-Rx-nn-...md` with user outcome, domain constraints, system contracts, component owner, persistence/migration, security, failure semantics, BDD cases, performance/cost budget, verification commands and source links. Avoid generating hundreds of near-identical boilerplate spec files before actual design decisions are needed.
+For any chosen task, create an implementation specification with user outcome, domain constraints, system contracts, component owner, persistence/migration, security, failure semantics, BDD cases, performance/cost budget, verification commands and source links. Avoid generating hundreds of near-identical boilerplate spec files before actual design decisions are needed.

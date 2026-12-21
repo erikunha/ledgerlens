@@ -50,7 +50,7 @@ hand, and the reading still has to be blind and still has to carry a provenance.
   answered, and the first one does not know that a second one exists while it reads.
 - Each reader is blind to the recipes, in the strong sense: it is forbidden to open `data/eval/heldout/recipes.jsonl`,
   `ledgerlens/eval/heldout.py` and `data/eval/heldout/README.md`.
-- Each reader is forbidden to open `docs/`, `specs/` and the local research folder of the 2027 audits. The first holds
+- Each reader is forbidden to open `docs/`, local planning files and the local research folder of the 2027 audits. The first holds
   the decisions of this repository, the second the specifications of the milestones, and the third the findings of the
   auditors. A reader that reads any of them knows what the repository believes about the shapes of the claims, and a
   reader that knows that is no longer blind.
@@ -144,10 +144,10 @@ that carries only the accuracy hides the uncertainty it rests on.
 | reader B against the recipes | the same count over the second reading | the same distance, measured on the other reading |
 | the adjudicated accuracy over the set | the cases the verifier got right | the accuracy of the verifier over the set, with its denominator |
 
-### 8. The tasks of `specs/004` that this record changes, and the ones it adds
+### 8. The tasks of work item 004 that this record changes, and the ones it adds
 
 The task list of the milestone is
-[specs/004-r4-verifier-calibration/tasks.md](../../specs/004-r4-verifier-calibration/tasks.md). This record changes
+the verifier calibration plan. This record changes
 T098, changes the wording of T114, and adds five tasks whose ids continue from T145, the last id of
 [ADR-057](ADR-057-the-model-has-a-clock-and-the-repository-pins-it.md) (`:150-164`).
 
@@ -202,7 +202,7 @@ The tasks this record adds:
   blind spot agree, so the count of the divergences is a floor under the noise and not a ceiling over it. The number
   is worth publishing and it is not the error rate of the labels.
 - **The specification of the milestone has to be read with this record.** FR-006 of
-  [specs/004-r4-verifier-calibration/spec.md](../../specs/004-r4-verifier-calibration/spec.md) says that the labels of
+  the verifier calibration protocol says that the labels of
   the held out set come from a person reading the evidence (`:123-124`). This record changes the reader and keeps the
   blindness, so that sentence is read with this record and not against it.
 

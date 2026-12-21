@@ -85,6 +85,10 @@ def reader_connection_options(dsn: str, *, require_tls: bool | None = False) -> 
     return options
 
 
+class RuntimeSchemaUnavailable(RuntimeError):
+    """The connection cannot use the operational schema for this deployment."""
+
+
 def configure_runtime(conn: psycopg.Connection) -> None:
     if conn.info.transaction_status != TransactionStatus.IDLE:
         raise ValueError("conexao_operacional_ocupada")
@@ -93,7 +97,7 @@ def configure_runtime(conn: psycopg.Connection) -> None:
     # Explicitly place temporary tables last so they cannot shadow operational tables.
     conn.execute("SET search_path TO ledgerlens_runtime, pg_temp")
     if conn.execute("SELECT current_schema() AS name").fetchone()["name"] != RUNTIME_SCHEMA:
-        raise RuntimeError("schema_operacional_indisponivel")
+        raise RuntimeSchemaUnavailable("schema_operacional_indisponivel")
 
 
 @contextmanager

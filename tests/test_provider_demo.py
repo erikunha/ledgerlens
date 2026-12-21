@@ -91,7 +91,7 @@ def test_child_environment_ignores_ambient_db_model_and_tracing_settings():
     env = provider_demo.build_environment(values)
 
     assert env["LEDGERLENS_ENV_FILE"] == "/dev/null"
-    assert env["LEDGERLENS_OFFLINE"] == "1"
+    assert env["LEDGERLENS_OFFLINE"] == "0"
     assert env["LANGSMITH_TRACING"] == "false"
     assert env["LANGSMITH_TRACING_V2"] == "false"
     assert env["LANGCHAIN_TRACING_V2"] == "false"
@@ -266,3 +266,18 @@ def test_termination_unwinds_the_server_cleanup():
     with pytest.raises(SystemExit) as stopped:
         provider_demo.stop_on_signal(signal.SIGTERM, None)
     assert stopped.value.code == 143
+
+
+@pytest.mark.parametrize(("override", "expected"), [(None, "0"), ("1", "1")])
+def test_only_web_services_offer_optional_investigations(monkeypatch, override, expected):
+    values = configuration()
+    if override is not None:
+        values["LEDGERLENS_OFFLINE"] = override
+    jobs = []
+    monkeypatch.setattr(provider_demo, "run_job", lambda command, env, **kwargs: jobs.append(env))
+    monkeypatch.setattr(provider_demo, "serve", jobs.append)
+    provider_demo.launch(provider_demo.SERVE, provider_demo.build_environment(values))
+    check, web = jobs
+    assert check["LEDGERLENS_OFFLINE"] == "1"
+    assert web["LEDGERLENS_OFFLINE"] == expected
+    assert "OPENAI_API_KEY" not in web

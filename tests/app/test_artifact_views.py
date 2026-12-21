@@ -32,7 +32,7 @@ def test_replay_selects_each_recording_and_event():
         assert record["question"] in [item.value for item in page.subheader]
         events = (SITE / catalog / record["bundle_path"] / "events.jsonl").read_text().splitlines()
         page.selectbox[1].select(len(events)).run()
-        assert json.loads(page.json[-1].value)["seq"] == len(events)
+        assert json.loads(page.json[0].value)["seq"] == len(events)
         assert not page.exception
 
 
@@ -52,7 +52,8 @@ def test_recording_uses_postgres_for_the_manifest_events_and_downloads(monkeypat
     monkeypatch.setattr(artifact_views, "SITE", tmp_path)
     downloads = {}
 
-    def download(label, data, *, file_name, mime):
+    def download(label, data, *, file_name, mime, on_click):
+        assert on_click == "ignore"
         downloads[file_name] = data
 
     monkeypatch.setattr(artifact_views.st, "download_button", download)
@@ -60,7 +61,7 @@ def test_recording_uses_postgres_for_the_manifest_events_and_downloads(monkeypat
     assert not page.exception
     assert not page.error
     assert all("Modified local answer" not in str(item.value) for item in page.markdown)
-    assert json.loads(page.json[-1].value) == json.loads(events.splitlines()[0])
+    assert json.loads(page.json[0].value) == json.loads(events.splitlines()[0])
     assert downloads == {MANIFEST_FILE: manifest, EVENTS_FILE: events}
 
 

@@ -5,18 +5,18 @@
   "files": [
     {
       "path": "AGENTS.md",
-      "bytes": 2573,
-      "sha256": "a0b47fd29d083955804eb7eee93bbc626b9fe29b0ee494c1e5aaf7677e824095"
+      "bytes": 3668,
+      "sha256": "974fe813f39f214424471b3266b99c766eb0c4767bf7f9ddf690e3a365bc0225"
     },
     {
       "path": "README.md",
-      "bytes": 6186,
-      "sha256": "98272e9f118b3cad0b6f0a10a20e4c6b563fc386a0296b646dc2d9ec8dc50a46"
+      "bytes": 9154,
+      "sha256": "f0f853d6d1aa5f954c085077e6f8a390cd2d20f0f4a8d84157888d275f59c97f"
     },
     {
       "path": "adrs/ADR-P001-preserve-python-core.md",
-      "bytes": 894,
-      "sha256": "8a493978520e5a1c28e3e78ab8ce7de81ce56096ec2bf6d3c048cd0f7f2478f5"
+      "bytes": 893,
+      "sha256": "1ea33159f53e3922e71a1f1a52ce2601a3703c347bc155b0f6863dcd9626f37d"
     },
     {
       "path": "adrs/ADR-P002-replay-truthfulness.md",
@@ -60,8 +60,8 @@
     },
     {
       "path": "adrs/README.md",
-      "bytes": 1249,
-      "sha256": "1c1eacc8154248fbe7f4a442f063c15b0a7463cea48e78d581c915eefcb78069"
+      "bytes": 1248,
+      "sha256": "45a56e4ffb6194756eda9a8345e75b994b3b01a83aa0ae2440148d05244ae679"
     },
     {
       "path": "contracts/examples/live-run-request.json",
@@ -130,38 +130,38 @@
     },
     {
       "path": "design/SCREEN-WIREFRAMES.md",
-      "bytes": 5495,
-      "sha256": "4b6b38f94dd902e92ff0e65a000ce96d3d20b29f1cc426946e90eabce3582157"
+      "bytes": 5489,
+      "sha256": "e363b79cf120c57dea80f05865a2e6ae6f00ec9813a57581e7566a202e45904b"
     },
     {
-      "path": "docs/00-RESUMO-EXECUTIVO-PT.md",
-      "bytes": 4485,
-      "sha256": "08be093988e29a845270930ac09d51dff289f9a93d5c415d181ad5a41e7fd4c1"
+      "path": "docs/00-EXECUTIVE-SUMMARY.md",
+      "bytes": 4322,
+      "sha256": "68503553489e1cd5554f6892e8e649bdac6ea704a78ba944159349f2f070f28c"
     },
     {
       "path": "docs/01-REPOSITORY-AUDIT.md",
-      "bytes": 7866,
-      "sha256": "8588b97a284db98c2807e5009bcd361112d28db8a06d99f28433d890f7024084"
+      "bytes": 7850,
+      "sha256": "9775bce2aa5420f09ff0eaea7147b16cb14ee51c6a16295338faa21d6be7060b"
     },
     {
       "path": "docs/02-PRD-AND-DEFINITION-OF-DONE.md",
-      "bytes": 7687,
-      "sha256": "b0ce210821cf61185f4da23edd5b3e5ab21e632f807fdb272140a03d88c43b2e"
+      "bytes": 7677,
+      "sha256": "a41dc6a9823d91c7ea1b7c95ff388b89c01453ce5129ac0335179aca4888ba70"
     },
     {
       "path": "docs/03-EXPERIENCE-AND-SCREENS.md",
-      "bytes": 10344,
-      "sha256": "585edd28092de4d9ef2d0758a0430be095443eb2faa127838568071720e9c809"
+      "bytes": 10335,
+      "sha256": "7ef35e1c0e0e1af49a08d3a8dd85af1aaaf21d040586265166ebc8af50fd625a"
     },
     {
       "path": "docs/04-SCENARIO-AND-SIMULATION-ENGINE.md",
-      "bytes": 9240,
-      "sha256": "81a927005650dc501f5840463220a2a0beeefc358d4f5bc9384fb48f7b7ecba8"
+      "bytes": 9236,
+      "sha256": "06ec2005c8b7fb2d26de60a44f2e9f9f97c39b38d7e464399ebe7b380a743cf8"
     },
     {
       "path": "docs/05-SYSTEM-ARCHITECTURE.md",
-      "bytes": 8406,
-      "sha256": "72e6caba56a18781fcaeb373d75e89dc3c0bcd2769fb0ddddb33cd92481d4ac3"
+      "bytes": 8396,
+      "sha256": "e8e282b26faeae6c9dc458b38a84e0562dd0266a65554d8030d426d5d3a53964"
     },
     {
       "path": "docs/06-AGENT-RUNTIME-AND-TOOLING.md",
@@ -180,23 +180,23 @@
     },
     {
       "path": "docs/09-EVALUATION-AND-EXPERIMENTS.md",
-      "bytes": 8085,
-      "sha256": "7093c38145ed6cdf1f0e4e9e3cae505bd47c75f229ff4a10d22dcbc261765299"
+      "bytes": 8083,
+      "sha256": "f56e52c183405ffd67db44858011d1fb7e2ea19011cd4631a134759533d6c390"
     },
     {
       "path": "docs/10-SECURITY-AND-THREAT-MODEL.md",
-      "bytes": 6133,
-      "sha256": "1090ce4c565a4c1c71a342566106c115049a0808419826990adccde2467620cd"
+      "bytes": 6121,
+      "sha256": "0dbf4953c7b6aeb120951ca2c317f7556d2e107e851fed79a9618fa18c311aa6"
     },
     {
       "path": "docs/11-API-AND-INTERFACE-CONTRACTS.md",
-      "bytes": 5220,
-      "sha256": "e88198111b2f259967400908dedbe38395ea73c47ea2e2bdc167328c0a726e7a"
+      "bytes": 5217,
+      "sha256": "646e27b65853b9c348a7fcee7b14f1cc7637f463b9c54d9bba8c4a69cc5ff21b"
     },
     {
       "path": "docs/12-FRONTEND-ENGINEERING-AND-DESIGN-SYSTEM.md",
-      "bytes": 6615,
-      "sha256": "8d9ea42e926fb5fa088696e29dcfdf8d13251bf23ad4d057f6d7e9f25b4c936e"
+      "bytes": 6613,
+      "sha256": "572cb2bc43e77b59c9b5858a27569d6e09a3afad5e4dceb3c838089c1bab3770"
     },
     {
       "path": "docs/13-CI-CD-DEPLOYMENT-AND-RUNBOOKS.md",
@@ -205,8 +205,8 @@
     },
     {
       "path": "docs/14-PORTFOLIO-PRESENTATION.md",
-      "bytes": 4404,
-      "sha256": "b6fef8faacd31352ac372d34ec3f4faeea95ba6ec04c904619ffbcde03e41670"
+      "bytes": 4386,
+      "sha256": "df755e6651e4ed6fd64569b3d0bc9e18650bb29d05717b79f6750f8efd2160b9"
     },
     {
       "path": "docs/15-RISKS-AND-OPEN-DECISIONS.md",
@@ -215,8 +215,8 @@
     },
     {
       "path": "docs/16-SOURCES.md",
-      "bytes": 3318,
-      "sha256": "0e75ddc6d4d703dd1939a3143f8d3ff60eee5554dfb0786de09d2cc8a690fc6f"
+      "bytes": 3300,
+      "sha256": "152000847155c018113270e7e0215eac45f76b2423fe8ef9c5be558ddbacda60"
     },
     {
       "path": "docs/17-IMPLEMENTATION-HANDOFF.md",
@@ -230,58 +230,18 @@
     },
     {
       "path": "roadmap/IMPLEMENTATION-BACKLOG.md",
-      "bytes": 5289,
-      "sha256": "6e417abfd1b68c759cf7a09d209a5e88adbf1cf246bb1b5347679788992fef95"
+      "bytes": 5287,
+      "sha256": "99a5a9c648f571f91f4d4c627b0460756b0bd63b072a0ab0866d2ac4286f6089"
     },
     {
       "path": "roadmap/RELEASE-TRAIN.md",
-      "bytes": 4505,
-      "sha256": "47b4a246df37feb84422d8e3ddb468232440ee930565c7040014e6e27e3250a3"
-    },
-    {
-      "path": "specs/LL-R0-03-trace-event-transport.md",
-      "bytes": 4204,
-      "sha256": "8393910f07b249fe4af021ffbfd2f46f088d7fffccd2172469d94289094c03e6"
-    },
-    {
-      "path": "specs/LL-R1-04-guided-replay.md",
-      "bytes": 2852,
-      "sha256": "b8d0d6207edab9eecbdfea2d6b7b2f90a0736d7356db19413165adde1e4cbed1"
-    },
-    {
-      "path": "specs/LL-R2-02-isolated-sandbox.md",
-      "bytes": 3822,
-      "sha256": "21f76361a04678e4aa799edc91aa082c1879357dd5f5125e737edb51eb4d7267"
-    },
-    {
-      "path": "specs/LL-R3-02-ephemeral-byok.md",
-      "bytes": 3339,
-      "sha256": "44f4afbefc9648aefa31b242b6fa99678877b7d78e2770f8d9b831d28ea159f7"
-    },
-    {
-      "path": "specs/LL-R4-03-verifier-eval-reconciliation.md",
-      "bytes": 3338,
-      "sha256": "c294b35d82d7c939a70d694b3271a68933d4bfaff9b9d4f113b99222f46b0278"
+      "bytes": 4487,
+      "sha256": "03376de91f477b61c0a8dec08262df1fcc28d7db348921eb947d1cea99441dc5"
     },
     {
       "path": "verification/VALIDATION.md",
-      "bytes": 2092,
-      "sha256": "10e6def6eba83963ae5c7a39ed141e30041facb1a84c28b4d4c9c361a5c26142"
-    },
-    {
-      "path": "verification/__pycache__/generate_contracts.cpython-313.pyc",
-      "bytes": 20249,
-      "sha256": "241b0d648ef6124659a3f475d243ea7a03c497b88161637fc36324290777542a"
-    },
-    {
-      "path": "verification/__pycache__/package.cpython-313.pyc",
-      "bytes": 5999,
-      "sha256": "aa6a41d4bed78a27fa0b56c7344fba6229ec944426f0becbf5c1000813b18c1f"
-    },
-    {
-      "path": "verification/__pycache__/validate.cpython-313.pyc",
-      "bytes": 5830,
-      "sha256": "4503e415afef4c3b8f34c191698297a70d62548a76abacecbb1cf4d1c8fc0d5b"
+      "bytes": 2090,
+      "sha256": "78bd267598d68e8f7498c4bb3e5061b2db76a1b369d62cfdbd32896bb2b2d390"
     },
     {
       "path": "verification/generate_contracts.py",
@@ -290,8 +250,8 @@
     },
     {
       "path": "verification/package.py",
-      "bytes": 3511,
-      "sha256": "d53d302ff0458c3d8a8ebb7d2759163385172fbd33bd05ea57acba2247053232"
+      "bytes": 3507,
+      "sha256": "a90ead32dd9074c1c6f5db39d83806593262c0a06ca5ccc5bc68e63fa8b45b6e"
     },
     {
       "path": "verification/validate.py",

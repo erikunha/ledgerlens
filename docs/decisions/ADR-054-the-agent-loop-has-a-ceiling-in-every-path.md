@@ -152,7 +152,7 @@ path is one thing: the coordinator reaches the agent through the caller that alr
 ### 8. What this record does not decide
 
 - The measurement of the latency and of the cost per case (the p50 and the p95, the hardware, the denominator). It
-  belongs to `specs/005-r4-runtime-latency-and-cost-per-case/`, and the wall clock of the table above is a number that
+  belongs to work item 005, and the wall clock of the table above is a number that
   this milestone has to revisit when the measurement exists.
 - The caps of the SQL and of the memory (`max_sql_rows`, `max_sql_seconds`, `max_memory_items`), which belong to the
   tools and to the memory, and not to the loop of the agent.
@@ -180,7 +180,7 @@ loop. What is left of that debt is the cap of the SQL, the cap of the memory and
 The debt of this record is the number that measures the ceiling. The wall clock of 120 seconds is declared and not
 measured, because the repository has no latency measurement today, and a number that nobody measured may be wrong in
 both directions: too small and a legitimate turn is cut, too large and a loop still costs a minute and a half. The
-milestone of `specs/005-r4-runtime-latency-and-cost-per-case/` measures the p50 and the p95 of a turn and comes back
+milestone of work item 005 measures the p50 and the p95 of a turn and comes back
 to this record with the number that the wall clock has to be. The implementation is a task of that milestone, in the
 format the other tasks of the repository use:
 

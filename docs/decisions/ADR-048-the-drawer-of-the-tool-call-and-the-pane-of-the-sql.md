@@ -12,7 +12,7 @@ Status: accepted. Date: 2026-11-22.
 
 The release R1 plays a recorded investigation to any visitor, with no key and no call to a model provider
 (ADR-040, ADR-042, ADR-043). The user story 2 of the plan says that the visitor reads the trace step by
-step and that "each step opens the tool arguments and the sanitized outputs" (`specs/001-r1-public-replay/spec.md`,
+step and that "each step opens the tool arguments and the sanitized outputs" (work item 001,
 line 33). The task T048 of the plan asks for the drawer of a tool call, the task T049 asks for the pane of the
 SQL, and the task T084 asks for the focus management on that drawer and on the status region of the controls of
 the replay. All three are open, and T084 is marked as partially delivered.
@@ -69,7 +69,7 @@ carries the arguments, the result, the error, the duration, the status and the i
 **The plan asks for a long statement to scroll alone.** The acceptance scenario 5 of the user story 2 says that
 the SQL scrolls horizontally inside the code pane and that the page does not scroll sideways, and the edge case
 "Long SQL" says that the statement is displayed with the literals sanitized
-(`specs/001-r1-public-replay/spec.md`, lines 45 and 128). The design system already has the rule of the pane:
+(work item 001, lines 45 and 128). The design system already has the rule of the pane:
 the class `ll-code-pane` is the only area of the page that scrolls sideways
 (`apps/web/app/globals.css`, lines 159 to 163), and the body of the page never scrolls sideways (lines 120 to
 122).

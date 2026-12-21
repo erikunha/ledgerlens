@@ -116,6 +116,12 @@ def _money(row: dict[str, Any]) -> dict[str, Any]:
     return {**row, **major}
 
 
+def evidence_version(profile: Profile, account_id: str, case_id: str | None) -> str:
+    """Bind ledger evidence to the profile and account used by the investigator."""
+    source = _json_content({"profile": profile.identity, "account": account_id, "case": case_id})
+    return hashlib.sha256(source.encode()).hexdigest()
+
+
 class Workbench:
     """One authenticated account snapshot, usable by synchronous graph workers."""
 
@@ -133,15 +139,7 @@ class Workbench:
         self.locale = profile.language
         self.case_id = case.case_id if case else None
         self.account_id = account_id
-        self.evidence_version = hashlib.sha256(
-            _json_content(
-                {
-                    "profile": profile.identity,
-                    "account": account_id,
-                    "case": self.case_id,
-                }
-            ).encode()
-        ).hexdigest()
+        self.evidence_version = evidence_version(profile, account_id, self.case_id)
         self._policy_search = policy_search
         self._policy_resolve = policy_resolve
         self._profile = profile

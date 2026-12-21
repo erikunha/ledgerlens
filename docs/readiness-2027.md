@@ -167,7 +167,7 @@ flowchart LR
 **Where the work lands.** [ADR-055](decisions/ADR-055-the-policy-index-carries-the-hash-of-the-corpus.md) and
 [ADR-056](decisions/ADR-056-two-vector-sites-and-one-protocol.md), both proposed on 22 November 2026. The code is
 `ledgerlens/retrieval.py:151` and `ledgerlens/tools/policies.py:159`; the held out set of the retrieval is task T113
-of `specs/004-r4-verifier-calibration/tasks.md:99` and the measurement over it task T114 at `:104`; the dense against
+of work item 004 and the measurement over it task T114 at `:104`; the dense against
 hybrid comparison is `LL-V3-R12-03` in `docs/design/roadmap/IMPLEMENTATION-BACKLOG-V3.md:89`.
 ## 3. The verification
 
@@ -225,8 +225,8 @@ flowchart TB
 1. **The verifier is not independent of the agent in the premise and in the arithmetic.** A wrong answer whose
    citation and calculation are both self consistent is `supported`.
 2. **The stand-in can replace the model in production without saying so.** The rule that a missing model is not a pass
-   is already promised as FR-011 of `specs/004-r4-verifier-calibration/spec.md:132` and as task T108 at
-   `specs/004-r4-verifier-calibration/tasks.md:122`.
+   is already promised as FR-011 of work item 004 and as task T108 at
+   work item 004.
 3. **The report hides the costly error.** The summary computes the false positive rate and not the false `supported`
    (`ledgerlens/eval/evaluators.py:243`), the renderer prints only that (`ledgerlens/eval/run.py:781`), and the sweep
    computes the missing number already (`ledgerlens/verify/sweep.py:210`).
@@ -235,9 +235,9 @@ flowchart TB
 
 **Where the work lands.** A new record in `docs/decisions/` for the rule that the operands of a cited calculation come
 from the cited ledger; the code is `ledgerlens/verify/checks.py:116`; the task is in the milestone 21 block of
-`specs/004-r4-verifier-calibration/tasks.md`, the report of the costly error being task T105 at `:116`; the renderer
+work item 004, the report of the costly error being task T105 at `:116`; the renderer
 is `ledgerlens/eval/run.py:772`. The way to cite a rule of the world next to a policy is FR-011 of
-[`specs/006-r4-the-truth-of-the-policies-and-the-money/spec.md`](../specs/006-r4-the-truth-of-the-policies-and-the-money/spec.md).
+work item 006.
 ## 4. The evaluation and the integrity of its numbers
 
 **The question the audit asked.** Are the numbers measured over data nobody tuned on. Is the label a person.
@@ -339,7 +339,7 @@ flowchart LR
 [ADR-053](decisions/ADR-053-the-held-out-set-and-the-blind-labelling.md) and in
 [ADR-059](decisions/ADR-059-the-held-out-set-is-read-by-two-blind-machines-and-adjudicated.md), which changes the
 reader and keeps the blindness. The tasks are T098, T099, T104 and T114 of
-`specs/004-r4-verifier-calibration/tasks.md:76` and the five tasks T146 to T150 that the reading record adds. The map
+work item 004 and the five tasks T146 to T150 that the reading record adds. The map
 of every published number and of what it may claim is [`docs/evaluation.md`](evaluation.md), and its rule is one
 sentence: "Every number names the dataset it was measured over, and the restriction that applies to that dataset"
 (`docs/evaluation.md:12`).
@@ -405,8 +405,8 @@ flowchart TB
 **Where the work lands.** The threat model of the design package is published as `SECURITY.md` at the root, built from
 `docs/design/docs/10-SECURITY-AND-THREAT-MODEL.md:11`, with the verification column filled with the tests that exist. The
 Origin check is in `ledgerlens/api/sandbox.py`, the trust tier and the quarantine in
-`docs/design/advanced-specs/R12-04-versioned-memory-with-poisoning-quarantine.md:15`, and the adversarial laboratory in
-`docs/design/advanced-specs/R13-02-safe-adversarial-laboratory.md:3`.
+R12 04 versioned memory with poisoning quarantine, and the adversarial laboratory in
+R13 02 safe adversarial laboratory.
 
 ## 6. The observability and the provenance
 
@@ -484,7 +484,7 @@ resolved case (`docs/design/docs/09-EVALUATION-AND-EXPERIMENTS.md:44`) and for t
 The live run computes the two costs and keeps them in memory. The `CostReport` refuses to print a dollar amount it
 cannot compute (`ledgerlens/byok/budget.py:328`), which is right, and it dies with the process
 (`ledgerlens/api/live_run.py:977`). The planned artifact of the cost per correctly resolved case has no numerator and
-no denominator (`docs/design/advanced-specs/R9-03-cost-per-correctly-resolved-case.md:3`).
+no denominator.
 
 The failure surface degrades well in the tools and badly in the facade. The refusal handlers cover the contract error
 and the validation error (`ledgerlens/api/sandbox.py:316`), the connection of the Postgres store raises when the
@@ -529,14 +529,14 @@ flowchart TB
    or the container is absent (`tests/sandbox/conftest.py:94`).
 
 **Where the work lands.** The milestone that measures the runtime is
-[`specs/005-r4-runtime-latency-and-cost-per-case/`](../specs/005-r4-runtime-latency-and-cost-per-case/spec.md), whose
+work item 005, whose
 milestone 26 is titled "The p50 and the p95 of the latency, the cost of an investigation, the cost of a correctly
 resolved case and the wall clock of the cap"
-([plan.md](../specs/005-r4-runtime-latency-and-cost-per-case/plan.md): `:41`). Its tasks T132 to T140 write the
+(plan.md: `:41`). Its tasks T132 to T140 write the
 collector of the latency, the columns of the two reports, the package of the economics with the categories `model`,
 `compute`, `review` and `error_assumption`, the report of the cost and the guard that refuses a published number that
 does not name its set, its role, its denominator and its hardware
-([tasks.md](../specs/005-r4-runtime-latency-and-cost-per-case/tasks.md): `:106` to `:123`).
+(tasks.md: `:106` to `:123`).
 
 ## 8. The public surface
 
@@ -771,7 +771,7 @@ the real model (`scripts/sweep_nli_thresholds.py:224` to `:228`) and the evaluat
 (`ledgerlens/eval/run.py:1069`). The offline report names the stand-in in its verifier block
 (`data/eval/report_offline.md:27`). The live product names nothing: the answer has the same shape, the same verdicts
 and the same green or amber, and only the groundedness number and the share of cases that go to review change. The rule
-that would close the silence is already promised as FR-011 of `specs/004-r4-verifier-calibration/spec.md:132`, and the
+that would close the silence is already promised as FR-011 of work item 004, and the
 field that would carry it, `verification_status`, is in the contract and in the web schema
 (`apps/web/lib/api/schemas.ts:165`) and in no Python module of the repository.
 
@@ -796,8 +796,7 @@ threshold of 0.34 raises the review flag (`ledgerlens/verify/thresholds.json:4`)
 `escalate_to_human`, and the escalation rules read the ledger again, read only, so the escalation does not depend on
 the agent's choice of columns (`ledgerlens/verify/escalation.py:121`). The price of that decision is the number nobody
 has: 31.1 percent of the runs of the full agent go to a person, 28 of 90, and the repository has no minute of review,
-no rate and no currency for it, although the specification of the economics requires the category
-(`docs/design/advanced-specs/R9-03-cost-per-correctly-resolved-case.md:19`).
+no rate and no currency for it, although the specification of the economics requires the category.
 
 ```mermaid
 flowchart TB
@@ -836,7 +835,7 @@ flowchart TB
    targets", and the latency they depend on does not exist.
 
 **Where the work lands.** The milestone of the runtime,
-[`specs/005-r4-runtime-latency-and-cost-per-case/`](../specs/005-r4-runtime-latency-and-cost-per-case/spec.md), whose
+work item 005, whose
 milestone 26 measures the p50 and the p95, the cost of an investigation, the cost of a correctly resolved case and the
 wall clock of the cap, and whose tasks T132 to T140 write the collector, the columns of the two reports, the package of
 the economics and the guard that refuses a published number that does not name its set, its role, its denominator and
@@ -1026,7 +1025,7 @@ network, and it is the exact confusion this record exists to end" (`:151`).
 a rule of the world, a house rule of Acme or an invention of this project, with the url and the date it was read. That
 document is the milestone that the record names, and the specification of the milestone requires it to exist, to name
 every one of the eight policies, and to carry the caveat of every rule that the audit marked as unverified (FR-013 of
-[`specs/006-r4-the-truth-of-the-policies-and-the-money/spec.md`](../specs/006-r4-the-truth-of-the-policies-and-the-money/spec.md)).
+work item 006).
 
 **The four tests that are written to fail before the corrections.** They are in the same specification, and the record
 is explicit about their purpose: a test that fails is the proof that the gap is real, and a test that passes before the
@@ -1099,7 +1098,7 @@ flowchart LR
 **Where the work lands.** The record is
 [ADR-061](decisions/ADR-061-the-corpus-of-the-policies-is-the-contract-of-a-fictional-company.md), and the work is the
 milestone of
-[`specs/006-r4-the-truth-of-the-policies-and-the-money/`](../specs/006-r4-the-truth-of-the-policies-and-the-money/spec.md),
+work item 006,
 one task per gap, each with the test that holds it, and the four tests of the audit written to fail first. The record
 also decides the sequence that the audit could not decide: the reading of the held out set was done before the corpus
 was corrected, and the set freezes the corpus of its generation, so the two negative controls keep depending on the

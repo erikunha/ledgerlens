@@ -155,7 +155,19 @@ def test_failed_investigation_preserves_its_result_when_tracing_times_out(invest
     assert json.loads(requests[0].content)["extra"]["metadata"]["succeeded"] is False
     assert b"worker-secret" not in requests[0].content
     assert "provider-secret" not in caplog.text
-    assert outputs == ["The investigation failed: RuntimeError: worker-secret"]
+    assert "worker-secret" not in caplog.text
+    assert outputs == ["The investigation failed. Review your question and try again."]
+
+
+def test_trace_summary_and_failed_step_hide_exception_details(monkeypatch):
+    errors = []
+    monkeypatch.setattr(streamlit_app.st, "error", lambda message, **kwargs: errors.append(message))
+    monkeypatch.setattr(streamlit_app.st, "markdown", lambda text: None)
+    monkeypatch.setattr(streamlit_app.st, "json", lambda *args, **kwargs: None)
+    failed = Span("run", None, "investigate", "chain", "", error="worker-secret", status="error")
+    streamlit_app.draw_span(failed, 0)
+    assert errors == ["This step failed."]
+    assert streamlit_app.trace_summary([failed]) == ("Investigation failed", "error")
 
 
 @pytest.fixture

@@ -12,7 +12,7 @@ Status: accepted. Date: 2026-11-25.
 
 The verifier of the repository decides the verdicts of the claims of a run, and the bundle of a run publishes
 the claims, the evidence and the verdicts. The design package of the evidence graph
-([specs/010](../../specs/010-r8-evidence-graph-and-provenance/spec.md)) asks for the relation between the
+(work item 010) asks for the relation between the
 claims, the evidence and the sources to be built and published: a graph that a reader can follow from a claim
 to the line behind it, served by the API with the scope of the account, and published as an artifact beside the
 bundle.
@@ -59,7 +59,6 @@ queries that a read of the run does not need.
 
 ## Links
 
-- [the specification of the milestone](../../specs/010-r8-evidence-graph-and-provenance/spec.md)
 - [ADR-073, the published bundle carries the evidence](ADR-073-the-published-bundle-carries-the-evidence-its-verdict-was-computed-on-and-it-is-reproducible.md)
 - [ADR-074, a case ends in a decision](ADR-074-a-case-ends-in-a-decision-and-the-decision-belongs-to-the-code.md)
 - [ADR-077, the published bundle is verified](ADR-077-the-published-bundle-is-verified-against-the-answer-the-run-verified.md)

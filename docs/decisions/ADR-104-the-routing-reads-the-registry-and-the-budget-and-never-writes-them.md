@@ -12,7 +12,7 @@ Status: accepted. Date: 2026-11-25.
 
 ADR-078 decided that the model of each slot of a run is chosen by the task the slot does, ADR-083 decided that
 the routing is measured against one model over the same cases, and ADR-084 and ADR-085 decided the fallback of
-a run. The milestone of [specs/016](../../specs/016-r15-inference-routing-and-finops/spec.md) is the inference
+a run. The milestone of work item 016 is the inference
 routing and the cost of the run, and this record writes down the rules that bind the routing to the registry,
 to the budget and to the live path, and the honesty of the numbers of the comparison.
 
@@ -58,7 +58,6 @@ the page of the routing carries the numbers of the measurement and the digest of
 
 ## Links
 
-- [the specification of the milestone](../../specs/016-r15-inference-routing-and-finops/spec.md)
 - [ADR-078, the model of each slot is chosen by the work it does](ADR-078-the-model-of-each-slot-is-chosen-by-the-work-it-does.md)
 - [ADR-083, the routing is measured against one model](ADR-083-the-routing-is-measured-against-one-model-over-the-same-cases-and-every-number-carries-its-set.md)
 - [ADR-037, the case of the demo runs on a bridge over the caller](ADR-037-the-case-of-the-demo-runs-on-a-bridge-over-the-caller.md)

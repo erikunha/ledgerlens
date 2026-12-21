@@ -26,6 +26,7 @@ from ledgerlens.multiagent.workbench import WorkbenchError
 
 THREAD_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}\Z")
 ACTIVE = "running"
+SOURCE_CHANGED = "versao_das_fontes_incompativel"
 REVIEW_EDIT = "edit"
 REVIEW_REJECT = "reject"
 REVIEW_ACTIONS = frozenset(("approve", REVIEW_EDIT, REVIEW_REJECT))
@@ -201,6 +202,29 @@ class InvestigationService:
             if case_id is not None:
                 self._check_case(row, case_id)
             return self._view(row, principal)
+
+    def review_context(self, principal, thread, view, expected_version):
+        """Validate the displayed evidence and recover only a durable, unacknowledged decision."""
+        if principal.role != REVIEWER:
+            raise NotFound()
+        scope = _key(principal, thread)
+        with self._connection() as db:
+            row = self._latest(db, scope)
+            if self._view(row, principal) != view:
+                raise Conflict(Reason.STALE)
+            run = row["run"]
+            snapshot = PostgresSaver(db).get_tuple({"configurable": {"thread_id": run}})
+            request = snapshot.checkpoint["channel_values"].get("audit_request") if snapshot else None
+            if request is None or request["evidence_version"] != expected_version:
+                raise Conflict(SOURCE_CHANGED)
+            if view["status"] != Notice.WAITING:
+                return None
+            decision = db.execute(
+                """SELECT action, edited_text FROM decision
+                   WHERE run=%s AND interrupt=%s AND revision=%s AND fingerprint=%s AND receipt IS NULL""",
+                (run, view["interrupt_id"], view["revision"], view["proposal_digest"]),
+            ).fetchone()
+            return (decision["action"], decision["edited_text"]) if decision else None
 
     def _history(self, db, scope, order, saver):
         turns = []
@@ -384,7 +408,7 @@ class InvestigationService:
                 and bench is not None
                 and previous_request["evidence_version"] != bench.evidence_version
             ):
-                raise Conflict("versao_das_fontes_incompativel")
+                raise Conflict(SOURCE_CHANGED)
             if decision is not None:
                 decision.record(db, run)
             elif not snap.values:

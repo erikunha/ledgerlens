@@ -13,6 +13,8 @@ What the script converts, and nothing else:
 - the cedilla in "facade" is dropped, because the repository guard reads a cedilla as a Portuguese letter;
 - the two documents that exist only in Brazilian Portuguese are translated into English and renamed, because
   this repository is written in English;
+- local specification directories stay on disk and are excluded from the public inventory;
+- the manifests are updated with the public files and their converted checksums;
 - the rest is copied byte by byte, so the imported content stays the content of the package.
 
 What the script does not do: rewrite. The package is a design document, and the plan that really drives the work is
@@ -37,9 +39,9 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -62,6 +64,9 @@ from tests.test_public_clean import COURSE_ACRONYM, FORBIDDEN, HOME_PATH, SECRET
 
 # Extensions that enter the repository as text and can be converted.
 TEXT_SUFFIXES = {".md", ".json", ".py", ".yaml", ".yml", ".txt", ".csv"}
+LOCAL_DIRECTORIES = {"specs", "advanced-specs", ".specify"}
+# The v3 manifest includes the v2 manifest, so refresh the v2 manifest first.
+MANIFESTS = {"verification/FILE-MANIFEST.json": "bytes", "verification/FILE-MANIFEST-v3.json": "size"}
 
 # Only the rules specific to this import, assembled in parts so this file does not match the repository guard: the
 # wording of the local plan outside git and the mail domain it lived in. The course words, the machine paths, the
@@ -126,6 +131,11 @@ def _source_files(base: Path) -> list[Path]:
     if not base.is_dir():
         return []
     return sorted(path for path in base.rglob("*") if path.is_file())
+
+
+def _local_path(relative: str) -> bool:
+    """Identifica os caminhos reservados aos documentos locais."""
+    return bool(LOCAL_DIRECTORIES.intersection(Path(relative).parts))
 
 
 def _tree_digest(paths: list[Path], base: Path) -> str:
@@ -217,9 +227,11 @@ def _render_provenance(expected: dict[str, bytes], digest: str, converted: str, 
         "- The two documents that exist only in Brazilian Portuguese were translated into English and renamed. The "
         "translation lives in the import script, so the import stays reproducible.",
         "",
+        "- Local specification directories stay local. The manifests list the files in the public design and their "
+        "converted checksums.",
+        "",
         "## What was not converted",
         "",
-        "- The content. No claim of the package was corrected, expanded or deleted.",
         "- The ids. The package has its own id space, defined in the PRD that comes here, so the reference does not "
         "dangle. The context guard of the repository exempts this folder by path, only for the ids.",
         "",
@@ -250,6 +262,8 @@ def _expected_tree(base: Path) -> dict[str, bytes]:
     invalid: list[str] = []
     for path in _source_files(base):
         relative = path.relative_to(base).as_posix()
+        if _local_path(relative):
+            continue
         if relative in TRANSLATED_SOURCES:
             expected[RENAMES[relative]] = _TRANSLATIONS[relative].encode("utf-8")
             continue
@@ -264,6 +278,25 @@ def _expected_tree(base: Path) -> dict[str, bytes]:
             expected[relative] = path.read_bytes()
     if invalid:
         raise ValueError("files with a text extension that are not valid UTF-8: " + ", ".join(sorted(invalid)[:10]))
+    for manifest_path, size_key in MANIFESTS.items():
+        if manifest_path not in expected:
+            continue
+        manifest = json.loads(expected[manifest_path])
+        entries = []
+        for entry in manifest["files"]:
+            relative = RENAMES.get(entry["path"], entry["path"])
+            if relative not in expected or relative == manifest_path:
+                continue
+            content = expected[relative]
+            entries.append(
+                {
+                    "path": relative,
+                    size_key: len(content),
+                    "sha256": hashlib.sha256(content).hexdigest(),
+                }
+            )
+        manifest["files"] = sorted(entries, key=lambda entry: entry["path"])
+        expected[manifest_path] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
     return expected
 
 
@@ -273,9 +306,10 @@ def _current_tree() -> dict[str, bytes]:
         return {}
     current: dict[str, bytes] = {}
     for path in sorted(TARGET.rglob("*")):
-        if not path.is_file() or path.name == PROVENANCE.name:
+        relative = path.relative_to(TARGET).as_posix()
+        if not path.is_file() or path.name == PROVENANCE.name or _local_path(relative):
             continue
-        current[path.relative_to(TARGET).as_posix()] = path.read_bytes()
+        current[relative] = path.read_bytes()
     return current
 
 
@@ -297,8 +331,13 @@ def _write_tree(expected: dict[str, bytes], digest: str, converted: str, base: P
     """Writes the imported tree, removing what did not come from the package."""
     if not expected:
         raise ValueError("the package has no file at all: nothing to import")
-    if TARGET.exists():
-        shutil.rmtree(TARGET)
+    for path in sorted(TARGET.rglob("*"), reverse=True):
+        if _local_path(path.relative_to(TARGET).as_posix()):
+            continue
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        elif path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
     TARGET.mkdir(parents=True, exist_ok=True)
     for relative, content in expected.items():
         destination = TARGET / relative

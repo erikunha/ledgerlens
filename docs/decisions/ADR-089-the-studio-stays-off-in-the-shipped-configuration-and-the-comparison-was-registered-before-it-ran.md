@@ -12,7 +12,7 @@ Status: accepted. Date: 2026-11-24.
 
 [ADR-P007](../design/adrs/ADR-P007-no-multiagent-by-default.md) is a red line: the runtime of the repository stays a
 single agent with a deterministic verifier until a paired comparison measures a gain, and the studio of
-[specs/013](../../specs/013-r11-multiagent-orchestration-studio/spec.md) is the experimental variant that the
+work item 013 is the experimental variant that the
 comparison measures. The parts A, B and C of the milestone built the baseline that is frozen
 ([the page of the baseline](../orchestration/baseline.md)), the dispatcher behind the flag and the journal with
 the resume. What the milestone still owed was the comparison itself: the measurement of the two arms over the
@@ -93,4 +93,3 @@ published with the decision that follows it, and the verifier stayed determinist
 - [the page of the baseline](../orchestration/baseline.md)
 - [the measurement of the comparison](../../ledgerlens/orchestration/comparison.py)
 - [the script of the measurement](../../scripts/measure_orchestration.py)
-- [the specification of the milestone](../../specs/013-r11-multiagent-orchestration-studio/spec.md)

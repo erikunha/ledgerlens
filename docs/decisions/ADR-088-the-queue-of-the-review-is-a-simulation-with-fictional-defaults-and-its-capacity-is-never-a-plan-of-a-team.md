@@ -12,11 +12,11 @@ Status: accepted. Date: 2026-11-24.
 
 [ADR-087](ADR-087-the-review-is-a-typed-task-the-identity-of-the-reviewer-is-the-session-and-the-agent-never-decides.md)
 built the task of the review, the table of its states and the route that takes the decision. What the milestone of
-[specs/012](../../specs/012-r10-human-review-and-approval/spec.md) still owed was the queue: the capacity of the
+work item 012 still owed was the queue: the capacity of the
 reviewers, the waiting time of a case and the comparison of two policies of the escalation.
 
 The design package
-[LL-V3-R10-03, human review queue simulator](../design/advanced-specs/R10-03-human-review-queue-simulator.md) says where
+LL-V3-R10-03, human review queue simulator says where
 the simulator lives and what it has to answer. It says two things that this decision repeats because they are the ones
 that decide whether the numbers can be trusted.
 
@@ -108,4 +108,3 @@ capacity is never a plan of a team.**
 - [the test of the simulator](../../tests/economics/test_queue.py)
 - [the page of the queue](../queue.md)
 - [the page of the review](../review.md)
-- [the specification of the milestone](../../specs/012-r10-human-review-and-approval/spec.md)

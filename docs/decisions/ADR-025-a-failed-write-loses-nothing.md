@@ -10,7 +10,7 @@ Status: accepted. Date: 2026-11-14.
 
 ## Context
 
-FR-040 of `specs/002-r2-visitor-sandbox/spec.md` asks for the two implementations of the protocol of the store to
+FR-040 of work item 002 asks for the two implementations of the protocol of the store to
 behave the same way, and the contract suite of `tests/sandbox/test_store_contract.py` is written once and run
 against both, so that is how the promise is kept.
 

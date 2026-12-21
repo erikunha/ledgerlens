@@ -56,7 +56,6 @@ not corrected.
 
 ## Links
 
-- [the specification of the milestone](../specs/019-r18-source-grounded-document-extraction/spec.md)
 - [ADR-094, a document is a source of evidence and it never corrects the ledger](decisions/ADR-094-a-document-is-a-source-of-evidence-and-it-never-corrects-the-ledger.md)
 - [the package of the pipeline](../ledgerlens/documents/)
 - [the fixtures of the documents](../data/fixtures/documents/)

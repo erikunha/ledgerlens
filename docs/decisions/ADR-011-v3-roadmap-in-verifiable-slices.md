@@ -38,9 +38,7 @@ The releases are ordered by what makes the next one possible:
 - **R2** is the sandbox: an isolated branch per visitor.
 - **R3** is bring your own key, and it comes last because it is the only one that handles a secret and spends money.
 
-Each release has a specification folder under `specs/`, written with the specification toolkit, with the user
-stories, the functional requirements, the technical plan and the ordered task list. The roadmap in
-`docs/roadmap-v3.md` is the index of those folders.
+[The roadmap](../roadmap-v3.md) groups each release by feature and links to the public implementation.
 
 ## Alternatives considered
 

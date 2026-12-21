@@ -38,6 +38,7 @@ SSL_ROOT_CERT = "sslrootcert"
 SYSTEM_CA = "system"
 CONNECT_TIMEOUT = 10
 LOCAL_HOST = "127.0.0.1"
+OFFLINE_ENV = "LEDGERLENS_OFFLINE"
 PORTAL_PORT_ENV = "LEDGERLENS_DEMO_PORT"
 API_PORT_ENV = "LEDGERLENS_DEMO_API_PORT"
 PORTAL_PORT = "55524"
@@ -154,7 +155,7 @@ def build_environment(values: Mapping[str, str]) -> dict[str, str]:
         **{key: os.environ[key] for key in SESSION_ENV if key in os.environ},
         **TRACE_DISABLED,
         "LEDGERLENS_ENV_FILE": os.devnull,
-        "LEDGERLENS_OFFLINE": "1",
+        OFFLINE_ENV: values.get(OFFLINE_ENV, "0"),
         "HF_HUB_OFFLINE": "1",
         "TRANSFORMERS_OFFLINE": "1",
         "STREAMLIT_BROWSER_GATHER_USAGE_STATS": "false",
@@ -373,6 +374,7 @@ def serve(env: dict[str, str]) -> None:
 def launch(mode: str, env: dict[str, str]) -> None:
     """Dispatch provisioning, verification or serving with only their required secrets."""
     db_env = {key: value for key, value in env.items() if key not in TRACE_ENV}
+    db_env[OFFLINE_ENV] = "1"
     if mode == PREPARE:
         run_job(
             [sys.executable, "-c", "from scripts.provider_demo import prepare_database; prepare_database()"],

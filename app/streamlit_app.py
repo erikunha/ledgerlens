@@ -50,11 +50,20 @@ import psycopg
 import streamlit as st
 from langsmith import tracing_context
 
+from app.investigation_copy import (
+    account_label,
+    display_label,
+    display_question,
+    display_value,
+    line_title,
+    translated_answer,
+)
+from app.language import is_pt, language, language_selector, localized_key, localized_tabs, tr
 from ledgerlens import demo
 from ledgerlens.agents.integrator import Integrator, build_integrator, investigate
 from ledgerlens.api.accounts import Account, account_statement, load_account_profile, load_accounts, scoped_ledger
 from ledgerlens.classic_store import DATABASE_ENV
-from ledgerlens.config import ConfigError
+from ledgerlens.config import ConfigError, offline
 from ledgerlens.embeddings import OfflineEmbeddings
 from ledgerlens.eval.dataset import build_sample_ledger
 from ledgerlens.memory.long_term import CaseMemory
@@ -109,17 +118,65 @@ header[data-testid="stHeader"], [data-testid="stMainMenu"], [data-testid="stStat
 [data-testid="stHeadingActionElements"], [data-testid="stSidebarCollapsedControl"],
 [data-testid="InputInstructions"] { display: none !important; }
 .st-key-answer-mode, .st-key-paid-answer-mode { position: sticky; top: 0; z-index: 8; padding: .45rem .8rem;
-  background: var(--st-background-color); border: 1px solid currentColor; border-radius: .5rem; }
+  background: var(--st-background-color); border: 1px solid #d5e1f0; border-radius: .6rem; color: #294568; }
 .st-key-paid-answer-mode { background: #fff1c7; color: #533205; border: 2px solid #a66508; }
 .st-key-paid-answer-mode button { background: #fffafa; color: #533205; }
-.block-container { padding-top: 2rem; max-width: 1160px; }
+.block-container { padding-top: 1.1rem; max-width: 1250px; }
+.st-key-demo-navigation { padding-bottom: .75rem; border-bottom: 1px solid #dbe2ec; row-gap: .4rem; }
+.ll-wordmark { display: inline-flex; align-items: center; gap: .55rem; margin-right: .75rem;
+  color: #162a49; font-size: 1.15rem; font-weight: 750; letter-spacing: -.04em; }
+.ll-wordmark span { position: relative; width: 1.55rem; height: 1.55rem; border-radius: .42rem; background: #2f5bd3; }
+.ll-wordmark span::before, .ll-wordmark span::after { content: ""; position: absolute; left: .34rem;
+  height: 2px; border-radius: 2px; background: white; }
+.ll-wordmark span::before { top: .42rem; width: .85rem; box-shadow: 0 .31rem white; }
+.ll-wordmark span::after { top: 1.04rem; width: .5rem; }
+.st-key-demo-navigation button p, .st-key-demo-navigation a p { font-size: .91rem; }
+.block-container [data-testid="stHeading"] :is(h1,h2,h3) { letter-spacing: -.025em; line-height: 1.25;
+  color: #182c48; padding: .2rem 0; }
+.block-container [data-testid="stHeading"] h1 { font-size: 1.8rem; }
+.block-container [data-testid="stHeading"] h2 { font-size: 1.38rem; }
+.block-container [data-testid="stHeading"] h3 { font-size: 1.15rem; }
+.block-container [data-testid="stMetricLabel"] p { white-space: normal; overflow-wrap: anywhere; }
+.block-container [data-testid="stMetricValue"] { font-variant-numeric: tabular-nums; font-size: 1.65rem; }
+.block-container [data-testid="stExpander"] [data-testid="stJson"] { max-height: 16rem; overflow: auto; }
+.block-container [data-testid="stExpander"] summary { min-height: 2.75rem; }
+.block-container [data-testid="stExpander"] summary p { line-height: 1.45; font-weight: 600; }
+.block-container [data-testid="stExpander"] details[open] > summary { border-bottom: 1px solid #dde4ef; }
+.block-container [class*="st-key-change-values-"] [data-testid="stMetricValue"] { font-size: 1.05rem; }
+.block-container [data-testid="stMetricValue"] > div { white-space: normal; overflow-wrap: anywhere; }
+.block-container [class*="st-key-line-"] [data-testid="stCaptionContainer"] p { font-size: .9rem; color: #49596f; }
+.block-container :is(a,button):focus-visible { outline: 3px solid #3060cd; outline-offset: 2px; }
+.st-key-composer, .st-key-examples { gap: .6rem; }
+.st-key-examples [class*="st-key-suggestion-"] button { justify-content: flex-start; text-align: left; }
+.st-key-examples [class*="st-key-suggestion-"] button p { text-align: left; }
+@media (max-width: 1199px) {
+  .st-key-demo-navigation { column-gap: .25rem; }
+  .st-key-demo-navigation [data-testid="stElementContainer"]:has(.ll-wordmark) { flex: 1 0 calc(100% - 220px); }
+  .st-key-demo-navigation [data-testid="stElementContainer"]:has([data-testid="stButton"]) {
+    order: 2; flex: 1 1 15%; }
+  .st-key-demo-navigation [data-testid="stButton"] button { width: 100%; }
+}
+@media (max-width: 900px) {
+  .st-key-demo-navigation [data-testid="stElementContainer"]:has([data-testid="stButton"]) {
+    flex: 1 1 30%; }
+}
+@media (max-width: 640px) {
+  .block-container { padding: .8rem 1rem 3rem; }
+  .st-key-demo-navigation [data-testid="stElementContainer"]:has([data-testid="stButton"]) {
+    flex: 1 1 45%; }
+  .st-key-demo-navigation [data-testid="stElementContainer"]:has(.ll-wordmark) { flex: 1 0 auto; }
+  .st-key-answer-mode { position: static; gap: .3rem; }
+  .ll-wordmark { font-size: 1rem; margin: 0; }
+}
 [data-testid="stCaptionContainer"] { opacity: 1; }
-[data-testid="stCaptionContainer"] p { color: #5f5c58; }
+[data-testid="stCaptionContainer"] p { color: #52627a; }
 .st-key-brand h1 { font-size: 1.75rem; padding: 0; }
-.st-key-featured-case { background: #eef4ff; border-left: 4px solid #2f5bd3; }
-.st-key-featured-case h3 { max-width: 35ch; }
+.st-key-featured-case { padding: 1rem; background: #eef4ff; border-left: 4px solid #2f5bd3; }
+.block-container .st-key-featured-case [data-testid="stHeading"] h3 { max-width: 62ch; font-size: 1.3rem; }
+.st-key-featured-case, .st-key-help, .st-key-brand { gap: .55rem; }
 .st-key-account-card { background: var(--secondary-background-color); }
-.st-key-account-card [data-testid="stMetricValue"] { font-size: 1.35rem; }
+.st-key-account-card [data-testid="stMetricValue"] { font-size: 1.18rem; }
+.st-key-account-card [data-testid="stMetricValue"] > div { white-space: normal; overflow-wrap: anywhere; }
 .st-key-account-card [data-testid="stMetricLabel"] p { white-space: normal; overflow-wrap: anywhere; }
 .ll-avatar { width: 2.6rem; height: 2.6rem; border-radius: 50%; background: #2f5bd3; color: #fff;
   display: flex; align-items: center; justify-content: center; font-weight: 600; letter-spacing: 0.02em; }
@@ -128,7 +185,6 @@ header[data-testid="stHeader"], [data-testid="stMainMenu"], [data-testid="stStat
 [class*="st-key-line-"] details summary p { font-size: 0.95rem; }
 .st-key-chat [data-testid="stExpander"] [data-testid="stVerticalBlock"] { gap: 0.15rem; }
 @media (min-width: 641px) {
-  .st-key-help { position: sticky; top: 1rem; }
   [data-testid="stLayoutWrapper"]:has(> .st-key-chat) {
     height: max(420px, calc(100vh - 430px)) !important; flex: 0 0 auto !important;
   }
@@ -137,8 +193,12 @@ header[data-testid="stHeader"], [data-testid="stMainMenu"], [data-testid="stStat
 @media (max-width: 640px) {
   .st-key-account-card [data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: wrap; }
   .st-key-account-card [data-testid="stColumn"] { min-width: 30% !important; flex: 1 1 30% !important; }
-  .st-key-account-card [data-testid="stColumn"]:first-child { flex-basis: 100% !important; }
   .st-key-chat { height: auto !important; max-height: none !important; }
+}
+@media (max-width: 355px) {
+  .ll-wordmark span { display: none; }
+  .st-key-demo-navigation a [data-testid="stIconMaterial"] { display: none; }
+  .st-key-demo-navigation :is(button,a) { padding-inline: .4rem; }
 }
 </style>
 """
@@ -147,18 +207,27 @@ FOCUS_DRAFT = """
 <style>
 @keyframes ll-flash { 0% { box-shadow: 0 0 0 3px rgba(47, 91, 211, 0.55); } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: no-preference) {
-  .st-key-draft input { animation: ll-flash 1.6s ease-out; }
+  .st-key-draft textarea { animation: ll-flash 1.6s ease-out; }
 }
 </style>
 <script>
 setTimeout(() => {
-  const box = document.querySelector('.st-key-draft input');
+  const box = document.querySelector('.st-key-draft textarea');
   if (box) {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     box.scrollIntoView({block: 'nearest', behavior: reduced ? 'instant' : 'smooth'});
     box.focus({preventScroll: true});
   }
 }, 250);
+</script>
+"""
+
+
+REVEAL_PAGE = """
+<script>
+requestAnimationFrame(() => {
+  document.querySelector('[data-testid="stMain"]')?.scrollTo({top: 0, behavior: 'instant'});
+});
 </script>
 """
 
@@ -170,22 +239,6 @@ requestAnimationFrame(() => {
   const replies = document.querySelectorAll('.st-key-chat [data-testid="stChatMessage"]');
   replies[replies.length - 1]?.scrollIntoView({block: 'nearest'});
 });
-</script>
-"""
-
-
-# Keep native blur-to-save behavior when opening settings, and route Enter to the same submit button.
-COMPOSER_ENTER = """
-<script>
-const composer = document.querySelector('.st-key-composer');
-if (composer && !composer.dataset.enterBound) {
-  composer.dataset.enterBound = 'true';
-  composer.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' || event.isComposing || event.repeat || !event.target.matches('input')) return;
-    const send = composer.querySelector('.st-key-send button');
-    if (send && !send.disabled) setTimeout(() => send.click(), 0);
-  });
-}
 </script>
 """
 
@@ -290,13 +343,16 @@ def ask_agent(question: str, account_id: str) -> Integrator:
 
 
 SELECTED_DRAFT = "selected_draft"
+SCRIPTED_QUESTION = "scripted_question"
 
 
 def fill_draft(text: str, selected: list[str]) -> None:
     """Puts the question in the box, without sending: the person reads, edits and sends."""
-    st.session_state["draft"] = text
+    draft = display_question(text)
+    st.session_state["draft"] = draft
+    st.session_state[SCRIPTED_QUESTION] = text
     st.session_state["selected"] = selected
-    st.session_state[SELECTED_DRAFT] = text.strip()
+    st.session_state[SELECTED_DRAFT] = draft.strip()
     st.session_state["focus_draft"] = True
 
 
@@ -332,12 +388,10 @@ def is_test_message(question: str) -> bool:
 
 
 def submit_draft() -> None:
-    """Keeps the box's text as the turn's question and clears the box."""
+    """Clear the draft only after the question is accepted."""
     st.session_state["question"] = st.session_state.get("draft", "").strip()
     st.session_state["reveal_reply"] = bool(st.session_state["question"])
     st.session_state["submission_mode"] = st.session_state.get("investigation_mode", SCRIPTED_MODE)
-    if st.session_state["submission_mode"] != OPENAI_MODE:
-        st.session_state["draft"] = ""
 
 
 def switch_account() -> None:
@@ -345,6 +399,8 @@ def switch_account() -> None:
     st.session_state.pop("live_run", None)
     st.session_state.pop("explore_payment", None)
     st.session_state.pop("question", None)
+    st.session_state.pop(SELECTED_DRAFT, None)
+    st.session_state.pop(SCRIPTED_QUESTION, None)
     st.session_state["turns"] = []
     st.session_state["thread_id"] = f"app-{uuid.uuid4().hex[:8]}"
     st.session_state["draft"] = ""
@@ -370,10 +426,12 @@ def depth_of(span: Span, spans: dict[str, Span]) -> int:
 
 def span_header(span: Span, depth: int) -> str:
     """A span's line: `run_type · name · latency · tokens`, indented by its depth in the tree."""
-    parts = [f"`{span.run_type}`", f"**{plain(span.name)}**"]
+    parts = [f"`{display_label(span.run_type)}`", f"**{plain(span.name)}**"]
     if span.metadata.get("label"):  # a claim's verdict
         label = span.metadata["label"]
-        parts.append(f":{VERDICT_COLORS.get(label, 'gray')}[{label}] ({plain(str(span.metadata.get('check')))})")
+        parts.append(
+            f":{VERDICT_COLORS.get(label, 'gray')}[{display_label(label)}] ({plain(str(span.metadata.get('check')))})"
+        )
     if span.latency_ms is not None:
         parts.append(f"{span.latency_ms} ms")
     tokens = (span.metadata.get("tokens") or {}).get("total")
@@ -388,7 +446,7 @@ def draw_span(span: Span, depth: int) -> None:
     """A trace node: the header always in view; the generated SQL, the error in red and the span's expanded JSON."""
     st.markdown(span_header(span, depth))
     if span.error:
-        st.error(span.error, icon=":material/error:")
+        st.error(tr("This step failed.", "Esta etapa falhou."), icon=":material/error:")
     sql = ((span.outputs or {}).get("data") or {}).get("sql") if isinstance(span.outputs, dict) else None
     if span.run_type == TOOL_RUN_TYPE and isinstance(sql, str):
         st.code(sql, language="sql", wrap_lines=True)
@@ -434,14 +492,14 @@ def final_spans(events: list[Span]) -> list[Span]:
     return list(latest.values())
 
 
-def trace_summary(spans: list[Span]) -> tuple[str, str]:
+def trace_summary(spans: list[Span], *, failed: bool = False) -> tuple[str, str]:
     """The title of the trace and the block's state, taken from the root `investigate`."""
     root = next((s for s in spans if s.parent_run_id is None), None)
+    if failed or (root and root.error):
+        return tr("Investigation failed", "A investigação falhou"), INVESTIGATION_ERROR
     if root is None:
-        return WORKING, "complete"
-    if root.error:
-        return f"Failed: {root.error}", "error"
-    return str((root.outputs or {}).get("summary") or WORKING), "complete"
+        return tr("Investigation finished", "Investigação concluída"), "complete"
+    return str((root.outputs or {}).get("summary") or tr(WORKING, "Consultando sua conta")), "complete"
 
 
 def langsmith_links(spans: list[Span]) -> None:
@@ -456,6 +514,8 @@ def show_trace(spans: list[Span]) -> None:
     label, state = trace_summary(spans)
     by_id = {s.run_id: s for s in spans}
     with st.status(label, state=state, expanded=True):
+        if is_pt():
+            st.caption("Rastreamento original do agente, com dados no idioma de origem.")
         for span in spans:
             draw_span(span, depth_of(span, by_id))
     langsmith_links(spans)
@@ -479,17 +539,18 @@ def investigate_live(
                 outcome["result"] = investigate(
                     agent, question, thread_id=thread_id, context=context, on_event=inbox.put
                 )
-        except Exception as exc:  # shown on the page; the conversation goes on
-            log.exception("the investigation failed")
-            outcome[INVESTIGATION_ERROR] = exc
+        except Exception as exc:
+            # Exception messages can contain input or provider details.
+            log.error("Investigation failed (%s)", type(exc).__name__)
+            outcome[INVESTIGATION_ERROR] = True
 
     worker = threading.Thread(target=work, name="ledgerlens-investigation", daemon=True)
     started = monotonic_ns()
     worker.start()
     events: list[Span] = []
-    status = st.status(WORKING, expanded=True) if show else None
+    status = st.status(tr(WORKING, "Consultando sua conta"), expanded=True) if show else None
     view = TraceView(status) if status is not None else None
-    spinner = st.spinner(WORKING) if status is None else None
+    spinner = st.spinner(tr(WORKING, "Consultando sua conta")) if status is None else None
     if spinner is not None:
         spinner.__enter__()
     try:
@@ -514,12 +575,16 @@ def investigate_live(
         tool_count=sum(span.run_type == TOOL_RUN_TYPE for span in spans),
     )
     if status is not None:
-        label, state = trace_summary(spans)
+        label, state = trace_summary(spans, failed=INVESTIGATION_ERROR in outcome)
         status.update(label=label, state=state, expanded=True)
         langsmith_links(spans)
     if INVESTIGATION_ERROR in outcome:
-        error = outcome[INVESTIGATION_ERROR]
-        st.error(f"The investigation failed: {type(error).__name__}: {error}")
+        st.error(
+            tr(
+                "The investigation failed. Review your question and try again.",
+                "A investigação falhou. Confira sua pergunta e tente de novo.",
+            )
+        )
         return None, spans
     return outcome["result"], spans
 
@@ -530,22 +595,45 @@ def render_result(result: InvestigationResult, observer: bool, statement_ids: se
     The trace, above the answer, already shows each tool with its arguments and envelope, each verdict and the review
     reason; here goes only what it does not show."""
     if not CITATION.sub("", result.answer).strip():
-        st.markdown("The investigation returned no answer. Try asking about a specific payment or refund.")
+        st.markdown(
+            tr(
+                "The investigation returned no answer. Try asking about a specific payment or refund.",
+                "A investigação não retornou uma resposta. Tente perguntar sobre um pagamento ou reembolso específico.",
+            )
+        )
         return
     if result.answer == OFFLINE_REFUSAL:  # nothing was looked up: there is nothing to verify or review
-        st.markdown(result.answer)
+        st.markdown(
+            tr(OFFLINE_REFUSAL, "Só posso responder às perguntas sugeridas nesta demonstração offline de pagamentos.")
+        )
         return
+    translated = translated_answer(result.answer) if is_pt() else None
+    answer = translated or result.answer
+    if is_pt() and not translated:
+        st.caption("Resposta original do agente.")
+    if observer:
+        st.markdown(CITATION.sub(lambda m: f" :gray[\\[{m.group(1)}\\]]", answer))
+    else:
+        st.markdown(CITATION.sub("", answer))
+    if translated:
+        with st.expander("Resposta original em inglês", expanded=True):
+            st.text(result.answer if observer else CITATION.sub("", result.answer))
     if not observer:
-        st.markdown(CITATION.sub("", result.answer))
         if result.requires_human_review:
-            st.caption("A support specialist will also look at this case.")
+            st.caption(
+                tr(
+                    "A support specialist will also look at this case.",
+                    "Um especialista de atendimento também analisará este caso.",
+                )
+            )
         return
-    st.markdown(CITATION.sub(lambda m: f" :gray[\\[{m.group(1)}\\]]", result.answer))
     read = sorted(demo.ids_read(result))
     if read:
-        caption = f"Ledger records read: {', '.join(read)}"
+        caption = f"{tr('Ledger records read', 'Registros consultados')}: {', '.join(read)}"
         outside = [i for i in read if statement_ids is not None and i not in statement_ids and i[:2] != "M-"]
-        st.caption(caption + (f". Not on this account: {', '.join(outside)}" if outside else ""))
+        st.caption(
+            caption + (f". {tr('Not on this account', 'Fora desta conta')}: {', '.join(outside)}" if outside else "")
+        )
 
 
 @st.fragment(run_every=LIVE_POLL_SECONDS)
@@ -565,27 +653,39 @@ def watch_live_turn(turn: dict[str, Any]) -> None:
 def show_turn(turn: dict[str, Any], observer: bool, statement_ids: set[str]) -> None:
     """A turn already answered: the question and, below it, the assistant's reply."""
     with st.chat_message("user", avatar=USER_AVATAR):
-        st.markdown(turn["question"])
+        st.markdown(display_question(turn["question"]))
         if turn.get("selected"):
-            st.caption(f"About {', '.join(turn['selected'])}")
+            st.caption(f"{tr('About', 'Sobre')} {', '.join(turn['selected'])}")
     with st.chat_message("assistant", avatar=ASSISTANT_AVATAR):
         if "notice" in turn:
-            st.markdown(turn["notice"])
+            st.markdown(display_value(turn["notice"]))
             return
         if "live_id" in turn:
-            from app.interactive_views import render_live_status
+            from app.interactive_views import RUN_STATUS_PT, live_answer, render_live_status
 
-            st.caption("OpenAI investigation")
+            st.caption(tr("OpenAI investigation", "Investigação com OpenAI"))
+            if is_pt():
+                st.caption("Resposta e dados originais da execução.")
+            terminal = turn.get("live_result")
+            if terminal:
+                status = terminal["status"]
+                fallback = tr(f"Run status: {status}", f"Situação da execução: {RUN_STATUS_PT.get(status, status)}")
+                message = live_answer(terminal) or terminal.get("error") or fallback
             if turn["live_id"] == st.session_state.get("live_run"):
-                if terminal := turn.get("live_result"):
+                if terminal:
                     if not render_live_status():
-                        st.write(terminal.get("answer") or terminal.get("error") or terminal["status"])
+                        st.write(message)
                 else:
                     watch_live_turn(turn)
-            elif terminal := turn.get("live_result"):
-                st.write(terminal.get("answer") or terminal.get("error") or terminal["status"])
+            elif terminal:
+                st.write(message)
             else:
-                st.warning("This run is no longer available in this session.")
+                st.warning(
+                    tr(
+                        "This run is no longer available in this session.",
+                        "Esta execução não está mais disponível nesta sessão.",
+                    )
+                )
             return
         if observer and turn.get("trace"):
             show_trace(turn["trace"])
@@ -600,89 +700,125 @@ def initials(name: str) -> str:
     return (parts[0][0] + (parts[-1][0] if len(parts) > 1 else "")).upper() if parts else "?"
 
 
-def account_card(account: Account, lines: list[dict[str, Any]], profile: dict[str, Any]) -> None:
+def account_identity(account: Account, profile: dict[str, Any]) -> None:
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        st.html(f'<div class="ll-avatar">{initials(account.name)}</div>', width="content")
+        plan = (
+            tr("Personal account", "Conta pessoal")
+            if account.kind == "customer"
+            else f"{tr('Business account', 'Conta comercial')}, {display_value(profile['category'])}"
+        )
+        st.markdown(
+            f":gray[{tr('Signed in as', 'Conta conectada')}]  \n**{account.name}**  \n:gray[{plan}, {account.id}]"
+        )
+
+
+def account_card(account: Account, lines: list[dict[str, Any]]) -> None:
     with st.container(border=True, key="account-card"):
-        with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-            st.html(f'<div class="ll-avatar">{initials(account.name)}</div>', width="content")
-            plan = "Personal account" if account.kind == "customer" else f"Business account, {profile['category']}"
-            st.markdown(f":gray[Signed in as]  \n**{account.name}**  \n:gray[{plan}, {account.id}]")
         for cell, (label, value) in zip(st.columns(3), demo.account_summary(lines, account.kind), strict=True):
-            cell.metric(label, value)
+            cell.metric(display_label(label), display_value(value))
 
 
 def line_label(line: dict[str, Any], kind: str, marks: dict[str, set[str]]) -> str:
     """The entry heading: amount first, then what it is, the date and the status pill; demo marks at the end."""
     label, color = demo.status_pill(line)
     parts = [
-        f"**{demo.money(line['amount'], line['currency'])}**",
-        demo.line_title(line, kind),
-        f":gray[{demo.nice_date(line['date'])}]",
-        f":{color}-badge[{label}]",
+        f"**{display_value(demo.money(line['amount'], line['currency']))}**",
+        line_title(line, kind),
+        f":gray[{display_value(demo.nice_date(line['date']))}]",
+        f":{color}-badge[{display_label(label)}]",
     ]
     if line["id"] in marks["asked"]:
-        parts.append(":blue-badge[asked about]")
+        parts.append(f":blue-badge[{tr('asked about', 'pergunta feita')}]")
     if line["id"] in marks["read"]:
-        parts.append(":orange-badge[read by assistant]")
+        parts.append(f":orange-badge[{tr('read by assistant', 'consultado pelo assistente')}]")
     return " ".join(parts)
 
 
 def render_lines(tab: str, lines: list[dict[str, Any]], account: Account, marks: dict[str, set[str]]) -> None:
     """One tab of activity: a line per record, opened for its details and "Ask about this"."""
     if not lines:
-        st.caption("Nothing here for these filters.")
+        empty = {
+            "activity": tr("No activity to show.", "Nenhuma atividade para exibir."),
+            "refunds": tr("No refunds to show.", "Nenhum reembolso para exibir."),
+            "disputes": tr("No disputes to show.", "Nenhuma contestação para exibir."),
+            "payouts": tr("No payouts to show.", "Nenhum repasse para exibir."),
+        }
+        st.caption(empty[tab])
         return
     manifest = demo.load_manifest()
     visible = lines if st.session_state.get(f"all-{tab}") else lines[:PAGE_SIZE]
     for line in visible:
         with st.expander(line_label(line, account.kind, marks), key=f"line-{tab}-{line['id']}", expanded=True):
-            st.markdown(f":gray[{demo.ID_LABELS[line['type']]}] `{line['id']}`")
-            cells = st.columns(3)
+            st.markdown(f":gray[{display_label(demo.ID_LABELS[line['type']])}] `{line['id']}`")
+            cells = st.columns(2)
             for index, (name, value) in enumerate(demo.line_details(line, account.kind)):
-                with cells[index % 3]:
-                    st.caption(name)
-                    st.markdown(value)
+                with cells[index % len(cells)]:
+                    st.caption(display_label(name))
+                    st.markdown(display_value(value))
             question = demo.ask_question(line, account.id, manifest)
             scripted = demo.offline_script(question, manifest) is not None
             available = scripted or st.session_state.get("investigation_mode") == OPENAI_MODE
             payment = next((rid for rid in line["ids"] if rid.startswith("TX-")), None)
-            actions = st.columns(2, gap="small") if payment else [st.container()]
-            actions[0].button(
-                "Ask about this",
-                key=f"ask-{tab}-{line['id']}",
-                help=f"Prepare this question: {question}" if available else OFFLINE_ASK_HELP,
-                on_click=fill_draft,
-                args=(question, [line["id"]]),
-                type="primary",
-                width="stretch",
-                disabled=not available,
-            )
-            if payment:
-                actions[1].button(
-                    "Explore data",
-                    width="stretch",
-                    key=f"explore-{tab}-{line['id']}",
-                    on_click=open_data,
-                    args=(payment, CURRENT_ACCOUNT),
+            with st.container(horizontal=True, gap="small"):
+                st.button(
+                    tr("Ask about this", "Perguntar sobre este registro"),
+                    key=f"ask-{tab}-{line['id']}",
+                    help=f"{tr('Prepare this question', 'Preparar esta pergunta')}: {display_question(question)}"
+                    if available
+                    else display_value(OFFLINE_ASK_HELP),
+                    on_click=fill_draft,
+                    args=(question, [line["id"]]),
+                    type="primary",
+                    disabled=not available,
                 )
+                if payment:
+                    st.button(
+                        tr("Explore data", "Explorar dados"),
+                        key=f"explore-{tab}-{line['id']}",
+                        on_click=open_data,
+                        args=(payment, CURRENT_ACCOUNT),
+                    )
             if line["id"] in st.session_state["selected"]:
-                st.caption("Your question is ready to review.")
+                st.caption(tr("Your question is ready to review.", "Sua pergunta está pronta para revisão."))
     if len(visible) < len(lines):
-        st.button(f"Show all {len(lines)}", key=f"show-all-{tab}", type="tertiary", on_click=show_all, args=(tab,))
+        st.button(
+            f"{tr('Show all', 'Mostrar todos')} {len(lines)}",
+            key=f"show-all-{tab}",
+            type="tertiary",
+            on_click=show_all,
+            args=(tab,),
+        )
 
 
 def render_portal(account: Account, lines: list[dict[str, Any]], marks: dict[str, set[str]]) -> None:
-    account_card(account, lines, load_account_profile(account_ledger(account.id), account.id))
-    st.markdown("#### Your activity")
-    with st.expander("Filters", icon=":material/filter_list:", expanded=True):
+    st.markdown(tr("#### Your activity", "#### Sua atividade"))
+    with st.expander(tr("Filters", "Filtros"), icon=":material/filter_list:", expanded=True):
         period, status, search = st.columns([1, 1.4, 1])
-        period.selectbox("Period", list(demo.PERIODS), key="f_period")
-        status.multiselect(
-            "Status",
-            sorted({demo.status_pill(line)[0] for line in lines}),
-            key="f_status",
-            placeholder="Any status",
+        period.selectbox(
+            tr("Period", "Período"),
+            list(demo.PERIODS),
+            key=localized_key("f_period"),
+            format_func=partial(display_label, portuguese=is_pt()),
         )
-        search.text_input("Search by ID", key="f_search", placeholder="Search by ID")
+        status.multiselect(
+            tr("Status", "Status"),
+            sorted({demo.status_pill(line)[0] for line in lines}),
+            key=localized_key("f_status"),
+            format_func=partial(display_label, portuguese=is_pt()),
+            placeholder=tr("Any status", "Qualquer status"),
+        )
+        search.text_input(
+            tr("Search by ID", "Buscar por ID"), key="f_search", placeholder=tr("Search by ID", "Buscar por ID")
+        )
+        default_period = next(iter(demo.PERIODS))
+        if st.session_state.f_status or st.session_state.f_search or st.session_state.f_period != default_period:
+            st.button(
+                tr("Clear filters", "Limpar filtros"),
+                key="activity-reset",
+                on_click=st.session_state.update,
+                args=({"f_period": default_period, "f_status": [], "f_search": ""},),
+            )
     shown = demo.filter_lines(
         lines,
         period=st.session_state["f_period"],
@@ -694,8 +830,17 @@ def render_portal(account: Account, lines: list[dict[str, Any]], marks: dict[str
         name: [x for x in shown if (x["type"] != "Payout" if TABS[name] is None else x["type"] == TABS[name])]
         for name in names
     }
-    st.caption(f"Newest first. {len(shown)} of {len(lines)} records match the filters.")
-    for tab, name in zip(st.tabs([f"{n.capitalize()} ({len(groups[n])})" for n in names]), names, strict=True):
+    st.caption(
+        tr(
+            f"Newest first. {len(shown)} of {len(lines)} records match the filters.",
+            f"Mais recentes primeiro. {len(shown)} de {len(lines)} registros correspondem aos filtros.",
+        )
+    )
+    for tab, name in zip(
+        localized_tabs("activity_tabs", [f"{display_label(n.capitalize())} ({len(groups[n])})" for n in names]),
+        names,
+        strict=True,
+    ):
         with tab:
             render_lines(name, groups[name], account, marks)
     marked = sorted(marks["asked"] | marks["read"])
@@ -723,13 +868,15 @@ def open_data(payment_id=None, scope=FULL_SAMPLE) -> None:
 
 
 def account_picker(accounts, pending_live: bool) -> None:
-    with st.popover("Switch demo account", icon=":material/swap_horiz:", width="stretch"):
+    with st.popover(
+        tr("Switch demo account", "Trocar conta de demonstração"), icon=":material/swap_horiz:", width="stretch"
+    ):
         st.selectbox(
-            "Signed in as",
+            tr("Signed in as", "Conta conectada"),
             list(accounts),
             key="account",
             persist_state="session",
-            format_func=lambda i: accounts[i].label,
+            format_func=lambda i: account_label(accounts[i]),
             on_change=switch_account,
             disabled=pending_live,
         )
@@ -738,23 +885,39 @@ def account_picker(accounts, pending_live: bool) -> None:
 def render_account_data() -> None:
     from app.data_explorer import render_explorer
 
-    st.title("Explore data")
+    st.title(tr("Explore data", "Explorar dados"))
     ask_failed = st.session_state.pop(EXPLORER_ASK_FAILED, False)
     st.session_state.setdefault("data_scope", FULL_SAMPLE)
-    scope = st.radio("Data scope", [FULL_SAMPLE, CURRENT_ACCOUNT], key="data_scope", horizontal=True)
+    scope = st.radio(
+        tr("Data scope", "Escopo dos dados"),
+        [FULL_SAMPLE, CURRENT_ACCOUNT],
+        key=localized_key("data_scope"),
+        horizontal=True,
+        format_func=partial(display_label, portuguese=is_pt()),
+    )
     if scope == FULL_SAMPLE:
-        st.caption("All demo accounts and events. Browse the sample without an OpenAI key.")
+        st.caption(
+            tr(
+                "All demo accounts and events. Browse the sample without an OpenAI key.",
+                "Todas as contas e eventos de demonstração. Explore a amostra sem uma chave OpenAI.",
+            )
+        )
         render_explorer(sample_ledger(), "sample", None, None, full_sample=True)
         return
 
     accounts = {account.id: account for account in portal_accounts()}
     if not accounts:
-        st.warning("No demo accounts are available in the sample ledger.")
+        st.warning(
+            tr(
+                "No demo accounts are available in the sample ledger.",
+                "Não há contas de demonstração disponíveis na base de exemplo.",
+            )
+        )
         return
     st.session_state.setdefault("account", DEFAULT_ACCOUNT if DEFAULT_ACCOUNT in accounts else next(iter(accounts)))
     account = accounts[st.session_state["account"]]
     title, switch = st.columns([3, 1.2], vertical_alignment="center")
-    title.caption(f"{account.name} · {account.id} · Sample ledger")
+    title.caption(f"{account.name} · {account.id} · {tr('Sample ledger', 'Base de exemplo')}")
     with switch:
         account_picker(accounts, has_pending_turn())
     path = account_ledger(account.id)
@@ -775,7 +938,12 @@ def render_account_data() -> None:
     render_explorer(path, account.id, st.session_state.get("explore_payment"), ask_record)
     if ask_failed:
         st.error(
-            "Could not prepare the question. Check the PostgreSQL connection, then select Ask about this record again."
+            tr(
+                "Could not prepare the question. Check the PostgreSQL connection, "
+                "then select Ask about this record again.",
+                "Não foi possível preparar a pergunta. Verifique a conexão com o PostgreSQL e "
+                "selecione Perguntar sobre este registro novamente.",
+            )
         )
 
 
@@ -792,7 +960,12 @@ def render_payments() -> None:
     manifest = demo.load_manifest()
     accounts = {a.id: a for a in portal_accounts()}
     if not accounts:
-        st.warning("No demo accounts are available in the sample ledger.")
+        st.warning(
+            tr(
+                "No demo accounts are available in the sample ledger.",
+                "Não há contas de demonstração disponíveis na base de exemplo.",
+            )
+        )
         return
     st.session_state.setdefault("account", DEFAULT_ACCOUNT if DEFAULT_ACCOUNT in accounts else next(iter(accounts)))
     st.session_state.setdefault("turns", [])
@@ -802,7 +975,6 @@ def render_payments() -> None:
     if st.session_state.pop("clear_sent_draft", False):
         st.session_state["draft"] = ""
     if st.session_state["selected"]:
-        # The send callback can empty the widget before this rerun. Match the submitted text in that case.
         current_draft = st.session_state.get("question", st.session_state.get("draft", "")).strip()
         if current_draft != st.session_state.get(SELECTED_DRAFT):
             mentioned = set(demo.ledger_ids(current_draft))
@@ -813,32 +985,42 @@ def render_payments() -> None:
     mode = st.session_state.setdefault("investigation_mode", SCRIPTED_MODE)
     paid = mode == OPENAI_MODE
     with st.container(key="paid-answer-mode" if paid else "answer-mode", horizontal=True, vertical_alignment="center"):
-        indicator = "OpenAI · Using your key" if paid else "Scripted demo · No API charges"
+        indicator = (
+            tr("OpenAI · Using your key", "OpenAI · Usando sua chave")
+            if paid
+            else tr("Scripted demo · No API charges", "Demonstração roteirizada · Sem cobranças de API")
+        )
         icon = ":material/key:" if paid else ":material/shield:"
         st.markdown(f"{icon} **{indicator}**")
         if paid:
             st.button(
-                "Switch to demo",
+                tr("Switch to demo", "Voltar à demonstração"),
                 disabled=pending_live,
                 on_click=st.session_state.update,
                 args=({"requested_answer_mode": SCRIPTED_MODE},),
             )
-            configure = st.button("Configure OpenAI", disabled=pending_live)
+            configure = st.button(tr("Configure OpenAI", "Configurar OpenAI"), disabled=pending_live)
         else:
-            st.button("Use my OpenAI key", key="use-openai", on_click=request_openai)
+            action = (
+                tr("Why is OpenAI unavailable?", "Por que a OpenAI está indisponível?")
+                if offline()
+                else tr("Use my OpenAI key", "Usar minha chave OpenAI")
+            )
+            st.button(action, key="use-openai", on_click=request_openai)
             configure = st.session_state.pop("configure_requested", False)
     ready = render_live_settings(configure=configure, active=paid)
     if paid and not st.session_state.get("credential"):
         st.session_state["requested_answer_mode"] = SCRIPTED_MODE
         st.rerun()
-    brand, switch = st.columns([3, 1.2], vertical_alignment="center")
+    account = accounts[st.session_state["account"]]
+    brand, identity, switch = st.columns([2, 2, 1.5], vertical_alignment="center")
     with brand.container(key="brand"):
-        st.title("Investigations", anchor=False)
-        st.caption("Sample payments · Account investigation")
+        st.title(tr("Investigations", "Investigações"), anchor=False)
+        st.caption(tr("Sample payments · Account investigation", "Pagamentos de exemplo · Investigação da conta"))
+    with identity:
+        account_identity(account, load_account_profile(account_ledger(account.id), account.id))
     with switch:
         account_picker(accounts, pending_live)
-
-    account = accounts[st.session_state["account"]]
 
     lines = account_statement(account_ledger(account.id), account.id)
     statement_ids = {i for line in lines for i in [line["id"], *line["ids"]]}
@@ -856,100 +1038,138 @@ def render_payments() -> None:
     planted = [item for item in demo.planted(manifest) if account.id in demo.accounts_of(manifest, item.scenario)]
     featured_case = next((item for item in planted if item.lines and item.for_account(account.id) == featured), None)
     case = demo.scenario_of(manifest, featured_case.scenario) if featured_case else None
-    if featured:
-        with st.container(border=True, key="featured-case"):
-            st.subheader(featured)
-            truth = case["truth"] if case else {}
-            if "charge_brl" in truth and "refund_brl" in truth:
-                st.caption(f"Paid BRL {truth['charge_brl']} · Refunded BRL {truth['refund_brl']}")
-            payment = (
-                next((rid for rid in featured_case.lines if rid.startswith("TX-")), None) if featured_case else None
-            )
-            with st.container(horizontal=True, gap="small"):
-                st.button(
-                    "Use this question",
-                    key="featured",
-                    type="primary",
-                    on_click=fill_draft,
-                    args=(featured, demo.ledger_ids(featured)),
-                )
-                st.button(
-                    "Explore data",
-                    key="explore-featured",
-                    icon=":material/table_view:",
-                    on_click=open_data,
-                    args=(payment, CURRENT_ACCOUNT),
-                )
-    right, left = st.columns([6, 5], gap="large")
-    with left:
+    truth = case["truth"] if case else {}
+    account_card(account, lines)
+    investigation = st.container(key="help")
+    activity = st.container(key="account-statement")
+    # Keep the statement visible while the answer is generated in the investigation above it.
+    with activity:
         render_portal(account, lines, marks)
 
-    with right, st.container(border=True, key="help"):
-        st.subheader("Investigation", anchor="help")
+    with investigation:
         fallback = (last or {}).get("scenario") or (featured_case.scenario if featured_case else None)
         paid_scenario = paid_case_for(
             manifest, account.id, planted, st.session_state["selected"], st.session_state.get("draft", ""), fallback
         )
-        if paid and not paid_scenario:
-            st.info("This case supports scripted answers for this account. Switch to demo to investigate it.")
-        if not paid:
-            st.caption(PAYMENTS_MODE)
-        # The sentence of the disclosure of the AI agent sits under the question box, where the person
-        # reads it before the first answer. It comes from the domain, so the demo and the public site
-        # say the same thing (Article 50 of the EU AI Act, applied since 2 August 2026).
-        st.caption(AI_DISCLOSURE)
-        st.toggle(
-            "Show the agent trace",
-            key="observer",
-            help="The run tree of each answer, as in LangSmith: triage, each model and tool call with inputs and "
-            "outputs, the verification of each claim and escalation. Off, the answer reads as a support reply, with "
-            "no citations.",
-        )
+        editor, examples = st.columns([1.3, 1], gap="medium")
+        with editor, st.container(key="composer"):
+            st.subheader(tr("Your question", "Sua pergunta"), anchor="help")
+            if paid and not paid_scenario:
+                st.info(
+                    tr(
+                        "This case supports scripted answers for this account. Switch to demo to investigate it.",
+                        "Volte à demonstração para investigar este caso com respostas roteirizadas.",
+                    )
+                )
+            if not paid:
+                st.caption(
+                    tr(
+                        "Try a suggested question for a scripted answer.",
+                        "Escolha uma pergunta sugerida para ver a resposta roteirizada.",
+                    )
+                    if offline()
+                    else display_value(PAYMENTS_MODE)
+                )
+            st.text_area(
+                tr("Question", "Pergunta"),
+                key="draft",
+                height=136,
+                persist_state="session",
+                placeholder=tr("Type your question", "Digite sua pergunta"),
+                label_visibility="collapsed",
+            )
+            with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
+                st.toggle(
+                    tr("Show the agent trace", "Mostrar o rastreamento do agente"),
+                    key="observer",
+                    help=tr(
+                        "See calls to models and tools, evidence checks and escalations for each answer.",
+                        "Veja as chamadas ao modelo e às ferramentas, as verificações de fontes e os "
+                        "encaminhamentos de cada resposta.",
+                    ),
+                )
+                st.button(
+                    tr("Send to OpenAI", "Enviar para OpenAI") if paid else tr("Send", "Enviar"),
+                    key="send",
+                    type="primary",
+                    on_click=submit_draft,
+                    disabled=paid
+                    and (
+                        pending_live
+                        or (not is_test_message(st.session_state.get("draft", "")) and (not ready or not paid_scenario))
+                    ),
+                )
+            if "question" in st.session_state and not st.session_state["question"]:
+                st.info(tr("Type a question or choose a sample.", "Digite uma pergunta ou escolha um exemplo."))
+            if st.session_state.pop("focus_draft", False):
+                st.toast(
+                    tr("Review your question, then press Send.", "Revise sua pergunta e selecione Enviar."),
+                    icon=":material/support_agent:",
+                )
+                st.html(FOCUS_DRAFT, unsafe_allow_javascript=True)
+            st.caption(
+                tr(
+                    AI_DISCLOSURE,
+                    "A resposta é produzida por um agente de IA, e uma pessoa revisa os casos que precisam de revisão.",
+                )
+            )
+        with examples, st.container(key="examples"):
+            highlighted = featured if not turns else None
+            if highlighted:
+                with st.container(border=True, key="featured-case"):
+                    st.subheader(display_question(featured))
+                    if "charge_brl" in truth and "refund_brl" in truth:
+                        st.caption(
+                            f"{tr('Paid', 'Pago')} {display_value('BRL ' + str(truth['charge_brl']))} · "
+                            f"{tr('Refunded', 'Reembolsado')} {display_value('BRL ' + str(truth['refund_brl']))}"
+                        )
+                    payment = (
+                        next((rid for rid in featured_case.lines if rid.startswith("TX-")), None)
+                        if featured_case
+                        else None
+                    )
+                    with st.container(horizontal=True, gap="small"):
+                        st.button(
+                            tr("Use this question", "Usar esta pergunta"),
+                            key="featured",
+                            type="secondary",
+                            on_click=fill_draft,
+                            args=(featured, demo.ledger_ids(featured)),
+                        )
+                        st.button(
+                            tr("Explore data", "Explorar dados"),
+                            key="explore-featured",
+                            icon=":material/table_view:",
+                            on_click=open_data,
+                            args=(payment, CURRENT_ACCOUNT),
+                        )
+            examples_to_show = [q for q in questions if q != highlighted]
+            if examples_to_show:
+                heading = (
+                    tr("More sample questions", "Mais perguntas de exemplo")
+                    if highlighted
+                    else tr("Sample questions", "Perguntas de exemplo")
+                )
+                with st.expander(heading, expanded=True):
+                    for index, text in enumerate(examples_to_show):
+                        st.button(
+                            display_question(text),
+                            key=f"suggestion-{index}",
+                            width="stretch",
+                            on_click=fill_draft,
+                            args=(text, []),
+                        )
         talking = bool(turns) or bool(st.session_state.get("question"))
         chat = st.container(height=CHAT_HEIGHT, key="chat", autoscroll=True) if talking else st.container()
         with chat:
-            if not talking:
-                hint = "Open a payment and press **Ask about this**, or pick a question below."
-                if not paid:
-                    hint += " Suggested questions have scripted answers."
-                st.caption(hint)
             for turn in turns:
                 show_turn(turn, observer, statement_ids)
 
         if turns and not st.session_state.get("question") and st.session_state.pop("reveal_reply", False):
             st.html(REVEAL_REPLY, unsafe_allow_javascript=True)
 
-        if paid and not st.session_state.get("live_run"):
+        if (paid or st.session_state.get("credential")) and not st.session_state.get("live_run"):
             render_live_status()
-        with st.container(key="composer"):
-            field, send = st.columns([4, 2] if paid else [5, 1.3], vertical_alignment="bottom")
-            field.text_input(
-                "Question",
-                key="draft",
-                persist_state="session",
-                placeholder="Type your question",
-                label_visibility="collapsed",
-            )
-            send.button(
-                "Send to OpenAI" if paid else "Send",
-                key="send",
-                type="primary",
-                width="stretch",
-                on_click=submit_draft,
-                disabled=paid
-                and (
-                    pending_live
-                    or (not is_test_message(st.session_state.get("draft", "")) and (not ready or not paid_scenario))
-                ),
-            )
-        st.html(COMPOSER_ENTER, unsafe_allow_javascript=True)
-        if st.session_state.pop("focus_draft", False):
-            st.toast("Review your question, then press Send.", icon=":material/support_agent:")
-            st.html(FOCUS_DRAFT, unsafe_allow_javascript=True)
-        tries = st.expander("More sample questions", expanded=True)
-        with tries:
-            for index, text in enumerate(demo.account_questions(account.id, manifest)):
-                st.button(text, key=f"suggestion-{index}", width="stretch", on_click=fill_draft, args=(text, []))
         question = st.session_state.pop("question", "")
 
         if question and st.session_state.pop("submission_mode", mode) == mode:
@@ -970,13 +1190,23 @@ def render_payments() -> None:
                     st.session_state["clear_sent_draft"] = True
                     st.rerun()
                 return
+            # Match the recorded script only while the visitor has kept the suggested wording intact.
+            if question == st.session_state.get(SELECTED_DRAFT):
+                question = st.session_state.get(SCRIPTED_QUESTION, question)
+            elif is_pt():
+                question = next((q for q in questions if display_question(q) == question), question)
             with chat:
                 with st.chat_message("user", avatar=USER_AVATAR):
-                    st.markdown(question)
+                    st.markdown(display_question(question))
                 try:
                     agent = ask_agent(question, account.id)
-                except ConfigError as error:
-                    st.error(f"Could not build the agent: {error}")
+                except ConfigError:
+                    st.error(
+                        tr(
+                            "Could not start the agent. Check the configuration and try again.",
+                            "Falha ao iniciar o agente. Verifique a configuração e tente de novo.",
+                        )
+                    )
                     return
                 context = demo.account_context(account.id, account.kind, account.name, selected)
                 with st.chat_message("assistant", avatar=ASSISTANT_AVATAR):
@@ -996,7 +1226,7 @@ def render_payments() -> None:
             turns.append(
                 {"question": question, "result": result, "selected": selected, "context": context, "trace": spans}
             )
-            st.session_state["selected"] = []  # the line picked belongs to the question just sent
+            st.session_state.update(selected=[], clear_sent_draft=True)
             st.rerun()  # draws the activity again with the lines the assistant read
 
     if case:
@@ -1009,10 +1239,17 @@ def render_payments() -> None:
             st.session_state["go_to"] = destination
 
         with st.container(horizontal=True):
-            recording_label = "See the recorded calculation" if "gap_brl" in truth else "See the recording"
+            recording_label = (
+                tr("See the recorded calculation", "Ver o cálculo gravado")
+                if "gap_brl" in truth
+                else tr("See the recording", "Ver a gravação")
+            )
             st.button(recording_label, key="recording-link", on_click=open_case, args=(RECORDINGS,))
             st.button(
-                "Simulate a change to this case", key="sandbox-link", on_click=open_case, args=(CASE_SIMULATOR,)
+                tr("Simulate a change to this case", "Simular uma alteração neste caso"),
+                key="sandbox-link",
+                on_click=open_case,
+                args=(CASE_SIMULATOR,),
             )
 
 
@@ -1021,15 +1258,20 @@ def main(*, review_page: tuple[str, Callable[[], None]] | None = None) -> None:
     from app.interactive_views import CASE_SIMULATOR, CASE_SIMULATOR_TITLE, render_sandbox
     from app.project_view import REPOSITORY_URL, render_project
 
+    if review_page is None and environ.get("LEDGERLENS_PUBLIC_REVIEW") == "1":
+        from app.langgraph_review import render_review
+        from app.review_views import CATALOGS
+
+        review_page = (CATALOGS[language()]["navigation"], partial(render_review, public=True))
     pages = {
-        INVESTIGATIONS: ("Investigations", render_payments),
-        DATA_PAGE: ("Explore data", render_account_data),
-        PROJECT_PAGE: ("Project details", render_project),
-        RECORDINGS: ("Recordings", render_replay),
-        CASE_SIMULATOR: (CASE_SIMULATOR_TITLE, render_sandbox),
-        "evaluation": ("Evaluation", render_evaluation),
-        "proof-artifacts": ("Proof artifacts", render_proof),
-        "engineering": ("Engineering", render_engineering),
+        INVESTIGATIONS: (tr("Investigations", "Investigações"), render_payments),
+        DATA_PAGE: (tr("Explore data", "Explorar dados"), render_account_data),
+        PROJECT_PAGE: (tr("Project details", "Detalhes do projeto"), render_project),
+        RECORDINGS: (tr("Recordings", "Gravações"), render_replay),
+        CASE_SIMULATOR: (tr(CASE_SIMULATOR_TITLE, "Simulador de casos"), render_sandbox),
+        "evaluation": (tr("Evaluation", "Avaliação"), render_evaluation),
+        "proof-artifacts": (tr("Proof artifacts", "Artefatos de evidência"), render_proof),
+        "engineering": (tr("Engineering", "Engenharia"), render_engineering),
     }
     navigation = (INVESTIGATIONS, DATA_PAGE, RECORDINGS, CASE_SIMULATOR, PROJECT_PAGE)
     requested = st.query_params.get(VIEW_PARAM)
@@ -1052,7 +1294,8 @@ def main(*, review_page: tuple[str, Callable[[], None]] | None = None) -> None:
 
     if requested != page:
         navigate(page)
-    with st.container(horizontal=True, gap="small", key="demo-navigation"):
+    with st.container(horizontal=True, gap="small", key="demo-navigation", vertical_alignment="center"):
+        st.html('<div class="ll-wordmark"><span aria-hidden="true"></span>LedgerLens</div>', width="content")
         section = page if page in navigation else PROJECT_PAGE
         for target in navigation:
             enter_data = target == DATA_PAGE and page != DATA_PAGE
@@ -1064,18 +1307,37 @@ def main(*, review_page: tuple[str, Callable[[], None]] | None = None) -> None:
                 args=() if enter_data else (target,),
                 type="primary" if section == target else "tertiary",
             )
-        st.link_button("GitHub", REPOSITORY_URL, icon=":material/open_in_new:", help="Open the LedgerLens repository")
+        st.link_button(
+            "GitHub",
+            REPOSITORY_URL,
+            icon=":material/open_in_new:",
+            help=tr("Open the LedgerLens repository", "Abrir o repositório do LedgerLens"),
+        )
+        language_selector()
+    focus_question = page == INVESTIGATIONS and st.session_state.get("focus_draft")
+    if st.session_state.get("last_portal_page", page) != page and not focus_question:
+        st.html(REVEAL_PAGE, unsafe_allow_javascript=True)
+    st.session_state["last_portal_page"] = page
     if page == RECORDINGS:
-        st.caption(AI_DISCLOSURE)
+        st.caption(
+            tr(
+                AI_DISCLOSURE,
+                "A resposta é produzida por um agente de IA, e uma pessoa revisa os casos que precisam de revisão.",
+            )
+        )
     try:
         render()
     except psycopg.OperationalError:
         if page not in (INVESTIGATIONS, DATA_PAGE):
             raise
         st.error(
-            "The sample ledger is unavailable. Check the PostgreSQL connection and configuration, then select Retry."
+            tr(
+                "The sample ledger is unavailable. Check the PostgreSQL connection and configuration, "
+                "then select Retry.",
+                "Dados indisponíveis. Confira a conexão e a configuração do PostgreSQL e tente novamente.",
+            )
         )
-        st.button("Retry")  # Streamlit reruns this page when the button is clicked.
+        st.button(tr("Retry", "Tentar novamente"))  # Streamlit reruns this page when the button is clicked.
 
 
 if __name__ == "__main__":

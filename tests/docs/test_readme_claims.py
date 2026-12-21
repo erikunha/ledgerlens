@@ -1,20 +1,4 @@
-"""The published documents carry claims that the files of the repository can check.
-
-Why it exists: three sentences of the published documents were false, and a false sentence in a published document is
-worse than an admission of a gap. The first one put the number of a metric of the README under the wrong header of
-the table, the second one counted the datasets of the manifest wrong in the readiness audit, and the third one said
-that three releases of the roadmap were pending when the tasks of their specifications are all checked. A correction
-that decays is a correction that is not a correction, so the three claims are read from the files that hold the truth
-and compared here, and the comparison runs in the gate.
-
-What it guarantees: the trajectory column of the results table of the two READMEs carries the value that the report
-publishes under the column the header of the table names, the count of the datasets of every role in the readiness
-audit is the count of the manifest, and no row of the roadmap of a release says that the release is pending when the
-tasks of its specification are all checked.
-
-What it does not do: it writes nothing, and it reads nothing but the files of the repository, so it runs offline and
-in the first seconds of a checkout.
-"""
+"""Check public documentation against the data and both roadmap editions."""
 
 from __future__ import annotations
 
@@ -46,8 +30,8 @@ TRAJECTORY_WORDS = {
 # The words of the two languages that name the column of the trajectory in the header of the table.
 TRAJECTORY_HEADER = {"en": "traject", "pt": "trajet"}
 
-# The words of the two languages that say a release is waiting.
-PENDING_WORDS = {"pending", "pendente"}
+# Published roadmap states in both languages.
+ROADMAP_STATES = {"done": "done", "feito": "done", "pending": "pending", "pendente": "pending"}
 
 # The number words of the sentences of the audit that count the datasets of a role.
 NUMBER_WORDS = {
@@ -66,13 +50,8 @@ NUMBER_WORDS = {
 # A cell of a table of numbers: the mean, and the interval when the cell carries one.
 _CELL = re.compile(r"^([0-9]+(?:\.[0-9]+)?)(?:\s*\[([0-9]+(?:\.[0-9]+)?),\s*([0-9]+(?:\.[0-9]+)?)\])?$")
 
-# A row of a table of the roadmap, and the folder of the specification it names.
+# Stable task ID in a roadmap table.
 _ROADMAP_ROW = re.compile(r"^\|\s*(LL-V3-R\d-\d+)\s*\|")
-_SPEC_FOLDER = re.compile(r"specs/(\d{3}-[a-z0-9-]+)/")
-
-# A task of a specification, checked or not.
-_CHECKED = re.compile(r"^\s*-\s*\[x\]", re.IGNORECASE)
-_UNCHECKED = re.compile(r"^\s*-\s*\[ \]")
 
 # The claim of the audit that counts the datasets of a role, and the number word that carries the count.
 # Why the verb of the pattern carries two forms: "carry" and "carries" are the ways the sentence can say it, and
@@ -230,32 +209,25 @@ def test_the_audit_counts_the_datasets_of_the_manifest_as_the_manifest_counts_th
         )
 
 
-def test_the_roadmap_does_not_wait_for_a_specification_whose_tasks_are_all_checked() -> None:
-    """No row of the roadmap says that a release is pending when the tasks of its specification are all checked.
+def _roadmap_states(path: Path) -> dict[str, str]:
+    """Read the published state of each roadmap task."""
+    states: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        found = _ROADMAP_ROW.match(line)
+        if found is None:
+            continue
+        task_id = found.group(1)
+        state = _cells(line)[-1].lower()
+        assert task_id not in states, f"{path.name} duplicates {task_id}"
+        assert state in ROADMAP_STATES, f"{path.name} has an unknown state for {task_id}: {state}"
+        states[task_id] = ROADMAP_STATES[state]
+    assert states, f"{path.name} has no roadmap tasks"
+    return states
 
-    Why the tasks and not the state of the row: a state that says "pending" over a specification whose tasks are all
-    checked is a state that contradicts the specification, and the specification is the file a reader can check.
-    """
-    for path in (ROADMAP, ROADMAP_PT):
-        for line in path.read_text(encoding="utf-8").splitlines():
-            found = _ROADMAP_ROW.match(line)
-            if found is None:
-                continue
-            cells = _cells(line)
-            if cells[-1].strip().lower() not in PENDING_WORDS:
-                continue
-            folder = _SPEC_FOLDER.search(line)
-            assert folder is not None, (
-                f"{path.name} says that {found.group(1)} is pending and names no specification, so nothing can "
-                "check the claim"
-            )
-            tasks = (ROOT / "specs" / folder.group(1) / "tasks.md").read_text(encoding="utf-8")
-            checked = len(_CHECKED.findall(tasks))
-            unchecked = len(_UNCHECKED.findall(tasks))
-            assert unchecked > 0, (
-                f"{path.name} says that {found.group(1)} is pending and every task of "
-                f"{folder.group(1)} is checked ({checked} of them)"
-            )
+
+def test_the_roadmap_editions_publish_the_same_task_states() -> None:
+    """Both editions must give each task the same status."""
+    assert _roadmap_states(ROADMAP) == _roadmap_states(ROADMAP_PT)
 
 
 @pytest.mark.parametrize("readme", [README, README_PT], ids=["english", "portuguese"])

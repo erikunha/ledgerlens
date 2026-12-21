@@ -82,3 +82,76 @@ def test_design_import_preserves_the_external_agents_package():
     assert str(ROOT / "tests") not in sys.path[:1]
     module = importlib.util.find_spec("agents")
     assert module is None or not Path(module.origin).is_relative_to(ROOT / "tests")
+
+
+def test_import_excludes_local_spec_files_and_preserves_existing_copies(tmp_path, monkeypatch):
+    import import_v3_pack as importer
+
+    source = tmp_path / "source"
+    target = tmp_path / "target"
+    provenance = target / "ORIGEM.md"
+    monkeypatch.setattr(importer, "TARGET", target)
+    monkeypatch.setattr(importer, "PROVENANCE", provenance)
+    excluded = ("specs/notes.md", "advanced-specs/notes.md", "nested/.specify/notes.md")
+    for relative in excluded:
+        for folder, content in ((source, b"source"), (target, b"local")):
+            path = folder / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+    (source / "README.md").write_bytes(b"Public design")
+    (target / "old.md").write_bytes(b"Obsolete")
+
+    expected = importer._expected_tree(source)
+    assert expected == {"README.md": b"Public design"}
+    source_digest = importer._tree_digest(importer._source_files(source), source)
+    (source / excluded[0]).write_bytes(b"changed")
+    assert importer._tree_digest(importer._source_files(source), source) != source_digest
+    assert importer._expected_tree(source) == expected
+
+    importer._write_tree(expected, source_digest, importer._converted_digest(expected), source)
+    assert importer._current_tree() == expected
+    assert not (target / "old.md").exists()
+    for relative in excluded:
+        assert (target / relative).read_bytes() == b"local"
+
+
+def test_import_manifest_lists_only_public_files_with_converted_integrity(tmp_path):
+    import hashlib
+    import json
+
+    import import_v3_pack as importer
+
+    (tmp_path / "verification").mkdir()
+    (tmp_path / "specs").mkdir()
+    (tmp_path / "specs" / "notes.md").write_text("Local", encoding="utf-8")
+    public = b"Public \xe2\x80\x93 design"
+    (tmp_path / "README.md").write_bytes(public)
+    manifest = {
+        "files": [
+            {"path": "README.md", "bytes": len(public), "sha256": hashlib.sha256(public).hexdigest()},
+            {"path": "specs/notes.md", "bytes": 5, "sha256": hashlib.sha256(b"Local").hexdigest()},
+        ]
+    }
+    manifest_path = "verification/FILE-MANIFEST.json"
+    (tmp_path / manifest_path).write_text(json.dumps(manifest), encoding="utf-8")
+    expected = importer._expected_tree(tmp_path)
+    assert json.loads(expected[manifest_path])["files"] == [
+        {
+            "path": "README.md",
+            "bytes": len(expected["README.md"]),
+            "sha256": hashlib.sha256(expected["README.md"]).hexdigest(),
+        }
+    ]
+
+
+def test_tree_replacement_keeps_local_spec_references(tmp_path, monkeypatch):
+    import import_v3_pack as importer
+
+    target = tmp_path / "target"
+    monkeypatch.setattr(importer, "TARGET", target)
+    monkeypatch.setattr(importer, "PROVENANCE", target / "ORIGEM.md")
+    local = target / "specs" / "notes.md"
+    local.parent.mkdir(parents=True)
+    local.write_bytes(b"local reference")
+    importer._write_tree({"README.md": b"Public"}, "digest", "converted", tmp_path)
+    assert local.read_bytes() == b"local reference"

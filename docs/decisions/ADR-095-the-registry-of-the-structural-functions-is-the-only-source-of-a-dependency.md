@@ -11,14 +11,14 @@ Status: accepted. Date: 2026-11-24.
 ## Context
 
 The design package
-[LL-V3-R19-02, causal counterfactual interventions](../design/advanced-specs/R19-02-causal-counterfactual-interventions.md)
+LL-V3-R19-02, causal counterfactual interventions
 proposes a registry of the structural functions of the synthetic world, a typed intervention over that registry,
 and a report that separates a difference that the registry explains, a difference that the registry does not
 explain, and a statement of cause that nobody can check. The repository can change one field of a branch and
 read the difference between two states, but it cannot say what caused the difference, and it cannot say what
 would have happened if a rule had been different.
 
-The milestone of [specs/020](../../specs/020-r19-causal-counterfactual-interventions/spec.md) adds the engine,
+The milestone of work item 020 adds the engine,
 and the rule that decides everything is that the registry is the only source of a dependency. The largest risk
 of the milestone is a silent cause: a tool that says "because" when it cannot is worse than a tool that says
 nothing.
@@ -84,5 +84,3 @@ is learned from an observation, and every statement of the report is a statement
 - [ADR-032, the state of the branch and the hash](ADR-032-the-state-of-the-branch-and-the-hash.md)
 - [ADR-074, a case ends in a decision and the decision belongs to the code](ADR-074-a-case-ends-in-a-decision-and-the-decision-belongs-to-the-code.md)
 - [the page of the causal engine](../causal.md)
-- [the specification of the milestone](../../specs/020-r19-causal-counterfactual-interventions/spec.md)
-- [the design package](../design/advanced-specs/R19-02-causal-counterfactual-interventions.md)

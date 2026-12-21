@@ -149,7 +149,7 @@ with its own price, its own snapshot and its own clock. The replacement is not a
 
 ### The tasks this record expects
 
-The tasks are a new milestone block of `specs/005-r4-runtime-latency-and-cost-per-case/tasks.md`, which carries the ids
+The tasks are a new milestone block of work item 005, which carries the ids
 T115 to T140. The ids of this record continue from T140.
 
 - [ ] T141 Test the record of the clock in the registry, in `tests/byok/test_registry.py`: the snapshot, the announced

@@ -38,7 +38,7 @@ from ledgerlens.byok.registry import (
 from ledgerlens.run_context import RunBudget
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACTS = ROOT / "specs" / "003-r3-bring-your-own-key" / "contracts"
+CONTRACTS = ROOT / "ledgerlens" / "api" / "contracts"
 MODEL_PROFILE_SCHEMA = CONTRACTS / "model-profile.schema.json"
 LIVE_RUN_REQUEST_SCHEMA = CONTRACTS / "live-run-request.schema.json"
 CREDENTIAL_HANDLE_SCHEMA = CONTRACTS / "credential-handle.schema.json"

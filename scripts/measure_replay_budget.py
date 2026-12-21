@@ -49,8 +49,8 @@ __all__ = [
 # The folder the repository publishes, and the only source of truth for the recorded artifacts.
 DEFAULT_SITE = ROOT / "site" / "replay"
 
-# The budget the repository declares: SC-004 of the specification of the feature.
-BUDGET_SOURCE = "SC-004 of specs/001-r1-public-replay/spec.md"
+# The public decision declares the compressed payload budget per scenario.
+BUDGET_SOURCE = "docs/decisions/ADR-049-the-ledger-of-the-full-account.md"
 BUDGET_BYTES = 400 * 1024
 
 # The level of the compression, so that the measurement is the one a static host does with gzip.

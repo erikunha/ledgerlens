@@ -21,7 +21,7 @@ nothing else (`ledgerlens/api/ledger_service.py:1`, `:59`, `:141-147`). Neither 
 own. The factory of uvicorn serves the live mode without a branch layer, so it refuses every run with
 `503 BRANCH_LAYER_MISSING` (`ledgerlens/api/byok.py:1023-1029`). The deployment that really serves a live case
 is a program of 91 lines that the reader of the quickstart has to copy into the root of the repository
-(`specs/003-r3-bring-your-own-key/quickstart.md:57-150` in the revision `9a935b8`, the one before this milestone).
+(work item 003 in the revision `9a935b8`, the one before this milestone).
 
 Three obstacles stand in the way of one application that serves the two facades.
 

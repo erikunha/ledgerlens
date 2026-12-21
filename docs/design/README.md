@@ -2,7 +2,7 @@
 
 > **Date: 2026-11-11. Design-only expansion; no production implementation or GitHub modification in this deliverable.** Baseline: [`erikunha/ledgerlens`](https://github.com/erikunha/ledgerlens), static code inspection, latest observed commit `d9f5b06cc71dc6a3ad1f57a579e734ce11f15f73`.
 
-This pack **preserves all v2 portfolio master specs, contracts, ADRs and architecture documents**, and adds an extensive, open-ended strategy, AI and implementation roadmap based on Follow the Money, Follow the Bottleneck, Incentives, Value Capture, Proof of Work, Distribution, Optionality, Asymmetric Bets, Compounding and 10+ other mental models.
+This pack **preserves the v2 portfolio master design, contracts, ADRs and architecture documents**, and adds an extensive, open-ended strategy, AI and implementation roadmap based on Follow the Money, Follow the Bottleneck, Incentives, Value Capture, Proof of Work, Distribution, Optionality, Asymmetric Bets, Compounding and 10+ other mental models.
 
 ## What was added in v3
 
@@ -10,7 +10,6 @@ This pack **preserves all v2 portfolio master specs, contracts, ADRs and archite
 - **24 release stages (R0 - R23+)**, including long-term research: [`roadmap/RELEASE-TRAIN-2027-2030.md`](roadmap/RELEASE-TRAIN-2027-2030.md).
 - **161 new proposed engineering tasks:** [`roadmap/IMPLEMENTATION-BACKLOG-V3.md`](roadmap/IMPLEMENTATION-BACKLOG-V3.md).
 - **34 screen/interaction specs:** [`product/01-SCREEN-REGISTRY.md`](product/01-SCREEN-REGISTRY.md).
-- **19 high-detail engineering specs:** [`advanced-specs/`](advanced-specs/) covering economics, human review, multiagent, data isolation, security, model routing, evidence, durability, evals and proof exports.
 - **7 proposed v3 JSON Schemas + 7 matching examples:** [`contracts/schemas/`](contracts/schemas/) and [`contracts/examples/`](contracts/examples/). All example IDs and hashes are **illustrative**, not from live runs.
 - **6 strategic documents:** [`strategy/`](strategy/).
 - **9 agentic technical/research documents:** [`ai/`](ai/).
@@ -61,7 +60,7 @@ A professional Next.js front end presents an analyst's payment workspace, a scen
 
 | Document | Main content |
 |---|---|
-| [00 - Executive decision, PT-BR](docs/00-RESUMO-EXECUTIVO-PT.md) | Direction, prioritization, career/portfolio logic |
+| [00 - Executive decision](docs/00-EXECUTIVE-SUMMARY.md) | Direction, prioritization, career/portfolio logic |
 | [01 - Repo audit](docs/01-REPOSITORY-AUDIT.md) | What exists, exact files, debt, preserve/change |
 | [02 - PRD](docs/02-PRD-AND-DEFINITION-OF-DONE.md) | Personas, success metrics, constraints, detailed stories |
 | [03 - UX and screens](docs/03-EXPERIENCE-AND-SCREENS.md) | Information architecture, screens, navigation, states |
@@ -80,7 +79,6 @@ A professional Next.js front end presents an analyst's payment workspace, a scen
 | [Release train](roadmap/RELEASE-TRAIN.md) | Milestones, dependencies, quality gates and sequencing |
 | [Implementation handoff](docs/17-IMPLEMENTATION-HANDOFF.md) | First PRs, engineering-agent rules and technical acceptance |
 | [Implementation backlog](roadmap/IMPLEMENTATION-BACKLOG.md) | ID-based tasks and acceptance criteria |
-| [High-detail implementation specs](specs/) | Runnable contracts/test scenarios for P0-P1 critical components |
 | [ADRs](adrs/README.md) | Technical decisions with alternatives |
 | [Contracts](contracts/) | OpenAPI, JSON Schemas, examples, policies |
 | [Evals](eval/) | Seed evaluation protocol and test matrix |

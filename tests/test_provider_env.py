@@ -53,3 +53,11 @@ def test_local_check_uses_script_without_secrets(read_files, monkeypatch):
     assert "LEDGERLENS_DATABASE_URL" not in launch.call_args.kwargs["env"]
     with pytest.raises(SystemExit):
         profiles.main(["dev", "--prepare"])
+
+
+@pytest.mark.parametrize("profile", ["dev", "prod"])
+def test_profiles_respect_explicit_offline_mode_without_inheriting_operator_key(read_files, profile):
+    profiles.os.environ.update(LEDGERLENS_OFFLINE="1", OPENAI_API_KEY="test-operator")
+    values = profiles.load_profile(profile)
+    assert values["LEDGERLENS_OFFLINE"] == "1"
+    assert "OPENAI_API_KEY" not in values

@@ -14,9 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 DEV, PROD = "dev", "prod"
 PORTS = {hosted.PORTAL_PORT_ENV: "--port", hosted.API_PORT_ENV: "--api-port"}
 DB_PORT = "LEDGERLENS_DEMO_DB_PORT"
+COMMON_KEYS = {*PORTS, hosted.OFFLINE_ENV}
 PROFILE_KEYS = {
-    DEV: {*PORTS, DB_PORT},
-    PROD: {*PORTS, hosted.PROJECT_REF_ENV, hosted.DATABASE_ENV, *hosted.TRACE_ENV},
+    DEV: {*COMMON_KEYS, DB_PORT},
+    PROD: {*COMMON_KEYS, hosted.PROJECT_REF_ENV, hosted.DATABASE_ENV, *hosted.TRACE_ENV},
 }
 LOCAL_RUNTIME = (*hosted.SESSION_ENV, "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG")
 
@@ -28,7 +29,7 @@ def load_profile(profile: str) -> dict[str, str]:
     keys = PROFILE_KEYS[profile]
     common = dotenv_values(ROOT / ".env", interpolate=False)
     selected = dotenv_values(ROOT / f".env.{profile}", interpolate=False)
-    values = {key: value for key, value in common.items() if key in PORTS and value}
+    values = {key: value for key, value in common.items() if key in COMMON_KEYS and value}
     values.update({key: value for key, value in selected.items() if key in keys and value})
     runtime = LOCAL_RUNTIME if profile == DEV else hosted.SESSION_ENV
     values.update({key: os.environ[key] for key in (*runtime, *keys) if key in os.environ})

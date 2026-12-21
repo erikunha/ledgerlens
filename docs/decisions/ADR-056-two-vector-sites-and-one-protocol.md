@@ -125,8 +125,8 @@ drifts.
 
 ### 6. The tasks
 
-The tasks follow the format of `specs/004-r4-verifier-calibration/tasks.md`. The file that would carry them,
-`specs/005-r4-runtime-latency-and-cost-per-case/tasks.md`, does not exist today, so the ids below are reserved.
+The tasks follow the format of work item 004. The file that would carry them,
+work item 005, does not exist today, so the ids below are reserved.
 
 - [ ] T126 Write the module `ledgerlens/vectorstore.py` with the handle protocol `VectorStore` and the three
   operations `load_index`, `search_index` and `add_to_index`, with the test in `tests/retrieval/test_vectorstore.py`

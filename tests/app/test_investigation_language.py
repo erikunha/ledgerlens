@@ -1,0 +1,226 @@
+"""Check account translations and scripted question matching."""
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from app import investigation_copy
+from ledgerlens import demo
+
+
+def test_all_suggested_questions_keep_their_original_case_ids(monkeypatch):
+    monkeypatch.setattr(investigation_copy, "is_pt", lambda: True)
+    questions = demo.scripted_questions(demo.load_manifest())
+    for question in questions:
+        localized = investigation_copy.display_question(question)
+        assert localized != question
+        assert demo.ledger_ids(localized) == demo.ledger_ids(question)
+    monkeypatch.setattr(investigation_copy, "is_pt", lambda: False)
+    assert [investigation_copy.display_question(q) for q in questions] == questions
+
+
+def test_localized_display_does_not_change_underlying_question_or_filter():
+    page = AppTest.from_string("""
+from functools import partial
+import streamlit as st
+from app.language import is_pt
+from app.investigation_copy import display_label, display_question
+from app.streamlit_app import fill_draft
+from ledgerlens import demo
+question = demo.planted(demo.load_manifest())[0].question
+st.button(display_question(question), on_click=fill_draft, args=(question, ["TX-2048"]))
+st.text_input("draft", key="draft")
+st.selectbox("period", list(demo.PERIODS), key="f_period", format_func=partial(display_label, portuguese=is_pt()))
+""")
+    page.query_params["lang"] = "pt-BR"
+    page.run()
+    assert not page.exception
+    assert page.button[0].label.startswith("Por que")
+    assert page.selectbox[0].options == ["Todas as datas", "Últimos 30 dias", "Últimos 7 dias"]
+    page.button[0].click().run()
+    assert page.text_input[0].value == page.button[0].label
+    assert page.session_state["selected"] == ["TX-2048"]
+    page.selectbox[0].set_value("Last 7 days").run()
+    assert page.session_state["f_period"] == "Last 7 days"
+    assert page.selectbox[0].value == "Last 7 days"
+    page.query_params["lang"] = "en"
+    page.run()
+    assert not page.exception
+    assert page.selectbox[0].value == "Last 7 days"
+    assert page.selectbox[0].options == list(demo.PERIODS)
+    assert page.button[0].label == demo.planted(demo.load_manifest())[0].question
+    page.query_params["lang"] = "pt-BR"
+    page.run()
+    assert not page.exception
+    assert page.selectbox[0].value == "Last 7 days"
+    assert page.selectbox[0].options[-1] == "Últimos 7 dias"
+
+
+def test_presentation_formatting_and_unknown_values(monkeypatch):
+    monkeypatch.setattr(investigation_copy, "is_pt", lambda: True)
+    assert investigation_copy.display_value("BRL 29,992.87") == "BRL 29.992,87"
+    assert investigation_copy.display_value("Oct 15, 2026, 09:12 UTC") == "15/10/2026, 09:12 UTC"
+    assert investigation_copy.display_label("Partially refunded") == "Parcialmente reembolsado"
+    assert investigation_copy.display_value("TX-2048") == "TX-2048"
+    assert investigation_copy.display_value("unknown") == "unknown"
+    assert investigation_copy.display_question("Custom user question") == "Custom user question"
+
+
+def test_scripted_answers_translate_with_original_citations_and_numbers():
+    import re
+
+    manifest = demo.load_manifest()
+    translated = []
+    for scenario in manifest["scenarios"]:
+        script = demo.offline_script(scenario["questions"][0], manifest, scenario["id"])
+        if script is None:
+            continue
+        original = script[0][-1].content
+        localized = investigation_copy.translated_answer(original)
+        assert localized is not None, scenario["id"]
+        assert localized != original
+        assert re.findall(r"\[[^\]]+\]", localized) == re.findall(r"\[[^\]]+\]", original)
+        assert demo.ledger_ids(localized) == demo.ledger_ids(original)
+
+        # Compare ordered numeric tokens, including equivalent ISO and Brazilian dates.
+        english = re.sub(r"\[[^\]]+\]", "", original)
+        portuguese = re.sub(r"\[[^\]]+\]", "", localized)
+        portuguese = re.sub(r"(\d{2})/(\d{2})/(\d{4})", r"\3-\2-\1", portuguese)
+        portuguese = re.sub(r"\d[\d.]*,\d+", lambda m: m[0].replace(".", "").replace(",", "."), portuguese)
+        assert re.findall(r"\d+(?:\.\d+)?", portuguese) == re.findall(r"\d+(?:\.\d+)?", english)
+        assert investigation_copy.translated_answer(original + " ") is None
+        assert investigation_copy.translated_answer(original.replace("[sql:1", "[sql:2")) is None
+        translated.append(localized)
+    assert len(translated) == 10
+    assert investigation_copy.translated_answer("A live answer [sql:1]") is None
+
+
+def test_merchant_tabs_keep_selection_after_filtering_and_can_recover():
+    from pathlib import Path
+
+    page = AppTest.from_file(str(Path("app/streamlit_app.py").resolve()), default_timeout=60).run()
+    page.selectbox(key="account").set_value("M-03").run()
+    for locale, reset in (("en", "Clear filters"), ("pt-BR", "Limpar filtros")):
+        page.query_params["lang"] = locale
+        page.run()
+        assert len(page.tabs) == 4
+        for index in range(len(page.tabs)):
+            page.session_state["activity_tabs"] = page.tabs[index].label
+            page.text_input(key="f_search").set_value("NO-MATCH").run()
+            assert not page.exception
+            assert page.session_state["activity_tabs"] == page.tabs[index].label
+            assert page.tabs[index].label.endswith("(0)")
+            assert page.button(key="activity-reset").label == reset
+            page.button(key="activity-reset").click().run()
+            assert page.text_input(key="f_search").value == ""
+            assert page.session_state["activity_tabs"] == page.tabs[index].label
+
+
+def test_account_picker_has_stable_id_first_options_across_languages():
+    from pathlib import Path
+
+    page = AppTest.from_file(str(Path("app/streamlit_app.py").resolve()), default_timeout=60).run()
+    page.selectbox(key="account").set_value("M-03").run()
+    options = page.selectbox(key="account").options
+    for locale in ("pt-BR", "en"):
+        page.query_params["lang"] = locale
+        page.run()
+        page.run()
+        assert page.selectbox(key="account").options == options
+        assert "M-03 · Casa Verde Foods" in options
+        assert page.session_state["account"] == "M-03"
+        assert len(page.tabs) == 4
+
+
+def test_customer_can_reset_period_status_and_id_together():
+    from pathlib import Path
+
+    for locale in ("en", "pt-BR"):
+        page = AppTest.from_file(str(Path("app/streamlit_app.py").resolve()), default_timeout=60)
+        page.query_params["lang"] = locale
+        page.run()
+        page.selectbox(key="f_period").set_value("Last 7 days")
+        page.multiselect(key="f_status").set_value(["Refunded"])
+        page.text_input(key="f_search").set_value("NO-MATCH").run()
+        assert page.session_state["f_status"] == ["Refunded"]
+        assert page.session_state["f_period"] == "Last 7 days"
+        page.button(key="activity-reset").click().run()
+        assert not page.exception
+        assert page.session_state["f_period"] == next(iter(demo.PERIODS))
+        assert page.session_state["f_status"] == []
+        assert page.session_state["f_search"] == ""
+        assert page.tabs[0].label.endswith("(2)")
+        entries = page.tabs[0].expander
+        assert entries and all(entry.proto.expanded for entry in entries)
+        assert all(len(entry.columns) == 2 and len(entry.button) == 2 for entry in entries)
+
+
+@pytest.mark.parametrize(
+    ("locale", "use", "field", "connect", "send", "back", "forget"),
+    [
+        (
+            "en",
+            "Use my OpenAI key",
+            "Provider API key",
+            "Connect key",
+            "Send to OpenAI",
+            "Switch to demo",
+            "Forget key",
+        ),
+        (
+            "pt-BR",
+            "Usar minha chave OpenAI",
+            "Chave de API do provedor",
+            "Conectar chave",
+            "Enviar para OpenAI",
+            "Voltar à demonstração",
+            "Esquecer chave",
+        ),
+    ],
+)
+@pytest.mark.parametrize("origin", ["http://127.0.0.1", "https://testserver"])
+def test_optional_key_can_be_forgotten_after_switching_to_demo(
+    monkeypatch,
+    tmp_path,
+    locale,
+    origin,
+    use,
+    field,
+    connect,
+    send,
+    back,
+    forget,
+):
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+
+    from ledgerlens.api.wiring import build_wired_app
+    from ledgerlens.byok.vault import CredentialVault
+    from ledgerlens.sandbox.store import FileBranchStore
+
+    monkeypatch.setenv("LEDGERLENS_OFFLINE", "0")
+    vault = CredentialVault()
+    api = build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"), vault=vault)
+    with TestClient(api, base_url=origin) as client:
+        requests = []
+        client.event_hooks["request"].append(lambda request: requests.append(request.url.path))
+        page = AppTest.from_file(str(Path("app/streamlit_app.py").resolve()), default_timeout=60)
+        page.session_state["_visitor_http"] = client
+        page.query_params["lang"] = locale
+        page.run()
+        assert not page.exception and not requests
+        assert page.button(key="use-openai").label == use
+        page.button(key="use-openai").click().run()
+        assert next(item for item in page.text_input if item.label == field).disabled
+        assert next(item for item in page.button if item.label == connect).disabled
+        page.checkbox(key="live_consent").check().run()
+        next(item for item in page.text_input if item.label == field).set_value("fixture-only")
+        next(item for item in page.button if item.label == connect).click().run()
+        assert not page.exception and len(vault) == 1
+        assert page.button(key="send").label == send
+        next(item for item in page.button if item.label == back).click().run()
+        assert page.button(key="send").label != send
+        next(item for item in page.button if item.label == forget).click().run()
+        assert not page.exception and len(vault) == 0
+        assert "credential" not in page.session_state
+        assert "/v1/live-runs" not in requests

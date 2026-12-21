@@ -12,7 +12,7 @@ Status: accepted. Date: 2026-11-25.
 
 The recording of a case and the reader of the recording exist, and nothing told a first-time
 visitor where to start or what the trace means. The milestone of
-[specs/007](../../specs/007-r1-cold-start-guided-replay/spec.md) is the guided cold start: the path
+work item 007 is the guided cold start: the path
 that takes a visitor who knows nothing about the repository to one resolved case, in steps, with no
 key and no network.
 
@@ -75,7 +75,6 @@ repository, and this record refuses to publish it as a measurement.
 
 ## Links
 
-- [the specification of the milestone](../../specs/007-r1-cold-start-guided-replay/spec.md)
 - [ADR-042, the site of the demo serves the published artifacts](ADR-042-the-site-of-the-demo-serves-the-published-artifacts.md)
 - [ADR-074, a case ends in a decision and the decision belongs to the code](ADR-074-a-case-ends-in-a-decision-and-the-decision-belongs-to-the-code.md)
 - [ADR-075, the site publishes two catalogs](ADR-075-the-site-publishes-two-catalogs-and-each-bundle-declares-the-one-it-belongs-to.md)

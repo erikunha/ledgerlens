@@ -2,10 +2,9 @@
 
 # Roadmap v3: o LedgerLens como laboratório público de engenharia de IA aplicada
 
-Este documento é o plano de trabalho a partir de 2026-11-11. A decisão que o ancora é o
-[ADR-011](../decisions/ADR-011-v3-roadmap-in-verifiable-slices.md). A especificação detalhada de cada release vive em
-[`specs/`](../../specs/), escrita com o toolkit de especificação, e o pacote de design que dirige o ciclo inteiro é
-versionado em [`docs/design/`](../design/ORIGEM.md).
+O roadmap organiza o trabalho em releases verificáveis, conforme o
+[ADR-011](../decisions/ADR-011-v3-roadmap-in-verifiable-slices.md). O pacote público de design está em
+[`docs/design/ORIGEM.md`](../design/ORIGEM.md).
 
 ## A decisão
 
@@ -60,63 +59,51 @@ O `TraceEvent` público é o contrato de `contracts/schemas/trace-event.schema.j
 
 ## R1: o visitante sem chave
 
-A especificação está em [`specs/001-r1-public-replay/`](../../specs/001-r1-public-replay/).
-
 | ID | Tarefa | Evidência | Estado |
 |---|---|---|---|
-| LL-V3-R1-01 | Shell Next.js e tokens de design responsivos | [`specs/001-r1-public-replay/tasks.md`](../../specs/001-r1-public-replay/tasks.md) | feito |
-| LL-V3-R1-02 | Galeria de cenários sem autenticação, com procedência | [`specs/001-r1-public-replay/tasks.md`](../../specs/001-r1-public-replay/tasks.md) | feito |
-| LL-V3-R1-03 | Renderizar o trace gravado, passo a passo | [`specs/001-r1-public-replay/tasks.md`](../../specs/001-r1-public-replay/tasks.md) | feito |
-| LL-V3-R1-04 | Explorador de registros de pagamento | [`specs/001-r1-public-replay/tasks.md`](../../specs/001-r1-public-replay/tasks.md) | feito |
-| LL-V3-R1-05 | Inspetor vinculado de afirmação, veredito e evidência | [`specs/001-r1-public-replay/tasks.md`](../../specs/001-r1-public-replay/tasks.md) | feito |
-| LL-V3-R1-06 | Explorador de arquitetura com âncoras na fonte | [`specs/001-r1-public-replay/tasks.md`](../../specs/001-r1-public-replay/tasks.md) | feito |
-| LL-V3-R1-07 | Testes automatizados de acessibilidade e mobile | [`specs/001-r1-public-replay/tasks.md`](../../specs/001-r1-public-replay/tasks.md) | feito |
+| LL-V3-R1-01 | Shell Next.js e tokens de design responsivos | [`docs/decisions/ADR-105-streamlit-frontend.md`](../decisions/ADR-105-streamlit-frontend.md) e [`docs/frontend.md`](../frontend.md) | feito |
+| LL-V3-R1-02 | Galeria de cenários sem autenticação, com procedência | [`app/artifact_views.py`](../../app/artifact_views.py) e [`tests/app/test_artifact_views.py`](../../tests/app/test_artifact_views.py) | feito |
+| LL-V3-R1-03 | Renderizar o trace gravado, passo a passo | [`app/artifact_views.py`](../../app/artifact_views.py) e [`tests/replay/test_bundle.py`](../../tests/replay/test_bundle.py) | feito |
+| LL-V3-R1-04 | Explorador de registros de pagamento | [`app/data_explorer.py`](../../app/data_explorer.py) e [`tests/app/test_data_explorer.py`](../../tests/app/test_data_explorer.py) | feito |
+| LL-V3-R1-05 | Inspetor vinculado de afirmação, veredito e evidência | [`ledgerlens/api/evidence.py`](../../ledgerlens/api/evidence.py) e [`tests/api/test_evidence_api.py`](../../tests/api/test_evidence_api.py) | feito |
+| LL-V3-R1-06 | Explorador de arquitetura com âncoras na fonte | [`app/project_view.py`](../../app/project_view.py) e [`tests/app/test_project_view.py`](../../tests/app/test_project_view.py) | feito |
+| LL-V3-R1-07 | Testes automatizados de acessibilidade e mobile | [`docs/decisions/ADR-051-the-structural-baseline-and-the-paint-of-the-replay.md`](../decisions/ADR-051-the-structural-baseline-and-the-paint-of-the-replay.md) e [`tests/app/test_composer_layout.py`](../../tests/app/test_composer_layout.py) | feito |
 
-Toda tarefa da especificação do release está marcada: 90 das 90 tarefas de
-[`specs/001-r1-public-replay/tasks.md`](../../specs/001-r1-public-replay/tasks.md), e o estado de uma linha desta
-tabela segue as tarefas da especificação e não o calendário do plano.
+O R1 registra a entrega original. O frontend atual usa Streamlit, conforme o
+[ADR-105](../decisions/ADR-105-streamlit-frontend.md).
 
 O frontend consome esquemas de API versionados e nunca reimplementa uma regra de domínio. O Python continua sendo a
 autoridade.
 
 ## R2: o sandbox
 
-A especificação está em [`specs/002-r2-visitor-sandbox/`](../../specs/002-r2-visitor-sandbox/).
-
 | ID | Tarefa | Evidência | Estado |
 |---|---|---|---|
-| LL-V3-R2-01 | Comandos de mutação tipados para o sandbox | [`specs/002-r2-visitor-sandbox/tasks.md`](../../specs/002-r2-visitor-sandbox/tasks.md) | feito |
-| LL-V3-R2-02 | Fork do snapshot base imutável por sessão | [`specs/002-r2-visitor-sandbox/tasks.md`](../../specs/002-r2-visitor-sandbox/tasks.md) | feito |
-| LL-V3-R2-03 | Append e projeção idempotentes | [`specs/002-r2-visitor-sandbox/tasks.md`](../../specs/002-r2-visitor-sandbox/tasks.md) | feito |
-| LL-V3-R2-04 | Pré-visualização e diff das mutações | [`specs/002-r2-visitor-sandbox/tasks.md`](../../specs/002-r2-visitor-sandbox/tasks.md) | feito |
-| LL-V3-R2-05 | Recalcular o oráculo do cenário após a mutação | [`specs/002-r2-visitor-sandbox/tasks.md`](../../specs/002-r2-visitor-sandbox/tasks.md) | feito |
-| LL-V3-R2-06 | Reset, consistência de hash e tempo de vida | [`specs/002-r2-visitor-sandbox/tasks.md`](../../specs/002-r2-visitor-sandbox/tasks.md) | feito |
-| LL-V3-R2-07 | Isolamento ponta a ponta entre dois visitantes, e o caso de conflito | [`specs/002-r2-visitor-sandbox/tasks.md`](../../specs/002-r2-visitor-sandbox/tasks.md) | feito |
-
-Toda tarefa da especificação do release está marcada: 82 das 82 tarefas de
-[`specs/002-r2-visitor-sandbox/tasks.md`](../../specs/002-r2-visitor-sandbox/tasks.md).
+| LL-V3-R2-01 | Comandos de mutação tipados para o sandbox | [`tests/sandbox/test_mutation_jsonschema.py`](../../tests/sandbox/test_mutation_jsonschema.py) e [`tests/sandbox/test_mutation_commit.py`](../../tests/sandbox/test_mutation_commit.py) | feito |
+| LL-V3-R2-02 | Fork do snapshot base imutável por sessão | [`tests/sandbox/test_branch_fork.py`](../../tests/sandbox/test_branch_fork.py) | feito |
+| LL-V3-R2-03 | Append e projeção idempotentes | [`tests/sandbox/test_branch_events.py`](../../tests/sandbox/test_branch_events.py) e [`tests/sandbox/test_branch_projection.py`](../../tests/sandbox/test_branch_projection.py) | feito |
+| LL-V3-R2-04 | Pré-visualização e diff das mutações | [`tests/sandbox/test_mutation_preview.py`](../../tests/sandbox/test_mutation_preview.py) e [`tests/sandbox/test_diff_artifact.py`](../../tests/sandbox/test_diff_artifact.py) | feito |
+| LL-V3-R2-05 | Recalcular o oráculo do cenário após a mutação | [`tests/sandbox/test_acceptance_conformance.py`](../../tests/sandbox/test_acceptance_conformance.py) | feito |
+| LL-V3-R2-06 | Reset, consistência de hash e tempo de vida | [`tests/sandbox/test_reset.py`](../../tests/sandbox/test_reset.py) e [`tests/sandbox/test_ttl.py`](../../tests/sandbox/test_ttl.py) | feito |
+| LL-V3-R2-07 | Isolamento ponta a ponta entre dois visitantes, e o caso de conflito | [`tests/sandbox/test_isolation.py`](../../tests/sandbox/test_isolation.py) e [`tests/sandbox/test_sandbox_api.py`](../../tests/sandbox/test_sandbox_api.py) | feito |
 
 A base pública é imutável: cada visitante recebe um branch isolado e pode resetar de forma determinística. Nada escreve
 direto na tabela de domínio; um evento é escrito e o projetor recalcula.
 
 ## R3: traga a sua própria chave, por último
 
-A especificação está em [`specs/003-r3-bring-your-own-key/`](../../specs/003-r3-bring-your-own-key/).
-
 | ID | Tarefa | Evidência | Estado |
 |---|---|---|---|
-| LL-V3-R3-01 | Registro de provedores e a lista de capacidades testadas | [`specs/003-r3-bring-your-own-key/tasks.md`](../../specs/003-r3-bring-your-own-key/tasks.md) | feito |
-| LL-V3-R3-02 | Handle efêmero de segredo, com o caminho de exclusão | [`specs/003-r3-bring-your-own-key/tasks.md`](../../specs/003-r3-bring-your-own-key/tasks.md) | feito |
-| LL-V3-R3-03 | Coordenador de execução com orçamento estrito | [`specs/003-r3-bring-your-own-key/tasks.md`](../../specs/003-r3-bring-your-own-key/tasks.md) | feito |
-| LL-V3-R3-04 | Server-sent events tipados e cancelamento | [`specs/003-r3-bring-your-own-key/tasks.md`](../../specs/003-r3-bring-your-own-key/tasks.md) | feito |
-| LL-V3-R3-05 | Seletor de modelo e um consentimento transparente | [`specs/003-r3-bring-your-own-key/tasks.md`](../../specs/003-r3-bring-your-own-key/tasks.md) | feito |
-| LL-V3-R3-06 | Teste de conformidade de tool calling para o provedor | [`specs/003-r3-bring-your-own-key/tasks.md`](../../specs/003-r3-bring-your-own-key/tasks.md) | feito |
-| LL-V3-R3-07 | Sanitização da chave e do trace em caso de falha | [`specs/003-r3-bring-your-own-key/tasks.md`](../../specs/003-r3-bring-your-own-key/tasks.md) | feito |
+| LL-V3-R3-01 | Registro de provedores e a lista de capacidades testadas | [`tests/byok/test_registry.py`](../../tests/byok/test_registry.py) | feito |
+| LL-V3-R3-02 | Handle efêmero de segredo, com o caminho de exclusão | [`tests/byok/test_vault.py`](../../tests/byok/test_vault.py) | feito |
+| LL-V3-R3-03 | Coordenador de execução com orçamento estrito | [`tests/byok/test_budget.py`](../../tests/byok/test_budget.py) e [`tests/byok/test_live_run.py`](../../tests/byok/test_live_run.py) | feito |
+| LL-V3-R3-04 | Server-sent events tipados e cancelamento | [`tests/api/test_byok_api.py`](../../tests/api/test_byok_api.py) | feito |
+| LL-V3-R3-05 | Seletor de modelo e um consentimento transparente | [`docs/decisions/ADR-066-the-pages-of-the-live-mode-exist-and-the-readme-was-the-one-that-was-wrong.md`](../decisions/ADR-066-the-pages-of-the-live-mode-exist-and-the-readme-was-the-one-that-was-wrong.md) e [`docs/decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md`](../decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md) | feito |
+| LL-V3-R3-06 | Teste de conformidade de tool calling para o provedor | [`tests/byok/test_adapter.py`](../../tests/byok/test_adapter.py) | feito |
+| LL-V3-R3-07 | Sanitização da chave e do trace em caso de falha | [`tests/byok/test_vault.py`](../../tests/byok/test_vault.py) e [`tests/api/test_byok_api.py`](../../tests/api/test_byok_api.py) | feito |
 
-Toda tarefa da especificação do release está marcada: 87 das 87 tarefas de
-[`specs/003-r3-bring-your-own-key/tasks.md`](../../specs/003-r3-bring-your-own-key/tasks.md). As páginas do modo ao vivo
-foram entregues neste release
-([ADR-066](../decisions/ADR-066-the-pages-of-the-live-mode-exist-and-the-readme-was-the-one-that-was-wrong.md)).
+O R3 registra a entrega original. O modo ao vivo atual roteia modelos no servidor, conforme o
+[ADR-109](../decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md).
 
 O BYOK só chega depois que os testes de isolamento por sessão e os testes de sanitização estiverem verdes. A chave fica
 no servidor, na sessão, e desaparece na saída.
@@ -128,30 +115,34 @@ deployment com um fallback estático, o hardening de segurança e a medição re
 trilhas de pesquisa: multiagente, memória versionada, execução durável, digital twin, multimodalidade e causalidade,
 cada uma com o gate de prova que o pacote define.
 
+As referências públicas das trilhas de pesquisa posteriores identificam suas dependências de engenharia:
+
+| Trilha | Referência pública | Dependência |
+|---|---|---|
+| Partida a frio | [`docs/decisions/ADR-100-the-guide-of-the-cold-start-is-data-that-names-regions-of-the-reader.md`](../decisions/ADR-100-the-guide-of-the-cold-start-is-data-that-names-regions-of-the-reader.md) | o replay guiado do visitante |
+| Mutações do sandbox | [`docs/decisions/ADR-101-the-conformance-of-the-sandbox-runs-over-the-seeded-scenarios-and-the-diff-is-published-as-data.md`](../decisions/ADR-101-the-conformance-of-the-sandbox-runs-over-the-seeded-scenarios-and-the-diff-is-published-as-data.md) | a camada de branches do sandbox |
+| Arena pareada | [`docs/evaluation.md`](../evaluation.md) | a comparação pareada das variantes |
+| Grafo de evidências | [`docs/decisions/ADR-103-the-evidence-graph-is-a-read-over-the-evidence-of-the-run-and-it-is-never-a-second-verdict.md`](../decisions/ADR-103-the-evidence-graph-is-a-read-over-the-evidence-of-the-run-and-it-is-never-a-second-verdict.md) | a procedência dos bundles publicados |
+| Custo e utilidade | [`docs/decisions/ADR-086-the-economics-module-computes-and-never-calls-a-model-and-an-unknown-stays-unknown.md`](../decisions/ADR-086-the-economics-module-computes-and-never-calls-a-model-and-an-unknown-stays-unknown.md) | o custo medido de um caso |
+| Revisão e aprovação humana | [`docs/review.md`](../review.md) | a fila dos casos que precisam de uma pessoa |
+| Estúdio de especialistas | [`docs/decisions/ADR-089-the-studio-stays-off-in-the-shipped-configuration-and-the-comparison-was-registered-before-it-ran.md`](../decisions/ADR-089-the-studio-stays-off-in-the-shipped-configuration-and-the-comparison-was-registered-before-it-ran.md) | uma comparação pareada que mede um ganho |
+| Memória versionada | [`docs/memory.md`](../memory.md) | a memória dos casos |
+| Laboratório adversarial | [`docs/adversarial-lab.md`](../adversarial-lab.md) | a defesa medida do sandbox |
+| Roteamento de inferência | [`docs/routing.md`](../routing.md) | o roteador definido no ADR-078 |
+| Execução durável | [`docs/decisions/ADR-092-the-journal-of-a-run-reuses-the-idempotence-of-the-branch-and-a-step-that-is-not-idempotent-is-not-run-again.md`](../decisions/ADR-092-the-journal-of-a-run-reuses-the-idempotence-of-the-branch-and-a-step-that-is-not-idempotent-is-not-run-again.md) | o diário de uma execução |
+| Gêmeo digital | [`docs/twin.md`](../twin.md) | o custo medido das operações |
+| Extração fundamentada em fontes | [`docs/documents.md`](../documents.md) | as fontes e suas datas |
+| Causalidade | [`docs/causal.md`](../causal.md) | a comparação pareada do contrafactual |
+| Feedback verificado | [`docs/feedback.md`](../feedback.md) | o veredito do verificador como gate |
+| Prova de trabalho | [`docs/proof.md`](../proof.md) | o digest dos artefatos publicados |
+
+O estúdio de especialistas permanece atrás de uma flag até uma comparação pareada com os mesmos casos medir um ganho.
+O feedback verificado exige o veredito do verificador determinístico antes de se tornar dado de treinamento.
+
 ## Onde está o pacote de design
 
-O pacote com o atlas de 234 capacidades, os 161 novos ids, as 34 telas, as 19 especificações de componentes e os 7
-esquemas é versionado em [`docs/design/`](../design/ORIGEM.md), importado por `scripts/import_v3_pack.py`. São 125 arquivos,
-sha256 `4bf1cb2402ac7b31d85244e9ec7e4970c1db5ab63f17361d43471e102a2cbad1` sobre o caminho relativo e os bytes, o mesmo
-digest do ADR-011.
-
-A importação é mecânica: o travessão vira um hífen, a palavra que a guarda de contexto proíbe vira o sinônimo em
-inglês, a cedilha de "facade" cai, e os dois documentos que existem apenas em português brasileiro são traduzidos para
-o inglês. Nenhuma afirmação do pacote foi reescrita. O pacote é material de terceiros e está em inglês; o plano que
-dirige o trabalho é este documento, na voz do projeto. A procedência está no
-[ADR-012](../decisions/ADR-012-v3-package-versioned-in-docs-v3.md).
-
-## Como o plano é especificado
-
-Cada release tem uma pasta de especificação em [`specs/`](../../specs/), escrita com o toolkit de especificação e
-seguindo a mesma estrutura:
-
-- `spec.md`: as histórias de usuário com prioridades, os requisitos funcionais, as entidades e os critérios de sucesso
-- `plan.md`: o contexto técnico, a checagem da constituição e a estrutura de arquivos
-- `tasks.md`: a lista ordenada de tarefas, mapeada para as histórias de usuário, com os checkpoints
-
-A constituição vive na pasta `memory` do toolkit de especificação e guarda os princípios que toda fatia obedece. A
-ferramenta que gera as pastas está na pasta `scripts` do mesmo toolkit.
+O pacote público está versionado em [`docs/design/`](../design/ORIGEM.md). O registro de origem documenta seu conteúdo e
+integridade. A decisão de procedência está no [ADR-012](../decisions/ADR-012-v3-package-versioned-in-docs-v3.md).
 
 ## O que não foi medido
 

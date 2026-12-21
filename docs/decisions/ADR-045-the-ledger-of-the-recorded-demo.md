@@ -21,7 +21,7 @@ evidence card of the citation `sql:1` shows the SQL of the query and nothing els
 query returned are inside the recording and inside the recording only.
 
 The plan of the release R1 asked for the table of the ledger, the account switcher and the detail of
-a row, in the tasks T063 to T070 of `specs/001-r1-public-replay/tasks.md`, and it was never built.
+a row, in the tasks T063 to T070 of work item 001, and it was never built.
 ADR-043 named the whole group as the debt of the next milestone, with the warning that a table of
 a thousand rows needs its own artifact and its own account switcher, and ADR-044 repeated the
 warning when it deferred the panel of the ledger of the branch of the sandbox, because "the
@@ -744,8 +744,8 @@ so that a reader of this record knows exactly which files the milestone touched:
 | `apps/web/tests/unit/replay-reducer.test.ts` | new | the unit tests of the reducer (T024) |
 | `apps/web/tests/unit/replay-validate.test.ts` | new | the unit tests of the validators (T025) |
 | `apps/web/app/(public)/replay/scenario/[scenario]/page.tsx` | changed | the metadata of the route of a scenario (T038) |
-| `specs/001-r1-public-replay/quickstart.md` | new | the quickstart of the release, with the commands that really run (T086) |
-| `specs/001-r1-public-replay/recorded-gate-run.md` | new | the record of a real run of the gate (T090) |
+| work item 001 | new | the quickstart of the release, with the commands that really run (T086) |
+| work item 001 | new | the record of a real run of the gate (T090) |
 | `docs/architecture.md` | changed | the link to the quickstart of the release |
 
 The four files of `site/replay/` and the file of `data/eval/replay/ledger/` are the OUTPUT of the

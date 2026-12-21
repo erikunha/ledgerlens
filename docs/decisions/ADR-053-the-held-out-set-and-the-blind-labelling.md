@@ -35,7 +35,7 @@ evidence. The judge scored them on integrity, power, cost and reproducibility:
 | P3 the second reader | 1 | 1 | 3 | 1 |
 
 P2 was rejected as the position of record: a label that is a function of the writer is a tautology, and
-`specs/004-r4-verifier-calibration/spec.md` forbids it in as many words ("An agent that writes a case and labels it
+work item 004 forbids it in as many words ("An agent that writes a case and labels it
 produces a tautology, so the writing and the labeling are two different acts by two different readers"). P3 was
 rejected because it breaks FR-006 word for word, because the repository already ruled on that shape in the wrong
 direction (ADR-052: the answer key of EC-19 to EC-24 was moved after the agent ran over the set, and that is one

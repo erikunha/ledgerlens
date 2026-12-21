@@ -19,7 +19,7 @@ the sandbox of the visitor.
 The user story 5 of the plan of the release is the only one that was never built. It is the tour of
 the architecture: a diagram with the subsystems of the system, and a link from every node to the
 exact module in the repository and to the record that explains why the module exists. The tasks of
-the plan that describe it are T071 to T077 of `specs/001-r1-public-replay/tasks.md`, and ADR-043
+the plan that describe it are T071 to T077 of work item 001, and ADR-043
 named the whole group as the debt of this milestone.
 
 The facts of the repository decide the shape of this milestone, and every fact below was measured,

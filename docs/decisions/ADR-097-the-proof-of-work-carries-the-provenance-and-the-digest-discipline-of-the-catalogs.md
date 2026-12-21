@@ -11,13 +11,13 @@ Status: accepted. Date: 2026-11-24.
 ## Context
 
 The design package
-[LL-V3-R22-01, portable proof of work artifact export](../design/advanced-specs/R22-01-portable-proof-of-work-artifact-export.md)
+LL-V3-R22-01, portable proof of work artifact export
 proposes a single artifact that says what was done, which commit did it, what evidence it rests on and how to
 redo it. The repository publishes two catalogs of recorded scenarios, and every bundle names the commit it was
 produced from, carries the digest of every file, and is re-verified offline by the deterministic verifier with
 no model and no network. What a reader cannot do is carry that check anywhere.
 
-The milestone of [specs/022](../../specs/022-r22-portable-proof-of-work-export/spec.md) composes that artifact
+The milestone of work item 022 composes that artifact
 and publishes it, with the discipline of the two catalogs and not less. The package proposes a runtime route
 with unguessable identifiers and an access scope to enforce; the repository publishes a static site, so the
 decision has to say where the artifact lives and what its status means.
@@ -88,5 +88,3 @@ file is written, and the artifact says nothing about a person, an employer or a 
 - [ADR-073, the published bundle carries the evidence its verdict was computed on](ADR-073-the-published-bundle-carries-the-evidence-its-verdict-was-computed-on-and-it-is-reproducible.md)
 - [ADR-075, the site publishes two catalogs](ADR-075-the-site-publishes-two-catalogs-and-each-bundle-declares-the-one-it-belongs-to.md)
 - [the page of the proof](../proof.md)
-- [the specification of the milestone](../../specs/022-r22-portable-proof-of-work-export/spec.md)
-- [the design package](../design/advanced-specs/R22-01-portable-proof-of-work-artifact-export.md)

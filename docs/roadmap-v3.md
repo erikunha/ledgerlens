@@ -1,9 +1,8 @@
 # Roadmap v3: the LedgerLens as a public laboratory of applied AI engineering
 
-This document is the work plan from 2026-11-11 onwards. The decision that anchors it is the
-[ADR-011](decisions/ADR-011-v3-roadmap-in-verifiable-slices.md). The detailed specification of each release lives in
-[`specs/`](../specs/), written with the specification toolkit, and the design package that drives the whole cycle is
-versioned in [`docs/design/`](design/ORIGEM.md).
+The roadmap groups the work into verifiable releases, as defined in
+[ADR-011](decisions/ADR-011-v3-roadmap-in-verifiable-slices.md). The public design package is in
+[`docs/design/ORIGEM.md`](design/ORIGEM.md).
 
 ## The decision
 
@@ -58,61 +57,50 @@ The public `TraceEvent` is the contract of `contracts/schemas/trace-event.schema
 
 ## R1: the visitor without a key
 
-The specification is in [`specs/001-r1-public-replay/`](../specs/001-r1-public-replay/).
-
 | ID | Task | Evidence | State |
 |---|---|---|---|
-| LL-V3-R1-01 | Next.js shell and responsive design tokens | [`specs/001-r1-public-replay/tasks.md`](../specs/001-r1-public-replay/tasks.md) | done |
-| LL-V3-R1-02 | Zero-auth scenario gallery, with provenance | [`specs/001-r1-public-replay/tasks.md`](../specs/001-r1-public-replay/tasks.md) | done |
-| LL-V3-R1-03 | Render the recorded trace, step by step | [`specs/001-r1-public-replay/tasks.md`](../specs/001-r1-public-replay/tasks.md) | done |
-| LL-V3-R1-04 | Payment record explorer | [`specs/001-r1-public-replay/tasks.md`](../specs/001-r1-public-replay/tasks.md) | done |
-| LL-V3-R1-05 | Linked claim, verdict and evidence inspector | [`specs/001-r1-public-replay/tasks.md`](../specs/001-r1-public-replay/tasks.md) | done |
-| LL-V3-R1-06 | Architecture explorer with source anchors | [`specs/001-r1-public-replay/tasks.md`](../specs/001-r1-public-replay/tasks.md) | done |
-| LL-V3-R1-07 | Automated accessibility and mobile tests | [`specs/001-r1-public-replay/tasks.md`](../specs/001-r1-public-replay/tasks.md) | done |
+| LL-V3-R1-01 | Next.js shell and responsive design tokens | [`docs/decisions/ADR-105-streamlit-frontend.md`](decisions/ADR-105-streamlit-frontend.md) and [`docs/frontend.md`](frontend.md) | done |
+| LL-V3-R1-02 | Zero-auth scenario gallery, with provenance | [`app/artifact_views.py`](../app/artifact_views.py) and [`tests/app/test_artifact_views.py`](../tests/app/test_artifact_views.py) | done |
+| LL-V3-R1-03 | Render the recorded trace, step by step | [`app/artifact_views.py`](../app/artifact_views.py) and [`tests/replay/test_bundle.py`](../tests/replay/test_bundle.py) | done |
+| LL-V3-R1-04 | Payment record explorer | [`app/data_explorer.py`](../app/data_explorer.py) and [`tests/app/test_data_explorer.py`](../tests/app/test_data_explorer.py) | done |
+| LL-V3-R1-05 | Linked claim, verdict and evidence inspector | [`ledgerlens/api/evidence.py`](../ledgerlens/api/evidence.py) and [`tests/api/test_evidence_api.py`](../tests/api/test_evidence_api.py) | done |
+| LL-V3-R1-06 | Architecture explorer with source anchors | [`app/project_view.py`](../app/project_view.py) and [`tests/app/test_project_view.py`](../tests/app/test_project_view.py) | done |
+| LL-V3-R1-07 | Automated accessibility and mobile tests | [`docs/decisions/ADR-051-the-structural-baseline-and-the-paint-of-the-replay.md`](decisions/ADR-051-the-structural-baseline-and-the-paint-of-the-replay.md) and [`tests/app/test_composer_layout.py`](../tests/app/test_composer_layout.py) | done |
 
-Every task of the specification of the release is checked: 90 of the 90 tasks of
-[`specs/001-r1-public-replay/tasks.md`](../specs/001-r1-public-replay/tasks.md), and the state of a row of this table
-follows the tasks of the specification and not the calendar of the plan.
+R1 records the original delivery. The current frontend is Streamlit, as defined in
+[ADR-105](decisions/ADR-105-streamlit-frontend.md).
 
 The frontend consumes versioned API schemas and never reimplements a domain rule. Python stays the authority.
 
 ## R2: the sandbox
 
-The specification is in [`specs/002-r2-visitor-sandbox/`](../specs/002-r2-visitor-sandbox/).
-
 | ID | Task | Evidence | State |
 |---|---|---|---|
-| LL-V3-R2-01 | Typed mutation commands for the sandbox | [`specs/002-r2-visitor-sandbox/tasks.md`](../specs/002-r2-visitor-sandbox/tasks.md) | done |
-| LL-V3-R2-02 | Fork the immutable base snapshot per session | [`specs/002-r2-visitor-sandbox/tasks.md`](../specs/002-r2-visitor-sandbox/tasks.md) | done |
-| LL-V3-R2-03 | Idempotent append and projection | [`specs/002-r2-visitor-sandbox/tasks.md`](../specs/002-r2-visitor-sandbox/tasks.md) | done |
-| LL-V3-R2-04 | Preview and diff of the mutations | [`specs/002-r2-visitor-sandbox/tasks.md`](../specs/002-r2-visitor-sandbox/tasks.md) | done |
-| LL-V3-R2-05 | Recompute the scenario oracle after the mutation | [`specs/002-r2-visitor-sandbox/tasks.md`](../specs/002-r2-visitor-sandbox/tasks.md) | done |
-| LL-V3-R2-06 | Reset, hash consistency and time to live | [`specs/002-r2-visitor-sandbox/tasks.md`](../specs/002-r2-visitor-sandbox/tasks.md) | done |
-| LL-V3-R2-07 | End to end isolation between two visitors, and the conflict case | [`specs/002-r2-visitor-sandbox/tasks.md`](../specs/002-r2-visitor-sandbox/tasks.md) | done |
-
-Every task of the specification of the release is checked: 82 of the 82 tasks of
-[`specs/002-r2-visitor-sandbox/tasks.md`](../specs/002-r2-visitor-sandbox/tasks.md).
+| LL-V3-R2-01 | Typed mutation commands for the sandbox | [`tests/sandbox/test_mutation_jsonschema.py`](../tests/sandbox/test_mutation_jsonschema.py) and [`tests/sandbox/test_mutation_commit.py`](../tests/sandbox/test_mutation_commit.py) | done |
+| LL-V3-R2-02 | Fork the immutable base snapshot per session | [`tests/sandbox/test_branch_fork.py`](../tests/sandbox/test_branch_fork.py) | done |
+| LL-V3-R2-03 | Idempotent append and projection | [`tests/sandbox/test_branch_events.py`](../tests/sandbox/test_branch_events.py) and [`tests/sandbox/test_branch_projection.py`](../tests/sandbox/test_branch_projection.py) | done |
+| LL-V3-R2-04 | Preview and diff of the mutations | [`tests/sandbox/test_mutation_preview.py`](../tests/sandbox/test_mutation_preview.py) and [`tests/sandbox/test_diff_artifact.py`](../tests/sandbox/test_diff_artifact.py) | done |
+| LL-V3-R2-05 | Recompute the scenario oracle after the mutation | [`tests/sandbox/test_acceptance_conformance.py`](../tests/sandbox/test_acceptance_conformance.py) | done |
+| LL-V3-R2-06 | Reset, hash consistency and time to live | [`tests/sandbox/test_reset.py`](../tests/sandbox/test_reset.py) and [`tests/sandbox/test_ttl.py`](../tests/sandbox/test_ttl.py) | done |
+| LL-V3-R2-07 | End to end isolation between two visitors, and the conflict case | [`tests/sandbox/test_isolation.py`](../tests/sandbox/test_isolation.py) and [`tests/sandbox/test_sandbox_api.py`](../tests/sandbox/test_sandbox_api.py) | done |
 
 The public base is immutable: each visitor gets an isolated branch and can reset deterministically. Nothing writes
 directly to the domain table; an event is written and the projector recomputes.
 
 ## R3: bring your own key, last
 
-The specification is in [`specs/003-r3-bring-your-own-key/`](../specs/003-r3-bring-your-own-key/).
-
 | ID | Task | Evidence | State |
 |---|---|---|---|
-| LL-V3-R3-01 | Provider registry and the list of tested capabilities | [`specs/003-r3-bring-your-own-key/tasks.md`](../specs/003-r3-bring-your-own-key/tasks.md) | done |
-| LL-V3-R3-02 | Ephemeral secret handle, with the delete path | [`specs/003-r3-bring-your-own-key/tasks.md`](../specs/003-r3-bring-your-own-key/tasks.md) | done |
-| LL-V3-R3-03 | Run coordinator with a strict budget | [`specs/003-r3-bring-your-own-key/tasks.md`](../specs/003-r3-bring-your-own-key/tasks.md) | done |
-| LL-V3-R3-04 | Typed server-sent events and cancellation | [`specs/003-r3-bring-your-own-key/tasks.md`](../specs/003-r3-bring-your-own-key/tasks.md) | done |
-| LL-V3-R3-05 | Model picker and a transparent consent | [`specs/003-r3-bring-your-own-key/tasks.md`](../specs/003-r3-bring-your-own-key/tasks.md) | done |
-| LL-V3-R3-06 | Tool calling conformance test for the provider | [`specs/003-r3-bring-your-own-key/tasks.md`](../specs/003-r3-bring-your-own-key/tasks.md) | done |
-| LL-V3-R3-07 | Redaction of the key and of the trace under failure | [`specs/003-r3-bring-your-own-key/tasks.md`](../specs/003-r3-bring-your-own-key/tasks.md) | done |
+| LL-V3-R3-01 | Provider registry and the list of tested capabilities | [`tests/byok/test_registry.py`](../tests/byok/test_registry.py) | done |
+| LL-V3-R3-02 | Ephemeral secret handle, with the delete path | [`tests/byok/test_vault.py`](../tests/byok/test_vault.py) | done |
+| LL-V3-R3-03 | Run coordinator with a strict budget | [`tests/byok/test_budget.py`](../tests/byok/test_budget.py) and [`tests/byok/test_live_run.py`](../tests/byok/test_live_run.py) | done |
+| LL-V3-R3-04 | Typed server-sent events and cancellation | [`tests/api/test_byok_api.py`](../tests/api/test_byok_api.py) | done |
+| LL-V3-R3-05 | Model picker and a transparent consent | [`docs/decisions/ADR-066-the-pages-of-the-live-mode-exist-and-the-readme-was-the-one-that-was-wrong.md`](decisions/ADR-066-the-pages-of-the-live-mode-exist-and-the-readme-was-the-one-that-was-wrong.md) and [`docs/decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md`](decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md) | done |
+| LL-V3-R3-06 | Tool calling conformance test for the provider | [`tests/byok/test_adapter.py`](../tests/byok/test_adapter.py) | done |
+| LL-V3-R3-07 | Redaction of the key and of the trace under failure | [`tests/byok/test_vault.py`](../tests/byok/test_vault.py) and [`tests/api/test_byok_api.py`](../tests/api/test_byok_api.py) | done |
 
-Every task of the specification of the release is checked: 87 of the 87 tasks of
-[`specs/003-r3-bring-your-own-key/tasks.md`](../specs/003-r3-bring-your-own-key/tasks.md). The pages of the live mode
-were delivered in this release ([ADR-066](decisions/ADR-066-the-pages-of-the-live-mode-exist-and-the-readme-was-the-one-that-was-wrong.md)).
+R3 records the original delivery. The current live mode routes models on the server, as defined in
+[ADR-109](decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md).
 
 BYOK only comes after the per-session isolation tests and the redaction tests are green. The key stays on the server,
 in the session, and disappears at the exit.
@@ -124,61 +112,34 @@ deployment with a static fallback, the security hardening and the real measureme
 research tracks: multiagent, versioned memory, durable execution, digital twin, multimodal and causality, each one with
 the proof gate the package defines.
 
-The component specs of the package are ported into this repository, one folder per track, and they are the work that
-follows this roadmap:
+The public references for subsequent research tracks identify their engineering dependencies:
 
-| Track | The folder of the spec | What it waits for |
+| Track | Public reference | Dependency |
 |---|---|---|
-| Cold start | [`specs/007-r1-cold-start-guided-replay/`](../specs/007-r1-cold-start-guided-replay/) | the guided replay of the visitor |
-| Mutations of the sandbox | [`specs/008-r2-isolated-sandbox-mutations/`](../specs/008-r2-isolated-sandbox-mutations/) | the branch layer of the sandbox |
-| Paired arena | [`specs/009-r4-paired-evaluation-arena/`](../specs/009-r4-paired-evaluation-arena/) | the paired comparison of the variants |
-| Evidence graph | [`specs/010-r8-evidence-graph-and-provenance/`](../specs/010-r8-evidence-graph-and-provenance/) | the provenance of the published bundles |
-| Cost and utility | [`specs/011-r9-cost-per-case-and-decision-utility/`](../specs/011-r9-cost-per-case-and-decision-utility/) | the measured cost of a case |
-| Human review and approval | [`specs/012-r10-human-review-and-approval/`](../specs/012-r10-human-review-and-approval/) | the queue of the cases that need a person |
-| Studio of specialists | [`specs/013-r11-multiagent-orchestration-studio/`](../specs/013-r11-multiagent-orchestration-studio/) | a paired comparison that measures a gain |
-| Versioned memory | [`specs/014-r12-versioned-memory-with-quarantine/`](../specs/014-r12-versioned-memory-with-quarantine/) | the memory of the cases |
-| Adversarial laboratory | [`specs/015-r13-safe-adversarial-laboratory/`](../specs/015-r13-safe-adversarial-laboratory/) | the measured defense of the sandbox |
-| Inference routing | [`specs/016-r15-inference-routing-and-finops/`](../specs/016-r15-inference-routing-and-finops/) | the router that ADR-078 starts |
-| Durable execution | [`specs/017-r16-durable-operations-and-forensic-traces/`](../specs/017-r16-durable-operations-and-forensic-traces/) | the journal of a run |
-| Digital twin | [`specs/018-r17-operations-digital-twin/`](../specs/018-r17-operations-digital-twin/) | the measured cost of the operations |
-| Source grounded extraction | [`specs/019-r18-source-grounded-document-extraction/`](../specs/019-r18-source-grounded-document-extraction/) | the sources with their dates |
-| Causality | [`specs/020-r19-causal-counterfactual-interventions/`](../specs/020-r19-causal-counterfactual-interventions/) | the paired comparison of the counterfactual |
-| Verified feedback | [`specs/021-r20-verified-feedback-to-evaluation-and-training/`](../specs/021-r20-verified-feedback-to-evaluation-and-training/) | the verdict of the verifier as the gate |
-| Proof of work | [`specs/022-r22-portable-proof-of-work-export/`](../specs/022-r22-portable-proof-of-work-export/) | the digest of the published artifacts |
+| Cold start | [`docs/decisions/ADR-100-the-guide-of-the-cold-start-is-data-that-names-regions-of-the-reader.md`](decisions/ADR-100-the-guide-of-the-cold-start-is-data-that-names-regions-of-the-reader.md) | the guided replay of the visitor |
+| Mutations of the sandbox | [`docs/decisions/ADR-101-the-conformance-of-the-sandbox-runs-over-the-seeded-scenarios-and-the-diff-is-published-as-data.md`](decisions/ADR-101-the-conformance-of-the-sandbox-runs-over-the-seeded-scenarios-and-the-diff-is-published-as-data.md) | the branch layer of the sandbox |
+| Paired arena | [`docs/evaluation.md`](evaluation.md) | the paired comparison of the variants |
+| Evidence graph | [`docs/decisions/ADR-103-the-evidence-graph-is-a-read-over-the-evidence-of-the-run-and-it-is-never-a-second-verdict.md`](decisions/ADR-103-the-evidence-graph-is-a-read-over-the-evidence-of-the-run-and-it-is-never-a-second-verdict.md) | the provenance of the published bundles |
+| Cost and utility | [`docs/decisions/ADR-086-the-economics-module-computes-and-never-calls-a-model-and-an-unknown-stays-unknown.md`](decisions/ADR-086-the-economics-module-computes-and-never-calls-a-model-and-an-unknown-stays-unknown.md) | the measured cost of a case |
+| Human review and approval | [`docs/review.md`](review.md) | the queue of the cases that need a person |
+| Studio of specialists | [`docs/decisions/ADR-089-the-studio-stays-off-in-the-shipped-configuration-and-the-comparison-was-registered-before-it-ran.md`](decisions/ADR-089-the-studio-stays-off-in-the-shipped-configuration-and-the-comparison-was-registered-before-it-ran.md) | a paired comparison that measures a gain |
+| Versioned memory | [`docs/memory.md`](memory.md) | the memory of the cases |
+| Adversarial laboratory | [`docs/adversarial-lab.md`](adversarial-lab.md) | the measured defense of the sandbox |
+| Inference routing | [`docs/routing.md`](routing.md) | the router that ADR-078 starts |
+| Durable execution | [`docs/decisions/ADR-092-the-journal-of-a-run-reuses-the-idempotence-of-the-branch-and-a-step-that-is-not-idempotent-is-not-run-again.md`](decisions/ADR-092-the-journal-of-a-run-reuses-the-idempotence-of-the-branch-and-a-step-that-is-not-idempotent-is-not-run-again.md) | the journal of a run |
+| Digital twin | [`docs/twin.md`](twin.md) | the measured cost of the operations |
+| Source grounded extraction | [`docs/documents.md`](documents.md) | the sources with their dates |
+| Causality | [`docs/causal.md`](causal.md) | the paired comparison of the counterfactual |
+| Verified feedback | [`docs/feedback.md`](feedback.md) | the verdict of the verifier as the gate |
+| Proof of work | [`docs/proof.md`](proof.md) | the digest of the published artifacts |
 
-Two of these tracks are not waiting for anything but a measurement, and neither one may claim a gain before it has one.
-The studio of specialists stays behind a flag until a paired comparison over the same cases measures a gain
-([ADR-P007](design/adrs/ADR-P007-no-multiagent-by-default.md)), and the verified feedback may not become training data
-without the verdict of the deterministic verifier as its gate.
-
-The routing of the inference is the one track that already has a decision: the model of each task is chosen by the task
-([ADR-078](decisions/ADR-078-the-model-of-each-slot-is-chosen-by-the-work-it-does.md)). What is missing there is the measurement
-of what the cascade costs against one model for the whole run, and that measurement is the next one of the evaluation.
+The studio of specialists stays behind a flag until a paired comparison over the same cases measures a gain.
+Verified feedback requires the verdict of the deterministic verifier before it can become training data.
 
 ## Where the design package is
 
-The package with the atlas of 234 capabilities, the 161 new ids, the 34 screens, the 19 component specs and the 7
-schemas is versioned in [`docs/design/`](design/ORIGEM.md), imported by `scripts/import_v3_pack.py`. It is 125 files, sha256
-`4bf1cb2402ac7b31d85244e9ec7e4970c1db5ab63f17361d43471e102a2cbad1` over the relative path and the bytes, the same
-digest as the ADR-011.
-
-The import is mechanical: the em dash becomes a hyphen, the word the context guard forbids becomes the English
-synonym, the cedilla of "facade" is dropped, and the two documents that exist only in Brazilian Portuguese are
-translated into English. No claim of the package was rewritten. The package is third party material and it is in
-English; the plan that drives the work is this document, in the voice of the project. The provenance is in the
-[ADR-012](decisions/ADR-012-v3-package-versioned-in-docs-v3.md).
-
-## How the plan is specified
-
-Each release has a specification folder under [`specs/`](../specs/), written with the specification toolkit and following
-the same structure:
-
-- `spec.md`: the user stories with priorities, the functional requirements, the entities and the success criteria
-- `plan.md`: the technical context, the constitution check and the file structure
-- `tasks.md`: the ordered task list, mapped to the user stories, with the checkpoints
-
-The constitution lives in the `memory` folder of the specification toolkit, and holds the principles that every slice
-obeys. The tooling that generates the folders is in the `scripts` folder of the same toolkit.
+The public package is versioned in [`docs/design/`](design/ORIGEM.md). The origin record documents its contents and
+integrity. The provenance decision is in [ADR-012](decisions/ADR-012-v3-package-versioned-in-docs-v3.md).
 
 ## What has not been measured
 

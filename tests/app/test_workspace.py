@@ -23,7 +23,7 @@ def test_featured_refund_opens_an_editable_draft_and_matching_recorded_proof(mon
     monkeypatch.setenv("LEDGERLENS_OFFLINE", "1")
     page = AppTest.from_file(str(APP), default_timeout=30).run()
     page.button(key="featured").click().run()
-    assert "TX-2048" in page.text_input(key="draft").value
+    assert "TX-2048" in page.text_area(key="draft").value
     assert not page.session_state["turns"]
     page.button(key="recording-link").click().run()
     assert page.selectbox(key="recording_scenario").value == "S01"
@@ -46,9 +46,11 @@ def test_both_modes_share_the_editable_payment_question(monkeypatch):
     monkeypatch.setenv("LEDGERLENS_OFFLINE", "1")
     page = AppTest.from_file(str(APP), default_timeout=30).run()
     page.button(key="featured").click().run()
-    page.text_input(key="draft").set_value("My edited refund question").run()
+    page.text_area(key="draft").set_value("My edited refund question").run()
+    assert page.button(key="use-openai").label == "Why is OpenAI unavailable?"
+    assert not any("connect your OpenAI key" in item.value for item in page.caption)
     page.button(key="use-openai").click().run()
-    assert page.text_input(key="draft").value == "My edited refund question"
+    assert page.text_area(key="draft").value == "My edited refund question"
     assert page.session_state["investigation_mode"] == "Scripted demo"
     assert any("Scripted demo · No API charges" in item.value for item in page.markdown)
     assert not page.button(key="send").disabled
@@ -95,7 +97,7 @@ def test_paid_turns_keep_edited_questions_answers_and_account(monkeypatch):
     page.session_state["credential"] = {"handle": "test"}
     page.session_state["live_settings"] = {"limits": {}}
     page.button(key="use-openai").click().run()
-    page.text_input(key="draft").set_value("My edited question")
+    page.text_area(key="draft").set_value("My edited question")
     assert page.button(key="send").label == "Send to OpenAI"
     page.button(key="send").click().run()
     assert submitted == [("S01", "C-0412", "My edited question")]
@@ -106,7 +108,7 @@ def test_paid_turns_keep_edited_questions_answers_and_account(monkeypatch):
     results["1"] = {"status": "completed", "answer": "First answer"}
     page.run()
     assert not page.selectbox(key="account").disabled
-    page.text_input(key="draft").set_value("A follow-up")
+    page.text_area(key="draft").set_value("A follow-up")
     page.button(key="send").click().run()
     results["2"] = {"status": "completed", "answer": "Second answer"}
     page.run()
@@ -126,9 +128,9 @@ def test_rejected_paid_question_remains_in_the_composer(monkeypatch):
     page.session_state["credential"] = {"handle": "test"}
     page.session_state["live_settings"] = {"limits": {}}
     page.button(key="use-openai").click().run()
-    page.text_input(key="draft").set_value("Keep my words")
+    page.text_area(key="draft").set_value("Keep my words")
     page.button(key="send").click().run()
-    assert page.text_input(key="draft").value == "Keep my words"
+    assert page.text_area(key="draft").value == "Keep my words"
     assert page.session_state["turns"] == []
 
 
@@ -140,7 +142,7 @@ def test_paid_secondary_account_disables_send_for_featured_case(monkeypatch):
     page = AppTest.from_file(str(APP), default_timeout=30).run()
     page.selectbox(key="account").set_value("M-09").run()
     page.button(key="featured").click().run()
-    original = page.text_input(key="draft").value
+    original = page.text_area(key="draft").value
     page.session_state["credential"] = {"handle": "test"}
     page.session_state["live_settings"] = {"limits": {}}
     page.button(key="use-openai").click().run()
@@ -149,14 +151,14 @@ def test_paid_secondary_account_disables_send_for_featured_case(monkeypatch):
     assert any("scripted answers for this account" in item.value for item in page.info)
     next(button for button in page.button if button.label == "Switch to demo").click().run()
     assert not page.button(key="send").disabled
-    assert page.text_input(key="draft").value == original
+    assert page.text_area(key="draft").value == original
     assert not page.session_state["turns"]
 
 
 def test_test_message_gets_a_visible_reply_without_starting_an_investigation(monkeypatch):
     monkeypatch.setenv("LEDGERLENS_OFFLINE", "1")
     page = AppTest.from_file(str(APP), default_timeout=30).run()
-    page.text_input(key="draft").set_value("teste")
+    page.text_area(key="draft").set_value("teste")
     page.button(key="send").click().run()
     assert "Ask about a payment" in page.chat_message[-1].markdown[0].value
     assert "result" not in page.session_state["turns"][-1]
@@ -167,7 +169,7 @@ def test_featured_explorer_starts_at_payment_and_resets_on_account_switch(monkey
     page = AppTest.from_file(str(APP), default_timeout=30).run()
     page.button(key="explore-featured").click().run()
     assert page.query_params["view"] == "explore-data"
-    assert "draft" not in [widget.key for widget in page.text_input]
+    assert "draft" not in [widget.key for widget in page.text_area]
     assert page.session_state["explore_payment"] == "TX-2048"
     page.button(key="nav-explore-data").click().run()
     assert page.radio(key="data_scope").value == "Current demo account"
@@ -187,7 +189,7 @@ def test_test_message_does_not_require_a_paid_snapshot_or_provider(monkeypatch):
     page.session_state["credential"] = {"handle": "test"}
     page.session_state["live_settings"] = {"limits": {}}
     page.button(key="use-openai").click().run()
-    page.text_input(key="draft").set_value("teste").run()
+    page.text_area(key="draft").set_value("teste").run()
     assert not page.button(key="send").disabled
     page.button(key="send").click().run()
     assert not page.exception

@@ -11,14 +11,14 @@ Status: accepted. Date: 2026-11-24.
 ## Context
 
 The design package
-[LL-V3-R20-01, verified feedback to evaluation and training](../design/advanced-specs/R20-01-verified-feedback-to-evaluation-and-training.md)
+LL-V3-R20-01, verified feedback to evaluation and training
 proposes a loop that turns a published failure into a reviewed regression and, where warranted, into a dataset
 that a specialized model could be tuned against. The repository publishes two catalogs of recorded scenarios,
 and [ADR-068](ADR-068-the-published-catalogue-holds-the-failures-and-not-only-the-cases-the-agent-resolves.md)
 says that they hold the failures and not only the cases the agent resolves. The failures are read and nothing
 else happens with them.
 
-The milestone of [specs/021](../../specs/021-r20-verified-feedback-to-evaluation-and-training/spec.md) closes
+The milestone of work item 021 closes
 that loop with one rule in front of it, and the rule is the red line of ADR-P007 expressed as a field of a
 record: model output never becomes training data without the deterministic verdict as its gate. Without the
 gate, the loop would be a machine that trains a model on the agreement of another model, and the number it
@@ -92,5 +92,3 @@ milestone.**
 - [ADR-073, a published bundle is re-verified offline](ADR-073-the-published-bundle-carries-the-evidence-its-verdict-was-computed-on-and-it-is-reproducible.md)
 - [ADR-075, the catalogue of a real model says what it is](ADR-075-the-site-publishes-two-catalogs-and-each-bundle-declares-the-one-it-belongs-to.md)
 - [the page of the verified feedback](../feedback.md)
-- [the specification of the milestone](../../specs/021-r20-verified-feedback-to-evaluation-and-training/spec.md)
-- [the design package](../design/advanced-specs/R20-01-verified-feedback-to-evaluation-and-training.md)

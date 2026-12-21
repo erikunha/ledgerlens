@@ -62,7 +62,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # The published contract of the answer of the credential endpoint. The answer of the server has to validate against
 # it, and not only carry the same names as the dataclass: a shape that drifts breaks the client that reads it.
 CREDENTIAL_HANDLE_SCHEMA = (
-    PROJECT_ROOT / "specs" / "003-r3-bring-your-own-key" / "contracts" / "credential-handle.schema.json"
+    PROJECT_ROOT / "ledgerlens" / "api" / "contracts" / "credential-handle.schema.json"
 )
 
 # The marker of the secret: a shape that no known pattern of the repository matches, so only the vault itself can

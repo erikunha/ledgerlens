@@ -43,7 +43,7 @@ __all__ = ["check", "main", "links_of"]
 LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 
 # The folders whose Markdown is checked. The root holds the two READMEs and the folders of the documentation.
-ROOTS = ("README.md", "README.pt-BR.md", "docs", "specs")
+ROOTS = ("README.md", "README.pt-BR.md", "docs")
 
 
 def links_of(text: str) -> list[str]:

@@ -20,7 +20,7 @@ are about the promise of the speed of the site:
 
 The two success criteria behind them are written down:
 
-- **SC-003 of `specs/001-r1-public-replay/spec.md`**: "The replay page reaches a largest contentful paint under 2.5
+- **SC-003 of work item 001**: "The replay page reaches a largest contentful paint under 2.5
   seconds and a first contentful paint under 1.8 seconds on a throttled mid-range connection, measured on the deployed
   static site."
 - **SC-004 of the same file**: "The compressed payload of one scenario, with the events, the result and the ledger rows,
@@ -277,7 +277,7 @@ because a bound that fails on a noisy machine is not a bound.
 
 **The quickstart of the feature is where the results of the gate live, and the task that writes them belongs to
 whoever runs the full gate.** The numbers that this milestone measured are reported to the person who runs the gate,
-and that person records them in `specs/001-r1-public-replay/quickstart.md`. This record does not write that file, and
+and that person records them in work item 001. This record does not write that file, and
 neither does the task list of the feature: the two are the work of the run of the gate, not the work of the code.
 
 ### 10. The baseline is committed as a file of JSON that a reviewer can read, and the suite can write it again

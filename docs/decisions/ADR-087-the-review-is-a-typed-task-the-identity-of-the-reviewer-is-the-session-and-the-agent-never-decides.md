@@ -16,8 +16,8 @@ an approval may apply to is in `ledgerlens/sandbox/branch.py`. What did not exis
 task, no queue, no decision and no state.
 
 The design packages
-[LL-V3-R10-06, human approval state machine](../design/advanced-specs/R10-06-human-approval-state-machine.md) and
-[LL-V3-R10-03, human review queue simulator](../design/advanced-specs/R10-03-human-review-queue-simulator.md) say
+LL-V3-R10-06, human approval state machine and
+LL-V3-R10-03, human review queue simulator say
 what the review has to be, and the two rules that matter most came from them. The agent prepares the evidence and
 never decides, and the review responsibility has to be inspectable and impossible to bypass by an instruction that
 somebody wrote into the content of a case.

@@ -1,4 +1,4 @@
-"""The public repository carries no course material, no machine paths of the author, no keys and no Portuguese.
+"""The public repository carries no course material, machine paths or keys, and confines Portuguese to translations.
 
 The forbidden words are built from fragments, and the Portuguese markers from escapes, so this file does not
 match its own rules.
@@ -9,9 +9,11 @@ spared by their exact text, so a real credential is refused wherever it is writt
 """
 
 import ast
+import io
 import re
 import subprocess
 import sys
+import tokenize
 from collections.abc import Callable
 from pathlib import Path
 
@@ -19,9 +21,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# The specification toolkit is part of the work, so its folder name is allowed. What is not allowed is the local
-# planning state it holds, and the feature branches it used to create outside the release branch. The toolkit
-# scripts name the state file they manage, and those lines alone are tool code (_tooling_files exempts them).
+# Planning files belong only in the local workspace.
 _STATE_FILE = r"\.specify/feature\.json"
 _WORDS = [
     "in" + "fnet",
@@ -97,7 +97,6 @@ SECRET_FAKES = frozenset(
         "sk-" + "test-secret-marker",
         "sk-" + "visitor-key-not-real",
         "sk-" + "weighted",
-        "sk-" + "weighted-decision-utility",
         # The slug of ADR-087 holds the same shape by accident: the tail of the word "task" followed by a hyphen
         # is the head of the shape of a key of a provider. The fake is the exact text of the slug, so a real
         # credential written anywhere else is still refused.
@@ -165,6 +164,27 @@ PORTUGUESE_ALLOWED_FILES = {
     "data/fixtures/fx/bcb_ptax_EUR_BRL.json",
     "data/fixtures/fx/bcb_ptax_USD_BRL.json",
 }
+
+# Only the portal presentation and its localized assertions may carry translated string literals.
+PORTUGUESE_UI_STRINGS = {
+    "app/artifact_views.py",
+    "app/data_explorer.py",
+    "app/interactive_views.py",
+    "app/investigation_copy.py",
+    "app/langgraph_review.py",
+    "app/language.py",
+    "app/project_view.py",
+    "app/review_views.py",
+    "app/streamlit_app.py",
+    "tests/app/test_artifact_language.py",
+    "tests/app/test_explorer_language.py",
+    "tests/app/test_investigation_language.py",
+    "tests/app/test_language.py",
+    "tests/app/test_simulator_language.py",
+    "tests/multiagent/test_review_panel.py",
+    "tests/multiagent/test_review_views.py",
+}
+
 # External proper names, removed from a line before the markers run.
 PORTUGUESE_ALLOWED_NAMES = ("Banco Central do Brasil", "Fechamento PTAX")
 
@@ -229,18 +249,51 @@ def is_portuguese(line: str) -> bool:
 
 
 def _portuguese_scope() -> list[str]:
-    # ADR-016 keeps English as the source of truth and gives the Brazilian Portuguese translation layer the
-    # only surfaces that may carry the language, so exactly docs/pt-BR/** and README.pt-BR.md leave the scan.
+    # ADR-016 keeps English as the source of truth. The translated documents leave the scan.
+    # The portal and its fixtures remain in scope, with their string literals handled separately.
     return [
         name
         for name in _files()
-        if (name == "README.md" or name.startswith(PORTUGUESE_SCOPE))
+        if (name in {"README.md", "profiles/en/review_panel.json"} or name.startswith(PORTUGUESE_SCOPE))
         and Path(name).suffix in PORTUGUESE_SUFFIXES
         and not name.startswith("data/index/")
         and name not in PORTUGUESE_ALLOWED_FILES
         and not name.startswith("docs/pt-BR/")
         and name != "README.pt-BR.md"
     ]
+
+
+def _portuguese_lines(name: str):
+    """Scan localized Python files with translation literals removed and docstrings preserved."""
+    if name not in PORTUGUESE_UI_STRINGS:
+        yield from _lines(name)
+        return
+
+    yield 0, name
+    source = (ROOT / name).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    docstring_lines = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if ast.get_docstring(node) is not None:
+                docstring = node.body[0]
+                docstring_lines.update(range(docstring.lineno, docstring.end_lineno + 1))
+
+    lines = [list(line) for line in source.split("\n")]
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type not in (tokenize.STRING, tokenize.FSTRING_MIDDLE):
+            continue
+        start_line, start_col = token.start
+        end_line, end_col = token.end
+        for number in range(start_line, end_line + 1):
+            if number in docstring_lines:
+                continue
+            line = lines[number - 1]
+            start = start_col if number == start_line else 0
+            end = end_col if number == end_line else len(line)
+            line[start:end] = [" "] * (end - start)
+
+    yield from enumerate(("".join(line) for line in lines), 1)
 
 
 def test_no_course_material_in_tracked_files():
@@ -409,16 +462,19 @@ def test_the_dash_rule_spares_the_recordings_of_a_real_model_and_nothing_else(
 
 
 def test_course_directories_are_absent():
-    """The course material stays out. The spec-kit folders are part of the work and do stay in."""
+    """The course material stays out."""
     for name in ("note" + "books", "docs/report", "docs/evidence"):
         assert not (ROOT / name).exists(), name
 
 
-def test_the_spec_kit_folders_are_present():
-    """The spec-kit toolkit and the specs it writes are versioned, so the plan is readable with the code."""
-    assert (ROOT / ".specify" / "memory" / "constitution.md").is_file()
-    assert (ROOT / "specs").is_dir()
-    assert list((ROOT / "specs").glob("*/spec.md")), "no feature spec is versioned"
+def test_planning_files_stay_local():
+    """A local plan must be ignored and must never enter the published tree."""
+    folders = {".specify", "specs", "advanced-specs"}
+    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT, text=True)
+    assert not [path for path in tracked.split("\0") if folders.intersection(Path(path).parts)]
+    for folder in folders:
+        probe = f"{folder}/plan.md"
+        subprocess.run(["git", "check-ignore", "--no-index", "-q", probe], cwd=ROOT, check=True)
 
 
 def test_the_portuguese_markers_catch_portuguese_and_spare_english():
@@ -444,7 +500,7 @@ def test_the_portuguese_scope_covers_code_data_docs_and_tests():
 def test_no_portuguese_in_code_data_docs_or_tests():
     found = []
     for name in _portuguese_scope():
-        for number, line in _lines(name):
+        for number, line in _portuguese_lines(name):
             if isinstance(line, str) and is_portuguese(line):
                 found.append(f"{name}:{number}")
     assert not found, found[:20]
@@ -465,13 +521,13 @@ def test_portuguese_scan_covers_shell_yaml_text_and_config_specs(tmp_path, monke
 
 
 def test_portuguese_allowance_is_only_the_pt_br_translation_layer(tmp_path, monkeypatch):
-    """The ADR-016 allowance is narrow: the same Portuguese line passes only in the translation layer
-    (docs/pt-BR/** and README.pt-BR.md) and stays refused in every other scanned path, lookalikes included."""
+    """A translated document passes only in docs/pt-BR/** or README.pt-BR.md, with lookalike paths refused."""
     marker = "prazo d" + "e 30 dias"
-    allowed = ["README.pt-BR.md", "docs/pt-BR/roadmap-v3.md"]
+    allowed = ["README.pt-BR.md", "docs/pt-BR/roadmap-v3.md", "profiles/pt-BR/review_panel.json"]
     refused = [
         "README.md",
         "docs/roadmap-v3.md",
+        "profiles/en/review_panel.json",
         "ledgerlens/verify/claims.py",
         "tests/conftest.py",
         # a path that merely carries the locale in its name is not the translation layer
@@ -499,12 +555,66 @@ def test_portuguese_allowance_is_only_the_pt_br_translation_layer(tmp_path, monk
             test_no_portuguese_in_code_data_docs_or_tests()
 
 
-def test_local_tool_folders_are_never_tracked():
-    """Planning and editor state live next to the code but must not be published.
+@pytest.mark.parametrize(
+    "name",
+    [
+        "app/artifact_views.py",
+        "app/data_explorer.py",
+        "app/interactive_views.py",
+        "app/investigation_copy.py",
+        "app/langgraph_review.py",
+        "app/language.py",
+        "app/project_view.py",
+        "app/review_views.py",
+        "app/streamlit_app.py",
+        "tests/app/test_artifact_language.py",
+        "tests/app/test_explorer_language.py",
+        "tests/app/test_investigation_language.py",
+        "tests/app/test_language.py",
+        "tests/app/test_simulator_language.py",
+        "tests/multiagent/test_review_panel.py",
+        "tests/multiagent/test_review_views.py",
+    ],
+)
+def test_portuguese_ui_and_fixture_strings_keep_language_boundaries(tmp_path, monkeypatch, name):
+    marker = "prazo d" + "e 30 dias"
+    path = tmp_path / name
+    path.parent.mkdir(parents=True)
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "_files", lambda: [name])
+    for source in (f'caption = f"{{30}} {marker}"\n', f'caption = """line\n{marker}\nlast"""\n'):
+        path.write_text(source, encoding="utf-8")
+        test_no_portuguese_in_code_data_docs_or_tests()
 
-    The specification toolkit is the exception: it is part of the work, and the constitution and the specs it writes
-    have to be readable next to the code. What stays out is its per-machine state.
-    """
+    for source in (
+        f'# {marker}\n',
+        f'"""{marker}"""\n',
+        f'caption = "English"  # {marker}\n',
+        f'caption = ("English"\n# {marker}\n"English")\n',
+    ):
+        path.write_text(source, encoding="utf-8")
+        with pytest.raises(AssertionError):
+            test_no_portuguese_in_code_data_docs_or_tests()
+
+    for private in ("profes" + "sor", "/" + "Users/example/file", BAD_VALUES["provider_key"]):
+        path.write_text(f'caption = "{marker} {private}"\n', encoding="utf-8")
+        assert _offenders(FORBIDDEN, COURSE_ACRONYM, HOME_PATH, SECRET)
+
+
+def test_portuguese_ui_string_allowance_does_not_reach_other_files(tmp_path, monkeypatch):
+    marker = "prazo d" + "e 30 dias"
+    for name in ("app/other.py", "tests/app/test_other_language.py", "ledgerlens/other.py"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'caption = "{marker}"\n', encoding="utf-8")
+        monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+        monkeypatch.setattr(sys.modules[__name__], "_files", lambda n=name: [n])
+        with pytest.raises(AssertionError):
+            test_no_portuguese_in_code_data_docs_or_tests()
+
+
+def test_local_tool_folders_are_never_tracked():
+    """Planning and editor state stay local."""
     local = (".plans/", ".claude/", ".obsidian/")
     assert not [name for name in _files() if name.startswith(local)]
     assert not [name for name in _files() if name.startswith(".specify/") and name.endswith("feature.json")]

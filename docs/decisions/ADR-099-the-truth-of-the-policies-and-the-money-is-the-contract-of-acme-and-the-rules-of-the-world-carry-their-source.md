@@ -13,7 +13,7 @@ Status: accepted. Date: 2026-11-25.
 [ADR-061](ADR-061-the-corpus-of-the-policies-is-the-contract-of-a-fictional-company.md) decided that the
 corpus of `data/policies/` is the contract of a fictional company, and it ordered the corrections of the
 twelve gaps of the audit of the truth of the policies and of the money. The milestone of
-[specs/006](../../specs/006-r4-the-truth-of-the-policies-and-the-money/spec.md) is those corrections, and
+work item 006 is those corrections, and
 this record writes down the rule by rule decisions, the class of every rule of the corpus, the debts the
 milestone does not pay and the fact that the held out set is never regenerated.
 
@@ -106,4 +106,3 @@ would teach the wrong rule.
 
 - [ADR-061, the corpus of the policies is the contract of a fictional company](ADR-061-the-corpus-of-the-policies-is-the-contract-of-a-fictional-company.md)
 - [the document of the truth of the policies](../policies-of-acme.md)
-- [the specification of the milestone](../../specs/006-r4-the-truth-of-the-policies-and-the-money/spec.md)

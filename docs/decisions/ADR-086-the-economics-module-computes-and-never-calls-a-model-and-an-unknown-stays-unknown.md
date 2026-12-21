@@ -16,10 +16,10 @@ report of the run refuses to print a dollar amount when the price was never chec
 
 That is the cost of one run. What the repository had no answer for is the cost of a cohort, the cost of a case that
 was actually resolved, the cost of a review by a person and the loss a policy carries when it is wrong. The
-milestone of [specs/005](../../specs/005-r4-runtime-latency-and-cost-per-case/spec.md) promised an economics module and
+milestone of work item 005 promised an economics module and
 did not build it, and the design packages
-[LL-V3-R9-03, cost per correctly resolved case](../design/advanced-specs/R9-03-cost-per-correctly-resolved-case.md)
-and [LL-V3-R9-06, risk weighted decision utility](../design/advanced-specs/R9-06-risk-weighted-decision-utility.md)
+LL-V3-R9-03, cost per correctly resolved case
+and LL-V3-R9-06, risk weighted decision utility
 say what the module has to do.
 
 Two things were true of the numbers the repository published until now, and both were limits of what could be

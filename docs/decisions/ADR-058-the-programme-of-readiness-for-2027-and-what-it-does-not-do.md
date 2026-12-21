@@ -38,7 +38,7 @@ milestone and are not repeated here. The evidence they used is the repository, q
   tracked Markdown files, and no index of the documentation, no `SECURITY.md`, no `CONTRIBUTING.md` and no `CODEOWNERS`.
 
 ADR-054, ADR-055 and ADR-056 are already written and are `proposed`, and their tasks are carried verbatim by
-`specs/005-r4-runtime-latency-and-cost-per-case/tasks.md` with the ids T115 to T140. This record does not restate them
+work item 005 with the ids T115 to T140. This record does not restate them
 and does not renumber them. It decides where they sit in the cycle and what the cycle owes to the reader.
 
 ## Decision

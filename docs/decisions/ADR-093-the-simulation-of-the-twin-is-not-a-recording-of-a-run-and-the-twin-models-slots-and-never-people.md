@@ -11,14 +11,14 @@ Status: accepted. Date: 2026-11-24.
 ## Context
 
 The design package
-[LL-V3-R17-04, operations digital twin simulation](../design/advanced-specs/R17-04-operations-digital-twin-simulation.md)
+LL-V3-R17-04, operations digital twin simulation
 proposes a twin of the operations: a modelled arrival process, a capacity of slots, a labelled condition of
 the run and a paired comparison of two policies over one stream of arrivals. The repository can generate a
 world of payments, project it deterministically and let a visitor change one field of a branch and read the
 diff, but it cannot say how cases arrive, how many cases a team can carry at once, what a queue does when it
 never drains, or what changes when a review policy changes.
 
-The milestone of [specs/018](../../specs/018-r17-operations-digital-twin/spec.md) adds the twin, and the
+The milestone of work item 018 adds the twin, and the
 question that shapes every decision of it is the difference between a measurement and a model: the arrival
 distribution is a model and is labelled as one everywhere it appears, because the repository has no arrival
 data and a count of arrivals presented as a measurement would be a false claim.
@@ -87,5 +87,3 @@ people, and a run of the twin is never a bundle of the agent.**
 - [ADR-009, the public data first and the simulation for the gaps](ADR-009-public-data-first-simulation-for-gaps.md)
 - [ADR-032, the state of the branch and the hash](ADR-032-the-state-of-the-branch-and-the-hash.md)
 - [the page of the twin](../twin.md)
-- [the specification of the milestone](../../specs/018-r17-operations-digital-twin/spec.md)
-- [the design package](../design/advanced-specs/R17-04-operations-digital-twin-simulation.md)

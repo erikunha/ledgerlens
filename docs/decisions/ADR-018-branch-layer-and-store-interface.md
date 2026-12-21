@@ -10,9 +10,7 @@ Status: accepted. Date: 2026-11-14.
 
 ## Context
 
-The phase R2 gives every visitor a private working copy of a published case. The feature specification
-(`specs/002-r2-visitor-sandbox/spec.md`) and the design package (`docs/design/specs/LL-R2-02-isolated-sandbox.md`)
-ask for four things that shape the code:
+The phase R2 gives every visitor a private working copy of a published case. The sandbox has four requirements.
 
 - the branch store sits behind an interface, so that one implementation can replace the other without any change
   in the domain logic, and the two behave identically under the same test suite (FR-040, SC-015);

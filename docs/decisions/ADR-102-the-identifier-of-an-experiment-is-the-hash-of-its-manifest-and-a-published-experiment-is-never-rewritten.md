@@ -11,7 +11,7 @@ Status: accepted. Date: 2026-11-25.
 ## Context
 
 The evaluation of the repository measured the variants A, B and C and published the reports, and the design
-package of the paired arena ([specs/009](../../specs/009-r4-paired-evaluation-arena/spec.md)) asks for the
+package of the paired arena (work item 009) asks for the
 measurement of two variants over the same cohort to be a publishable, reproducible object: a manifest that pins
 every input, a comparison that reads the runs and never calls a model, a gallery of the failures that never
 leaks the key of the held out set, and a rerun that a third party can execute.
@@ -73,7 +73,6 @@ arms resolved 22 of 31, the difference is 0, and the flag stays off.
 
 ## Links
 
-- [the specification of the milestone](../../specs/009-r4-paired-evaluation-arena/spec.md)
 - [ADR-037, the live mode and the one model](ADR-037-the-case-of-the-demo-runs-on-a-bridge-over-the-caller.md)
 - [ADR-069, the key of the set is not published](ADR-069-the-reservation-follows-the-content-of-the-case-and-the-key-of-the-set-is-not-published.md)
 - [ADR-P007, no multiagent by default](../design/adrs/ADR-P007-no-multiagent-by-default.md)

@@ -17,7 +17,7 @@ work on `apps/` is paused" (`:384` to `:385` and `:388`).
 
 Those sentences were true when they were written. The milestone they talk about is R3, the release that brings your own
 key, and the work on `apps/` was paused at that moment. R3 has since shipped: every task of its specification is
-checked, 87 of the 87 tasks of `specs/003-r3-bring-your-own-key/tasks.md`, and the pages of the live mode are on the
+checked, 87 of the 87 tasks of work item 003, and the pages of the live mode are on the
 disk. The page of the live mode is `apps/web/app/(public)/live/page.tsx`: it exports the page of the mode (`:101`),
 opens the session of the visitor (`:124`), reads the catalogue of the models of the server (`:125`) and accepts the
 credential that the visitor brings (`:183`). The route `/live` of the site is the one that serves it.
@@ -53,8 +53,7 @@ corrected in place, and the sentences that the world made false are named in the
 - **That the pages exist.** The page of the live mode is on the disk, it exports the component of the mode and it
   calls the three things that the mode is: the session, the catalogue of the models and the credential of the visitor
   (`apps/web/app/(public)/live/page.tsx:101`, `:124`, `:125` and `:183`).
-- **That the release shipped.** Every task of the specification of R3 is checked, 87 of the 87
-  (`specs/003-r3-bring-your-own-key/tasks.md`).
+- **That the release shipped.** Every task of the specification of R3 is checked, 87 of the 87.
 - **That the roadmap agrees.** The rows of R3 of the roadmap carry the state of their release and the specification
   that holds the evidence (`docs/roadmap-v3.md`).
 
@@ -93,5 +92,4 @@ corrected.
 - [ADR-039, the wired application of the demo](ADR-039-the-wired-application-of-the-demo.md)
 - [the folder of the site](https://github.com/erikunha/ledgerlens/blob/870b2f9/apps/web/README.md), and the page of the live mode in it,
   `apps/web/app/(public)/live/page.tsx`
-- [the specification of R3](../../specs/003-r3-bring-your-own-key/spec.md)
 - [the roadmap of the releases](../roadmap-v3.md)

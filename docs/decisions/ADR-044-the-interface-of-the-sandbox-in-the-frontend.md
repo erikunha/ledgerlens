@@ -29,7 +29,7 @@ The recorded demo reads the published artifacts of the site and calls nobody. Th
 a run with the key of the visitor. Between the two there is no way to open a branch, and the whole capability
 that the release R2 finished on the server is invisible to a visitor of the site.
 
-The plan of the release names the work that is open: `specs/002-r2-visitor-sandbox/tasks.md` asks for the types
+The plan of the release names the work that is open: work item 002 asks for the types
 of the branch (T051), the view of the diff (T052), the state of the branch (T066), the client of the branch
 (T078), the form of the mutation (T079), the panel of the branch (T080) and the documentation of the API
 (T082). This milestone closes those seven tasks and nothing else. The task T082 asks for a decision record of

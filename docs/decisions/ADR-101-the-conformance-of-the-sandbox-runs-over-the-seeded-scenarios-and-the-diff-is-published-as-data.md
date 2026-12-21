@@ -12,11 +12,11 @@ Status: accepted. Date: 2026-11-25.
 
 The branch layer of the sandbox was built and tested one rule at a time, spread over the tests of the folder.
 The design package of the sandbox
-([R2-03](../../docs/design/advanced-specs/R2-03-isolated-sandbox-mutations.md)) asks for three things the folder did
+(R2-03) asks for three things the folder did
 not have: the six acceptance scenarios gathered in one conformance suite over the seeded scenarios S01, S02 and
 S03, the property tests of the invariants of the branch over sequences of commands nobody wrote by hand, and the
 diff of a branch published as data. The milestone of
-[specs/008](../../specs/008-r2-isolated-sandbox-mutations/spec.md) is those three things.
+work item 008 is those three things.
 
 ## Decision
 
@@ -64,7 +64,6 @@ layer, and the facade of the HTTP is a caller of the layer.
 
 ## Links
 
-- [the specification of the milestone](../../specs/008-r2-isolated-sandbox-mutations/spec.md)
 - [ADR-028, the diff and the history are reads](ADR-028-the-diff-and-the-history-are-reads.md)
 - [ADR-021, the typed mutation and the atomic commit](ADR-021-typed-mutation-and-atomic-commit.md)
 - [ADR-022, the reset and the staleness](ADR-022-reset-and-staleness.md)

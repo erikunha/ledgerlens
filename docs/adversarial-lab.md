@@ -61,4 +61,3 @@ refuses to run with a key in the environment.
 - [the list of the exercises](../ledgerlens/adversarial/exercises.py)
 - [the runner of the exercises](../ledgerlens/adversarial/runner.py)
 - [the script of the laboratory](../scripts/run_adversarial_lab.py)
-- [the specification of the milestone](../specs/015-r13-safe-adversarial-laboratory/spec.md)

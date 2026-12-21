@@ -42,12 +42,12 @@ QUESTION = S01["questions"][0]
 
 def send(app: AppTest, text: str) -> AppTest:
     """Types in the question box and presses Send."""
-    app.text_input(key="draft").set_value(text)
+    app.text_area(key="draft").set_value(text)
     return app.button(key="send").click().run()
 
 
 def draft(app: AppTest) -> str:
-    return app.text_input(key="draft").value
+    return app.text_area(key="draft").value
 
 
 def suggestion(app: AppTest, text: str):
@@ -95,7 +95,7 @@ def test_the_page_starts_empty_with_the_mode_and_examples(at: AppTest) -> None:
     assert not at.exception
     text = page_text(at)
     assert "scripted demo · no api charges" in text.lower()
-    assert any(QUESTION == b.label for b in at.button)
+    assert any(QUESTION == h.value for h in at.subheader)
     assert len(at.chat_message) == 0
 
 
@@ -243,7 +243,7 @@ def test_the_second_turn_keeps_the_first_on_screen(at: AppTest) -> None:
 def test_a_suggestion_fills_the_input_and_does_not_investigate(at: AppTest, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
     monkeypatch.setattr(integrator_module, "investigate", lambda agent, question, **kw: calls.append(question))
-    suggestion(at, QUESTION).click().run()
+    at.button(key="featured").click().run()
     assert not at.exception
     assert draft(at) == QUESTION
     assert calls == [] and at.session_state["turns"] == []
@@ -261,7 +261,7 @@ def test_an_edited_suggestion_is_sent_as_edited_and_the_input_clears(
         return investigate(agent, question, **kw)
 
     monkeypatch.setattr(integrator_module, "investigate", spy)
-    suggestion(at, QUESTION).click().run()
+    at.button(key="featured").click().run()
     edited = QUESTION + " Detail the rate."
     send(at, edited)
     assert not at.exception
@@ -285,6 +285,7 @@ def test_free_typed_text_is_sent_as_typed(at: AppTest, monkeypatch: pytest.Monke
 
 def test_an_empty_input_sends_nothing(at: AppTest) -> None:
     send(at, "   ")
+    assert any("Type a question" in i.value for i in at.info)
     assert not at.exception
     assert at.session_state["turns"] == []
 
@@ -296,6 +297,8 @@ def test_suggested_ids_exist_in_the_sample_manifest(at: AppTest) -> None:
     manifest = json.loads((APP.parents[1] / "data" / "scenarios.json").read_text(encoding="utf-8"))
     known = {i for ids in manifest["reserved_ids"].values() for i in ids}
     labels = [b.label for b in at.button if b.key and b.key.startswith("suggestion-")]
+    assert QUESTION not in labels
+    labels.append(next(h.value for h in at.subheader if h.value == QUESTION))
     assert 2 <= len(labels) <= 4
     for label in labels:
         for ident in re.findall(r"\b(?:TX|CB|ST|C|M|R)-\d{2,4}\b", label):
@@ -382,7 +385,7 @@ def test_a_suggestion_sent_is_on_screen_while_the_agent_investigates(
         return investigate(agent, question, **kw)
 
     monkeypatch.setattr(integrator_module, "investigate", spy)
-    suggestion(at, QUESTION).click().run()
+    at.button(key="featured").click().run()
     send(at, draft(at))
     assert QUESTION in on_screen_when_called[0]
 
@@ -527,7 +530,9 @@ def test_a_failed_investigation_shows_the_error_and_keeps_the_page(
     monkeypatch.setattr(integrator_module, "investigate", boom)
     send(at, QUESTION)
     assert not at.exception
-    assert any("The investigation failed: RuntimeError: model unavailable" in e.value for e in at.error)
+    assert any("The investigation failed" in e.value for e in at.error)
+    assert all("model unavailable" not in e.value for e in at.error)
+    assert draft(at) == QUESTION
     at.run()
     assert at.session_state["turns"][-1]["question"] == QUESTION
     assert "Please try again" in at.chat_message[-1].markdown[0].value

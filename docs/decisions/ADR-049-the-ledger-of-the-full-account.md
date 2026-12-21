@@ -22,7 +22,7 @@ tasks of the release R1 ask for:
 The plan of the tasks says how the table is exercised: "Open the ledger panel of the S01 replay,
 sort by amount, filter by status and assert that the marked rows are exactly the rows whose
 identifiers appear in the tool responses of the bundle"
-(`specs/001-r1-public-replay/tasks.md`, user story 4). So the plan wants the RECORDED ledger to be
+(work item 001, user story 4). So the plan wants the RECORDED ledger to be
 sorted and filtered, and ADR-045 forbade the reordering.
 
 Every fact below was measured, not assumed.
@@ -313,8 +313,7 @@ currencies are from a fixed list, the moments are ISO 8601 texts built from a fi
 kinds and the states are from the closed lists of the ledger (`transaction`, `refund`,
 `chargeback`). **The rows of the fixture carry the SIX fields of ADR-045**, the same fields and the
 same meaning as `_ledger_items` of `ledgerlens/sandbox/branch.py`: `kind`, `id`, `at`, `amount`,
-`currency` and `status`. They do NOT carry the ten fields of the entity of the specification
-(`specs/001-r1-public-replay/spec.md:195`), because the shape of the row does not grow (decision 9)
+`currency` and `status`. They do NOT carry the ten fields of the entity of the specification, because the shape of the row does not grow (decision 9)
 and a fixture with fields the artifact does not carry would prove a table that the artifact cannot
 render. The fixture is imported with the alias of the repository, `@/tests/fixtures/ledger`, and the
 tests that consume it are named in the section of the tests below.
@@ -403,8 +402,7 @@ currency of the run; a rate computed by the browser from an amount and a rate.
 ### Decision 9, in full: the shape of the row
 
 **The shape of the row does NOT grow. The six fields of ADR-045 stay: `kind`, `id`, `at`,
-`amount`, `currency` and `status`.** The specification asks for more
-(`specs/001-r1-public-replay/spec.md:195`): the counterparty, the provider and the identifiers of
+`amount`, `currency` and `status`.** The additional fields include the counterparty, the provider and the identifiers of
 the related refund and of the related dispute. **The data for them exists**, and it is worth saying
 where, because the next milestone will need it: the transactions carry `merchant_id`, the refunds
 carry `transaction_id`, the chargebacks carry `transaction_id`, and the builder of the statements of
@@ -523,7 +521,7 @@ visitor over the recorded ledger. It is NOT part of the gate of the Node, and th
 | `apps/web/tests/unit/features/ledger-accessibility.test.tsx` | changed | the new cases of the accessibility of the new controls |
 | `apps/web/tests/e2e/ledger.spec.ts` | changed | the journey of the sorting and of the filtering |
 | `docs/frontend.md` | changed | the section "The ledger of the recorded demo" gains the sorting, the filtering, the fixture and the debt |
-| `specs/001-r1-public-replay/tasks.md` | changed | T064, T066 and T067 are closed, with the file names that carry them |
+| work item 001 | changed | T064, T066 and T067 are closed, with the file names that carry them |
 
 **The files this milestone does NOT touch, and why.** `ledgerlens/replay/site_export.py`,
 `ledgerlens/replay/ledger_artifact.py`, `scripts/build_ledger_artifact.py`,

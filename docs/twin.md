@@ -50,7 +50,6 @@ A comparison is a comparison inside a synthetic world. It is never a statement a
 
 ## Links
 
-- [the specification of the milestone](../specs/018-r17-operations-digital-twin/spec.md)
 - [ADR-093, the simulation of the twin is not a recording of a run](decisions/ADR-093-the-simulation-of-the-twin-is-not-a-recording-of-a-run-and-the-twin-models-slots-and-never-people.md)
 - [ADR-009, the public data first and the simulation for the gaps](decisions/ADR-009-public-data-first-simulation-for-gaps.md)
 - [the package of the twin](../ledgerlens/sim/twin/)

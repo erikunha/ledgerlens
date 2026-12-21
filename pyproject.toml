@@ -90,6 +90,7 @@ build-backend = "hatchling.build"
 packages = ["ledgerlens", "app"]
 
 [tool.hatch.build.targets.wheel.force-include]
+"profiles/en" = "ledgerlens/multiagent/data/en"
 "profiles/pt-BR" = "ledgerlens/multiagent/data/pt-BR"
 
 [tool.uv]

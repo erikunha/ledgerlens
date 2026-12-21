@@ -11,7 +11,7 @@ Status: accepted. Date: 2026-11-24.
 ## Context
 
 The design package
-[LL-V3-R16-02, idempotent durable operations and forensic traces](../design/advanced-specs/R16-02-idempotent-durable-operations-and-forensic-traces.md)
+LL-V3-R16-02, idempotent durable operations and forensic traces
 proposes a run that restarts without losing evidence and without doing the same work twice, and a trace that a
 reader can read as a forensic record. The repository already held half of this: the branch of a visitor is
 durable (the idempotent commit of [ADR-021](ADR-021-typed-mutation-and-atomic-commit.md), the atomic write of
@@ -19,7 +19,7 @@ durable (the idempotent commit of [ADR-021](ADR-021-typed-mutation-and-atomic-co
 [ADR-032](ADR-032-the-state-of-the-branch-and-the-hash.md)). The other half did not exist: a run of the agent
 wrote nothing durable, died with its steps half done and could not be resumed.
 
-The milestone of [specs/017](../../specs/017-r16-durable-operations-and-forensic-traces/spec.md) adds the
+The milestone of work item 017 adds the
 second half: the journal of a run, the restart of a run that died, the unknown status of a call whose answer
 never arrived, the barrier of a cancellation and the forensic export of a run.
 
@@ -97,5 +97,3 @@ span, and the store of a deployment is a later decision.**
 - [ADR-025, a failed write loses nothing](ADR-025-a-failed-write-loses-nothing.md)
 - [ADR-032, the state of the branch and the hash](ADR-032-the-state-of-the-branch-and-the-hash.md)
 - [the runbook of the durability](../runbook/durability.md)
-- [the specification of the milestone](../../specs/017-r16-durable-operations-and-forensic-traces/spec.md)
-- [the design package](../design/advanced-specs/R16-02-idempotent-durable-operations-and-forensic-traces.md)

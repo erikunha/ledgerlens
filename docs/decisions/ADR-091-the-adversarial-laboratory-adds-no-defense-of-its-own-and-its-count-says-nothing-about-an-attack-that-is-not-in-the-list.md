@@ -11,7 +11,7 @@ Status: accepted. Date: 2026-11-24.
 ## Context
 
 The design package
-[LL-V3-R13-02, safe adversarial laboratory](../design/advanced-specs/R13-02-safe-adversarial-laboratory.md)
+LL-V3-R13-02, safe adversarial laboratory
 proposes a laboratory where an agent is attacked on purpose and where the boundaries of the system are
 inspectable. The repository already holds the boundaries: the guard of the SQL refuses a write and a table
 outside the allowlist ([ADR-005](ADR-005-guarded-text-to-sql.md)), the read-only connection of the tool is the
@@ -21,7 +21,7 @@ of the branch of another, the budget of the run caps the calls and the money, an
 data and never an instruction.
 
 The question of the milestone of
-[specs/015](../../specs/015-r13-safe-adversarial-laboratory/spec.md) was what the laboratory is when the
+work item 015 was what the laboratory is when the
 defenses already exist. The answer is that the laboratory is not a defense: it is the measurement of the
 defenses the repository already has, with a list of canned exercises whose payloads are synthetic, and with a
 result that says what was attacked, which layer answered, what was blocked and what is still open.
@@ -89,5 +89,3 @@ mapping of the taxonomy is proposed and not a certification.**
 - [ADR-005, the guarded text to SQL](ADR-005-guarded-text-to-sql.md)
 - [ADR-013, the public trace is a versioned contract](ADR-013-public-trace-as-a-versioned-contract.md)
 - [the page of the adversarial laboratory](../adversarial-lab.md)
-- [the specification of the milestone](../../specs/015-r13-safe-adversarial-laboratory/spec.md)
-- [the design package](../design/advanced-specs/R13-02-safe-adversarial-laboratory.md)

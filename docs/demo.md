@@ -14,21 +14,23 @@ bash scripts/start_demo.sh
 
 Open the printed portal URL. The launcher installs the locked Python dependencies, starts local Supabase PostgreSQL, and loads the ledger, policies and recordings. **Investigations** accepts a payment question. **Explore data** shows the underlying payments. **Recordings** replays stored events. **Case simulator** uses the local API to create a branch of the ledger.
 
+Choose **EN** in the header and open **Case review** to follow a case through the supervisor, investigation, audit and human decision. The [workspace guide](frontend.md#review-a-local-langgraph-investigation) covers decisions and recovery.
+
 Use `bash scripts/start_demo.sh --check` to start the services, check both HTTP endpoints, and stop the application processes. Use `bash scripts/start_demo.sh --help` for port options. Ctrl+C stops the foreground demo. Its database keeps your local history between runs.
 
 ## Choose your database and tracing
 
-Run the portal on your own machine in either profile. Both profiles use scripted answers by default.
+Both profiles run the portal on your machine and start with scripted answers. To use your own account for a supported case, select **Investigations**, then **Use my OpenAI key**. Review the limits and price before connecting. **Send to OpenAI** starts a billable request. To disable this option, set `LEDGERLENS_OFFLINE=1`. Database preparation and CLI investigations always use the scripted demo in these launchers.
 Run the commands from the repository root with [uv](https://docs.astral.sh/uv/getting-started/installation/).
 The three files are optional when the corresponding values are in the process environment.
 
 | File | Scope | Settings |
 | --- | --- | --- |
-| `.env` | Both profiles | The launcher reads only `LEDGERLENS_DEMO_PORT` and `LEDGERLENS_DEMO_API_PORT`. |
+| `.env` | Both profiles | The launcher reads `LEDGERLENS_DEMO_PORT`, `LEDGERLENS_DEMO_API_PORT` and `LEDGERLENS_OFFLINE`. |
 | `.env.dev` | Local Supabase in Docker | [Local template](../examples/dev.env.example), including the database port. |
 | `.env.prod` | Your dedicated hosted Supabase project | [Hosted template](../examples/prod.env.example), including optional LangSmith tracing. |
 
-The selected file overrides shared ports. Explicit process variables take precedence for allowed names.
+The selected file overrides shared settings. Explicit process variables take precedence for allowed names.
 Values are literal. The launcher ignores provider credentials in the common file and in dev.
 Keep all three files private. Copy a template only if you do not already have that file.
 

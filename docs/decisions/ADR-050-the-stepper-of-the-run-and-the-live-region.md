@@ -172,7 +172,7 @@ recording stands at, and it is the last step whose opening event has already hap
 **The reasons, in the order that they decided the matter:**
 
 - **The calls are the steps the visitor walks.** The user story 2 of the plan says that the visitor presses play and the recorded trace advances step
-  by step, and that "each step opens the tool arguments and the sanitized outputs" (`specs/001-r1-public-replay/spec.md`, line 33). The steps of a run
+  by step, and that "each step opens the tool arguments and the sanitized outputs" (work item 001, line 33). The steps of a run
   of LedgerLens are the calls its tools made.
 - **The recording carries them already.** The reducer assembles a call when the span of the kind `tool` closes, with the name, the status, the
   duration and the outputs (ADR-048, decision 3). A stepper that read the events by itself would be a second implementation of a rule the reducer
@@ -471,7 +471,7 @@ The files of the milestone, with the names they export:
 | `apps/web/tests/unit/features/replay-viewer.test.tsx` | changed: the stepper is in the page of the execution |
 | `apps/web/tests/e2e/run-stepper.spec.ts` | new: the keyboard path and the announcement path |
 | `apps/web/tests/e2e/a11y.spec.ts` | changed: the case of the section of the Execution carries the stepper |
-| `specs/001-r1-public-replay/tasks.md` | changed: T047, T050 and the note of T022 are marked as delivered, with the path of the proof |
+| work item 001 | changed: T047, T050 and the note of T022 are marked as delivered, with the path of the proof |
 
 **The shape of the primitive and the shape of the stepper:**
 

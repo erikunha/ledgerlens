@@ -1146,7 +1146,6 @@ def test_the_run_request_schema_loads_without_the_specs_tree(tmp_path: Path) -> 
     """The distributed package validates live requests without the specification files."""
     api = Path(byok_api.__file__).resolve().parent
     package = api.parent
-    checkout = package.parent
     shutil.copytree(package, tmp_path / package.name, ignore=shutil.ignore_patterns("__pycache__"))
     load_schema = """
 import json
@@ -1173,9 +1172,7 @@ print(json.dumps(byok._validator_of_the_request().schema))
     assert validator.is_valid(body)
     assert not validator.is_valid({**body, "model_profile_id": PROFILE_ID})
 
-    original = checkout / "specs" / "003-r3-bring-your-own-key" / "contracts" / "live-run-request.schema.json"
-    if original.is_file():
-        assert byok_api.RUN_REQUEST_SCHEMA_PATH.read_bytes() == original.read_bytes()
+    assert schema == json.loads(byok_api.RUN_REQUEST_SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
 def test_the_run_route_refuses_the_mode_of_the_sandbox(client: TestClient) -> None:

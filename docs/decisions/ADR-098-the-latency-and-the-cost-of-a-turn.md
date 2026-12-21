@@ -12,7 +12,7 @@ Status: accepted. Date: 2026-11-24.
 
 [ADR-054](ADR-054-the-agent-loop-has-a-ceiling-in-every-path.md) gave the agent loop a ceiling in every path,
 and it said that the value of `max_wall_seconds` would come back with the measurement of the latency of a
-turn. The milestone of [specs/005](../../specs/005-r4-runtime-latency-and-cost-per-case/spec.md) is that
+turn. The milestone of work item 005 is that
 measurement, and this record is the coming back that ADR-054 asked for.
 
 The measurement of the latency of the offline run is in `data/eval/report_latency.md`: over the 31 cases of
@@ -76,4 +76,3 @@ latency with the provider says otherwise.**
 - [ADR-054, the agent loop has a ceiling in every path](ADR-054-the-agent-loop-has-a-ceiling-in-every-path.md)
 - [the report of the latency](../../data/eval/report_latency.md)
 - [the report of the cost](../../data/eval/report_cost.md)
-- [the specification of the milestone](../../specs/005-r4-runtime-latency-and-cost-per-case/spec.md)

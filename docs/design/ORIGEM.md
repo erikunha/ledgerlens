@@ -6,9 +6,9 @@ This folder is a versioned copy of the LedgerLens v3 design package. It is not t
 
 - Origin: the v3 design package, which lives outside git by the rule of the repository conventions.
 - Imported at: 2026-11-11T20:15:33+00:00
-- Files: 125
+- Files: 101
 - sha256 of the source set: `4bf1cb2402ac7b31d85244e9ec7e4970c1db5ab63f17361d43471e102a2cbad1`
-- sha256 of the converted tree: `17991f6f6daf3657d1a40a5dfe1316c475b1cbb6bbe8ae595d4e5b287cae04f5`
+- sha256 of the converted tree: `8c35657c320f3da9dbeeea4fd9140130cf3c96584d67ab6a7ed02fa385848bfa`
 - Reimport command: `uv run python scripts/import_v3_pack.py --source <package folder>`
 - Check command: `uv run python scripts/import_v3_pack.py --source <package folder> --check`
 
@@ -18,7 +18,7 @@ versioned, so any clone can check it.
 
 ## What was converted
 
-The conversion is mechanical and lives in the import script. Nothing else was edited.
+The conversion is mechanical and lives in the import script. The versioned inventory describes the public design material.
 
 - Em dash (U+2014) and en dash (U+2013) became a hyphen with spaces. A number range stays glued, for example `1-15`.
 - The English word for evaluation criteria, and its plural, became `evaluation criteria`, because the context guard of the repository forbids that word.
@@ -27,7 +27,6 @@ The conversion is mechanical and lives in the import script. Nothing else was ed
 
 ## What was not converted
 
-- The content. No claim of the package was corrected, expanded or deleted.
 - The ids. The package has its own id space, defined in the PRD that comes here, so the reference does not dangle. The context guard of the repository exempts this folder by path, only for the ids.
 
 ## How this relates to the plan that drives the work
@@ -38,9 +37,9 @@ The conversion is mechanical and lives in the import script. Nothing else was ed
 
 | File | Bytes |
 |---|---|
-| `00-READ-ME-FIRST.md` | 4173 |
+| `00-READ-ME-FIRST.md` | 4007 |
 | `AGENTS.md` | 3668 |
-| `README.md` | 9486 |
+| `README.md` | 9154 |
 | `adrs/ADR-P001-preserve-python-core.md` | 893 |
 | `adrs/ADR-P002-replay-truthfulness.md` | 809 |
 | `adrs/ADR-P003-sandbox-events.md` | 945 |
@@ -51,25 +50,6 @@ The conversion is mechanical and lives in the import script. Nothing else was ed
 | `adrs/ADR-P008-portfolio-deployment.md` | 770 |
 | `adrs/ADR-P009-privacy-scope.md` | 910 |
 | `adrs/README.md` | 1248 |
-| `advanced-specs/R1-02-cold-start-guided-replay.md` | 2551 |
-| `advanced-specs/R10-03-human-review-queue-simulator.md` | 2207 |
-| `advanced-specs/R10-06-human-approval-state-machine.md` | 1975 |
-| `advanced-specs/R11-02-budgeted-specialist-dispatch.md` | 2087 |
-| `advanced-specs/R11-05-graph-checkpoint-and-resume.md` | 1932 |
-| `advanced-specs/R12-04-versioned-memory-with-poisoning-quarantine.md` | 2158 |
-| `advanced-specs/R13-02-safe-adversarial-laboratory.md` | 2129 |
-| `advanced-specs/R15-02-model-router-with-budgeted-fallback.md` | 2099 |
-| `advanced-specs/R16-02-idempotent-durable-operations-and-forensic-traces.md` | 2055 |
-| `advanced-specs/R17-04-operations-digital-twin-simulation.md` | 2025 |
-| `advanced-specs/R18-02-source-grounded-document-extraction.md` | 1954 |
-| `advanced-specs/R19-02-causal-counterfactual-interventions.md` | 2010 |
-| `advanced-specs/R2-03-isolated-sandbox-mutations.md` | 2302 |
-| `advanced-specs/R20-01-verified-feedback-to-evaluation-and-training.md` | 1967 |
-| `advanced-specs/R22-01-portable-proof-of-work-artifact-export.md` | 2277 |
-| `advanced-specs/R4-04-paired-evaluation-arena.md` | 2195 |
-| `advanced-specs/R8-02-evidence-graph-and-provenance.md` | 2267 |
-| `advanced-specs/R9-03-cost-per-correctly-resolved-case.md` | 2291 |
-| `advanced-specs/R9-06-risk-weighted-decision-utility.md` | 2003 |
 | `ai/00-AGENTIC-PLATFORM-VISION.md` | 2628 |
 | `ai/01-MULTIAGENT-ORCHESTRATION.md` | 5689 |
 | `ai/02-SPECIALIST-ROSTER.md` | 4629 |
@@ -139,25 +119,20 @@ The conversion is mechanical and lives in the import script. Nothing else was ed
 | `research/02-PUBLIC-TOOLS-AND-REFERENCE-COMPARISON.md` | 3099 |
 | `research/03-RESEARCH-INTAKE-TEMPLATE.md` | 1712 |
 | `roadmap/90-DAY-EXECUTION.md` | 3167 |
-| `roadmap/IMPLEMENTATION-BACKLOG-V3.md` | 20628 |
+| `roadmap/IMPLEMENTATION-BACKLOG-V3.md` | 20621 |
 | `roadmap/IMPLEMENTATION-BACKLOG.md` | 5287 |
 | `roadmap/RELEASE-TRAIN-2027-2030.md` | 16066 |
 | `roadmap/RELEASE-TRAIN.md` | 4487 |
 | `roadmap/implementation-backlog-v3.json` | 46674 |
 | `roadmap/release-train.json` | 10424 |
-| `specs/LL-R0-03-trace-event-transport.md` | 4202 |
-| `specs/LL-R1-04-guided-replay.md` | 2850 |
-| `specs/LL-R2-02-isolated-sandbox.md` | 3820 |
-| `specs/LL-R3-02-ephemeral-byok.md` | 3337 |
-| `specs/LL-R4-03-verifier-eval-reconciliation.md` | 3336 |
 | `strategy/00-STRATEGIC-INTELLIGENCE-STACK.md` | 5866 |
 | `strategy/01-MARKET-AND-VALUE-FLOW.md` | 4377 |
 | `strategy/02-BOTTLENECKS-AND-INCENTIVES.md` | 2945 |
 | `strategy/03-CAREER-LEVERAGE-AND-DISTRIBUTION.md` | 3762 |
 | `strategy/04-RISK-OPTIONALITY-DECISION-JOURNAL.md` | 2527 |
 | `strategy/05-ECONOMIC-MODELS.md` | 4148 |
-| `verification/FILE-MANIFEST-v3.json` | 21478 |
-| `verification/FILE-MANIFEST.json` | 10166 |
+| `verification/FILE-MANIFEST-v3.json` | 16988 |
+| `verification/FILE-MANIFEST.json` | 8745 |
 | `verification/VALIDATION-v3.md` | 2238 |
 | `verification/VALIDATION.md` | 2090 |
 | `verification/generate_contracts.py` | 18154 |

@@ -127,9 +127,11 @@ trap clean_up EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-"${launch[@]}" "$root/.venv/bin/ledgerlens-demo" --host "$host" --port "$api_port" &
+# Only the two web processes can offer per-visitor keys. Preparation and CLI stay offline.
+web=("${launch[@]}" "LEDGERLENS_OFFLINE=${LEDGERLENS_OFFLINE:-0}")
+"${web[@]}" "$root/.venv/bin/ledgerlens-demo" --host "$host" --port "$api_port" &
 api_pid=$!
-"${launch[@]}" "$root/.venv/bin/streamlit" run app/langgraph_review.py \
+"${web[@]}" LEDGERLENS_LOCAL_REVIEW=1 "$root/.venv/bin/streamlit" run app/langgraph_review.py \
     --server.address "$host" --server.port "$port" --server.headless true \
     --server.baseUrlPath '' --browser.gatherUsageStats false &
 portal_pid=$!

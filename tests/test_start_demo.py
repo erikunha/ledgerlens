@@ -103,3 +103,37 @@ esac
         ["volume", "inspect"],
         ["volume", "inspect"],
     ]
+
+
+@pytest.mark.parametrize(("override", "expected"), [(None, "0"), ("1", "1")])
+def test_only_web_processes_allow_optional_investigations(tmp_path, override, expected):
+    """Observe the real launcher's child environments without a database or network."""
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    launcher = scripts / SCRIPT.name
+    launcher.write_bytes(SCRIPT.read_bytes())
+    (scripts / "start_demo_db.sh").write_text("exit 0\n")
+    binaries = tmp_path / ".venv" / "bin"
+    binaries.mkdir(parents=True)
+    for name in ("docker", "supabase", "uv", "curl", "python", "ledgerlens-demo", "streamlit"):
+        program = binaries / name
+        program.write_text(
+            """#!/bin/bash
+case "${0##*/}" in
+    python) [[ "$1" == "-" ]] && exit 0 ;;
+    ledgerlens-demo|streamlit) ;;
+    curl) sleep 0.1; exit 0 ;;
+    *) exit 0 ;;
+esac
+echo "${0##*/} $LEDGERLENS_OFFLINE ${LEDGERLENS_LOCAL_REVIEW:-0} ${OPENAI_API_KEY:-none}" >> calls
+if [[ "${0##*/}" != python ]]; then exec sleep 10; fi
+"""
+        )
+        program.chmod(0o755)
+    env = {"PATH": f"{binaries}:/usr/bin:/bin", "HOME": str(tmp_path), "OPENAI_API_KEY": "operator"}
+    if override is not None:
+        env["LEDGERLENS_OFFLINE"] = override
+    subprocess.run(["/bin/bash", str(launcher), "--check"], env=env, check=True, timeout=12)
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert calls[:-2] and set(calls[:-2]) == {"python 1 0 none"}
+    assert set(calls[-2:]) == {f"ledgerlens-demo {expected} 0 none", f"streamlit {expected} 1 none"}
