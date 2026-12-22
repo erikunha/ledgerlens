@@ -15,7 +15,7 @@ st.text_area("Draft",key="draft")
 
 def test_language_switch_keeps_url_and_draft():
     page = AppTest.from_string(SCRIPT)
-    page.query_params.update(view="langgraph-review", caso="EC-11", thread="a", x=["one", "two"])
+    page.query_params.update(view="review-cases", caso="EC-11", thread="a", x=["one", "two"])
     page.run()
     assert page.title[0].value == "Payment review"
     page.text_area(key="draft").set_value("EUR 100").run()
@@ -23,7 +23,7 @@ def test_language_switch_keeps_url_and_draft():
     assert not page.exception
     assert page.title[0].value == "Revisão do parecer"
     assert page.query_params == {
-        "view": "langgraph-review",
+        "view": "review-cases",
         "caso": "EC-11",
         "thread": "a",
         "x": ["one", "two"],

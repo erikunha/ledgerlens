@@ -22,11 +22,12 @@ ACTOR = Principal("offline-demo", "C-0412", REVIEWER)
 PENDING_CASE = "EC-11"
 SAME_ACCOUNT_CASE = "EC-01"
 THREAD = "panel-review-test"
-REVIEW_VIEW = "langgraph-review"
+REVIEW_VIEW = "review-cases"
+# Links in the delivered report use the old id. They must keep opening the same view.
+LEGACY_REVIEW_VIEW = "langgraph-review"
 REVIEW_NAV = f"nav-{REVIEW_VIEW}"
 LABELS = CATALOGS["en"]
-START_LABEL = LABELS["start"]
-REVIEW_CONTROLS = {LABELS[action] for action in ("start", "resume", "approve", "reject", "refresh")}
+REVIEW_CONTROLS = {LABELS[action] for action in ("resume", "approve", "reject", "refresh")}
 # The first portal visit can build the full sample in a fresh PostgreSQL database.
 COLD_DATABASE_TIMEOUT = 120
 
@@ -123,6 +124,65 @@ def test_legacy_review_link_opens_review_with_either_parameter(panel, legacy_url
         assert page.query_params["thread"].startswith("demo-")
 
 
+@pytest.mark.parametrize("view", [REVIEW_VIEW, LEGACY_REVIEW_VIEW])
+def test_review_view_id_and_its_legacy_alias_open_the_same_view(panel, view):
+    page = panel(view=view, caso=PENDING_CASE, thread=THREAD)
+    assert page.title[0].value == LABELS["title"]
+    assert page.query_params["view"] == REVIEW_VIEW
+    assert page.button(key=REVIEW_NAV).proto.type == "primary"
+    assert "nav-" + LEGACY_REVIEW_VIEW not in [button.key for button in page.button]
+
+
+@pytest.fixture
+def started(monkeypatch):
+    """Record every investigation the panel starts, so a test can prove a rerun did not start another."""
+    calls = []
+    original = InvestigationService.start
+
+    def counting(instance, actor, thread, **kwargs):
+        calls.append((thread, kwargs.get("case_id")))
+        return original(instance, actor, thread, **kwargs)
+
+    monkeypatch.setattr(InvestigationService, "start", counting)
+    return calls
+
+
+def test_opening_the_review_runs_the_first_case_without_a_start_button(pg_store, panel, started):
+    page = panel(view=REVIEW_VIEW)
+    assert "start" not in [button.key for button in page.button]
+    thread = page.query_params["thread"]
+    assert page.query_params["caso"] == PENDING_CASE
+    assert started == [(thread, PENDING_CASE)]
+    service = InvestigationService(pg_store, partial(open_workbench, load_profile()))
+    assert service.inspect(ACTOR, thread)["status"] == Notice.WAITING
+    assert page.button(key="approve").label == LABELS["approve"]
+
+
+def test_switching_case_runs_it_without_a_click(pg_store, panel, started):
+    page = panel(view=REVIEW_VIEW, caso=PENDING_CASE)
+    first = page.query_params["thread"]
+    page.selectbox[0].set_value(SAME_ACCOUNT_CASE).run()
+    assert not page.exception and not page.error
+    second = page.query_params["thread"]
+    assert second != first
+    assert started == [(first, PENDING_CASE), (second, SAME_ACCOUNT_CASE)]
+    service = InvestigationService(pg_store, partial(open_workbench, load_profile()))
+    assert service.inspect(ACTOR, second)["status"] == COMPLETED
+    assert "start" not in [button.key for button in page.button]
+
+
+def test_decision_clicks_and_reloads_reuse_the_persisted_thread(pg_store, panel, started):
+    page = panel(view=REVIEW_VIEW, caso=PENDING_CASE, thread=THREAD)
+    assert started == [(THREAD, PENDING_CASE)]
+    page.button(key="approve").click().run()
+    page.button(key="cancel").click().run()
+    page.button(key="refresh").click().run()
+    assert not page.exception and not page.error
+    reloaded = panel(view=REVIEW_VIEW, caso=PENDING_CASE, thread=THREAD)
+    assert reloaded.button(key="approve")
+    assert started == [(THREAD, PENDING_CASE)]
+
+
 def test_switching_review_case_renews_thread_and_preserves_other_parameters(panel):
     page = panel(view=REVIEW_VIEW, caso=PENDING_CASE, thread=THREAD, case="S01", marker=["first", "second"])
     page.selectbox[0].set_value(SAME_ACCOUNT_CASE).run()
@@ -140,7 +200,8 @@ def test_switching_review_case_renews_thread_and_preserves_other_parameters(pane
     assert panel(**params).selectbox[0].value == SAME_ACCOUNT_CASE
 
 
-def test_public_entrypoint_does_not_accept_review_url(pg_template, local_review, monkeypatch, request):
+@pytest.mark.parametrize("view", [REVIEW_VIEW, LEGACY_REVIEW_VIEW])
+def test_public_entrypoint_does_not_accept_review_url(pg_template, local_review, monkeypatch, request, view):
     # Populate the public portal caches before pg_store switches to a fresh database.
     base_database, _ = pg_template
     monkeypatch.setenv(CLASSIC_DATABASE_ENV, base_database)
@@ -152,7 +213,7 @@ def test_public_entrypoint_does_not_accept_review_url(pg_template, local_review,
     monkeypatch.setenv(AUDIT_DATABASE_URL, pg_store)
     monkeypatch.setattr(review_service, "InvestigationService", _reject_service_access)
     page = AppTest.from_file(str(PUBLIC_APP), default_timeout=30)
-    page.query_params.update(view=REVIEW_VIEW, caso=PENDING_CASE, thread=THREAD)
+    page.query_params.update(view=view, caso=PENDING_CASE, thread=THREAD)
     page.run(timeout=COLD_DATABASE_TIMEOUT)
 
     assert not page.exception
@@ -204,30 +265,37 @@ def _assert_local_guard_blocks(local_review, monkeypatch, setting, value):
     assert not REVIEW_CONTROLS.intersection(button.label for button in page.button)
 
 
-def test_optional_local_review_exposes_start(local_review, monkeypatch):
+def test_optional_local_review_starts_a_missing_review_without_a_button(local_review, monkeypatch):
+    starts = []
+
     def missing_review(instance, actor, thread, *, case_id):
         assert actor == ACTOR
         assert thread == THREAD
         assert case_id == PENDING_CASE
         raise review_service.NotFound()
 
+    def record_start(instance, actor, thread, **kwargs):
+        starts.append((actor, thread, kwargs["case_id"], kwargs["case_bound"]))
+
     monkeypatch.setenv("LEDGERLENS_OFFLINE", "0")
     monkeypatch.setenv("LEDGERLENS_LOCAL_REVIEW", "1")
     for key in (DATABASE_URL, POLICY_DSN_ENV, AUDIT_DATABASE_URL):
         monkeypatch.setenv(key, "host=127.0.0.1")
     monkeypatch.setattr(InvestigationService, "inspect", missing_review)
+    monkeypatch.setattr(InvestigationService, "start", record_start)
     page = AppTest.from_file(str(APP), default_timeout=30)
     page.query_params.update(view=REVIEW_VIEW, caso=PENDING_CASE, thread=THREAD)
     page.run()
     assert not page.error and not page.exception
-    assert page.button(key="start").label == START_LABEL
+    assert "start" not in [button.key for button in page.button]
+    # The stub persists nothing, so the rerun after the start must not start again.
+    assert starts == [(ACTOR, THREAD, PENDING_CASE, True)]
 
 
 def test_optional_local_review_starts_scripted_case(pg_store, panel, monkeypatch):
     monkeypatch.setenv("LEDGERLENS_OFFLINE", "0")
     monkeypatch.setenv("LEDGERLENS_LOCAL_REVIEW", "1")
     page = panel(caso=PENDING_CASE, thread=THREAD, view=REVIEW_VIEW)
-    page.button(key="start").click().run()
     assert not page.error and not page.exception
     assert page.button(key="approve").label == LABELS["approve"]
 
@@ -300,8 +368,7 @@ def test_panel_blocks_a_thread_linked_to_another_case(pg_store, panel):
     assert profile.cases[SAME_ACCOUNT_CASE].account_id == profile.cases[PENDING_CASE].account_id == ACTOR.account_id
     service = InvestigationService(pg_store, partial(open_workbench, profile))
     valid = panel(caso=PENDING_CASE, thread=THREAD)
-    assert REVIEW_CONTROLS.intersection(button.label for button in valid.button) == {START_LABEL}
-    next(button for button in valid.button if button.label == START_LABEL).click().run()
+    assert "start" not in [button.key for button in valid.button]
     pending = service.inspect(ACTOR, THREAD)
     assert pending["status"] == Notice.WAITING
     events = service.events(ACTOR, THREAD)
@@ -323,7 +390,6 @@ def test_panel_blocks_a_thread_linked_to_another_case(pg_store, panel):
 def _pending_review(pg_store, panel, locale="en"):
     service = InvestigationService(pg_store, partial(open_workbench, load_profile()))
     page = panel(caso=PENDING_CASE, thread=THREAD, lang=locale)
-    page.button(key="start").click().run()
     assert not page.exception and not page.error
     pending = service.inspect(ACTOR, THREAD)
     assert pending["status"] == Notice.WAITING
@@ -438,7 +504,6 @@ def test_panel_edit_requires_confirmation_and_reaudits(pg_store, panel, locale):
 def test_panel_automatic_case_completion_offers_new_review(pg_store, panel):
     service = InvestigationService(pg_store, partial(open_workbench, load_profile()))
     page = panel(caso=SAME_ACCOUNT_CASE, thread=THREAD)
-    next(button for button in page.button if button.label == START_LABEL).click().run()
     assert not page.exception and not page.error
     completed = service.inspect(ACTOR, THREAD)
     assert completed["status"] == COMPLETED
@@ -450,7 +515,8 @@ def test_panel_automatic_case_completion_offers_new_review(pg_store, panel):
     page.button(key="new_review").click().run()
     assert not page.exception and not page.error
     assert page.query_params["thread"] != THREAD
-    assert START_LABEL in [button.label for button in page.button]
+    assert "start" not in [button.key for button in page.button]
+    assert service.inspect(ACTOR, page.query_params["thread"])["status"] == COMPLETED
     assert service.inspect(ACTOR, THREAD) == completed
 
 
@@ -483,6 +549,7 @@ def test_panel_discards_unconfirmed_receipt_when_review_is_missing(monkeypatch):
 
     monkeypatch.setenv(DATABASE_URL, "host=127.0.0.1")
     monkeypatch.setattr(InvestigationService, "inspect", missing_review)
+    monkeypatch.setattr(InvestigationService, "start", lambda *args, **kwargs: None)
     page = AppTest.from_string("""
 import streamlit as st
 from app.langgraph_review import _investigation
@@ -495,7 +562,7 @@ _investigation(load_profile(), "EC-11", "panel-review-test", st.empty(), "offlin
 
     assert not page.exception
     assert not page.session_state[UNCONFIRMED]
-    assert page.button(key="start")
+    assert "start" not in [button.key for button in page.button]
     assert not _DECISION_BUTTONS.intersection(button.key for button in page.button)
     assert "retry_decision" not in [button.key for button in page.button]
 
@@ -610,12 +677,10 @@ def test_public_review_separates_visitors_even_with_same_url(pg_store, local_rev
         return page
 
     first = open_visitor()
-    first.button(key="start").click().run()
     assert first.button(key="approve").label == "Approve verified findings"
+    # The second visitor shares the URL, not the review: the run is theirs, started on their own open.
     second = open_visitor()
-    assert not second.text and not second.toggle
-    assert second.button(key="start").label == "Start investigation"
-    second.button(key="start").click().run()
+    assert second.button(key="approve").label == "Approve verified findings"
     second.button(key="reject").click().run()
     second.button(key="confirm_reject").click().run()
     assert not second.exception and not second.error
