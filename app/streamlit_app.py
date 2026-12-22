@@ -636,6 +636,19 @@ def render_result(result: InvestigationResult, observer: bool, statement_ids: se
         )
 
 
+def keep_key_alive() -> None:
+    """Beat for the visitor's key from every view, not only from the one that holds the key panel.
+
+    Why: the API drops a key that gets no beat for its idle time. The beat used to start only where the panel is
+    drawn, so a visitor who read Recordings or Project details for a few minutes lost the key. The key stays in this
+    session's `session_state`, so a reload or a new tab still starts without one.
+    """
+    if st.session_state.get("credential"):
+        from app.interactive_views import _keep_key_alive
+
+        _keep_key_alive()
+
+
 @st.fragment(run_every=LIVE_POLL_SECONDS)
 def watch_live_turn(turn: dict[str, Any]) -> None:
     """Refresh only the unfinished answer; unlock the composer when the API reports completion."""
@@ -1330,6 +1343,7 @@ def main(*, review_page: tuple[str, Callable[[], None]] | None = None) -> None:
             )
         )
     try:
+        keep_key_alive()
         render()
     except psycopg.OperationalError:
         if page not in (INVESTIGATIONS, DATA_PAGE):
