@@ -12,6 +12,8 @@ A LangChain agent that investigates payment complaints. It queries a transaction
 
 ![Investigations showing the TX-2048 refund, the suggested question and activity for the demo account](docs/img/streamlit_hero.png)
 
+![The same Investigations view in Brazilian Portuguese](docs/img/streamlit_hero.pt-BR.png)
+
 ## Run locally
 
 With Docker running, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started). From the root of your checkout, run:
@@ -24,7 +26,7 @@ This command starts the local PostgreSQL/Supabase database (migrations and synth
 
 Open the address printed in the terminal. The first start downloads Python dependencies and container images. The app runs on your machine with the bundled data, without a model API key or a cloud account. Try **Investigations** for a payment question, **Recordings** for a saved run, or **Case simulator** to explore a change on a copy of the ledger.
 
-Choose **EN** in the header. Open **Case review** and select **EC-11** to follow the agents, inspect the refund and decide which findings to accept. [Workspace guide](docs/frontend.md)
+Choose **EN** in the header. Open **Case review**. **EC-11** starts running at once, and choosing another case runs it. Follow the agents, inspect the refund and decide which findings to accept. [Workspace guide](docs/frontend.md)
 
 The portal defaults to `http://127.0.0.1:55524`, the simulator API to port `8011`, and the demo database to port `55622`. Stop the app with Ctrl+C. Run the same command to reopen it with your local data.
 
@@ -205,7 +207,7 @@ The video below is the demo app running online with a real model, recorded on 20
 
 ### Use OpenAI in the guided demo
 
-The local launcher and hosted demo start with scripted answers. In **Investigations**, choose **Use my OpenAI key** for a supported case. Review the model prices and limits, confirm consent and select **Connect key**. Only **Send to OpenAI** starts a paid investigation. **Switch to demo** keeps your key available for reuse. **Forget key** removes it from the session. Case review stays scripted.
+The local launcher and hosted demo start with scripted answers. In **Investigations**, choose **Use my OpenAI key** for a supported case. Review the model prices and limits, confirm consent and select **Connect key**. Only **Send to OpenAI** starts a paid investigation. **Switch to demo** keeps your key available for reuse. **Forget key** removes it from the session. The key stays available on every view while the page is open, and a reload loses it. Case review stays scripted.
 
 For a strictly offline session, run `LEDGERLENS_OFFLINE=1 bash scripts/run_local.sh`. When starting Streamlit and the API separately, set `LEDGERLENS_OFFLINE=0` on both to offer the optional key.
 

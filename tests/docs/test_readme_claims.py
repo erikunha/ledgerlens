@@ -237,6 +237,7 @@ def test_readme_links_to_the_demo_and_recording_and_displays_its_screenshot(read
     assert "](https://huggingface.co/spaces/erikunha/ledgerlens)" in content
     images = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", content)
     assert images.count("docs/img/streamlit_hero.png") == 1
+    assert images.count("docs/img/streamlit_hero.pt-BR.png") == 1
     links = re.findall(r"(?<!!)\[[^\]]+\]\(([^)]+)\)", content)
     assert "docs/img/ledgerlens_demo.mp4" in links
 

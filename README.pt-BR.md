@@ -12,7 +12,9 @@ Um agente LangChain que investiga reclamações de pagamento. Ele consulta o led
 
 [Abrir a demonstração no Hugging Face](https://huggingface.co/spaces/erikunha/ledgerlens). Em **Investigations**, escolha **Use this question** e depois **Send** para investigar o reembolso de TX-2048 sem chave de API. Em **Project details → Evaluation**, veja as respostas avaliadas e as evidências de cada uma.
 
-![Tela Investigations com o reembolso de TX-2048, a pergunta sugerida e a atividade da conta de demonstração](docs/img/streamlit_hero.png)
+![Tela Investigações com o reembolso de TX-2048, a pergunta sugerida e a atividade da conta de demonstração](docs/img/streamlit_hero.pt-BR.png)
+
+![A mesma tela em inglês](docs/img/streamlit_hero.png)
 
 ## Rodar na sua máquina
 
@@ -26,7 +28,7 @@ O comando inicia o banco PostgreSQL/Supabase local (migrações e dados sintéti
 
 Abra o endereço indicado no terminal. A primeira execução baixa as dependências do Python e as imagens dos contêineres. O aplicativo usa os dados que acompanham o projeto e dispensa conta na nuvem ou chave de modelo. Em **Investigations**, faça uma pergunta sobre um pagamento. Em **Recordings**, acompanhe uma execução gravada. Em **Case simulator**, explore alterações em uma cópia do razão.
 
-Escolha **PT** no cabeçalho. Abra **Revisão de casos** e selecione **EC-11** para acompanhar os agentes, conferir o reembolso e decidir quais conclusões aceitar. [Guia do portal](docs/frontend.md)
+Escolha **PT** no cabeçalho. Abra **Revisão de casos**. O caso **EC-11** começa a rodar na hora, e escolher outro caso o executa. Acompanhe os agentes, confira o reembolso e decida quais conclusões aceitar. [Guia do portal](docs/frontend.md)
 
 O portal abre por padrão em `http://127.0.0.1:55524`. A API do simulador usa a porta `8011` e o banco da demonstração usa a `55622`. Encerre o aplicativo com Ctrl+C. Rode o mesmo comando para reabri-lo com seus dados locais.
 
@@ -207,7 +209,7 @@ O vídeo abaixo é o app de demonstração rodando online com um modelo real, gr
 
 ### Usar a OpenAI no modo Live
 
-A demonstração local e a hospedada começam com respostas roteirizadas. Em **Investigações**, escolha **Usar minha chave OpenAI** para um caso compatível. Confira preços e limites, confirme o consentimento e clique em **Conectar chave**. Só **Enviar para OpenAI** inicia uma investigação paga. **Voltar à demonstração** mantém a chave disponível para reutilização. **Esquecer chave** remove a credencial da sessão. A Revisão de casos continua roteirizada.
+A demonstração local e a hospedada começam com respostas roteirizadas. Em **Investigações**, escolha **Usar minha chave OpenAI** para um caso compatível. Confira preços e limites, confirme o consentimento e clique em **Conectar chave**. Só **Enviar para OpenAI** inicia uma investigação paga. **Voltar à demonstração** mantém a chave disponível para reutilização. **Esquecer chave** remove a credencial da sessão. A chave continua disponível em todas as telas enquanto a página estiver aberta, e um recarregamento a perde. A Revisão de casos continua roteirizada.
 
 Para bloquear o uso de modelos externos, execute `LEDGERLENS_OFFLINE=1 bash scripts/run_local.sh`. Se iniciar o Streamlit e a API separadamente, defina `LEDGERLENS_OFFLINE=0` nos dois processos para oferecer a chave opcional.
 
