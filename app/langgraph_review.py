@@ -56,6 +56,7 @@ PICK = "review_choice"
 FAILURE = "review_failure"
 UNCONFIRMED = "review_unconfirmed"
 BUSY = "thread_ocupada"
+STARTED = "review_started"
 EDIT_LIMIT = 8000
 
 
@@ -253,17 +254,29 @@ def _investigation(profile, case_id, thread, rail, subject, heading):
         heading.html(progress(events, labels=labels))
 
     status = view.get("status")
-    if not view or status == ACTIVE:
+    if not view:
         _review_content(view, events, None, heading=heading)
-        key = "resume" if view else "start"
-        if st.button(labels[key], key=key, type="primary"):
+        # A thread with no persisted state is a case the reviewer just opened or switched to. It runs once. The
+        # session mark stops the rerun that follows from starting it again if the store still shows nothing.
+        started = st.session_state.setdefault(STARTED, set())
+        if (case_id, thread) not in started:
+            started.add((case_id, thread))
             heading.html(summary(labels["running"]))
             rail.html(timeline(view, events, running=True, labels=labels))
             with st.spinner(labels["consulting"]):
                 service.start(actor, thread, case_id=case_id, case_bound=True, on_event=update)
             st.rerun()
-        if view:
-            _details(view, events, thread, [])
+        return
+    if status == ACTIVE:
+        # A run that stopped midway is resumed on request: another client may still be running it.
+        _review_content(view, events, None, heading=heading)
+        if st.button(labels["resume"], key="resume", type="primary"):
+            heading.html(summary(labels["running"]))
+            rail.html(timeline(view, events, running=True, labels=labels))
+            with st.spinner(labels["consulting"]):
+                service.start(actor, thread, case_id=case_id, case_bound=True, on_event=update)
+            st.rerun()
+        _details(view, events, thread, [])
         return
 
     refs = view.get("evidence_ids") or [e["id"] for e in (view.get("result") or {}).get("evidence", [])]
@@ -379,6 +392,8 @@ def render_review(*, public=False) -> None:
                 TimeoutError,
             ) as exc:
                 _choose()
+                # A retry after a failed start must run the case again.
+                st.session_state.get(STARTED, set()).discard((case_id, thread))
                 # A clean render removes every confirmation widget from the failed attempt.
                 st.session_state[FAILURE] = thread, _failure_kind(exc)
                 st.rerun()

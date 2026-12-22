@@ -854,7 +854,9 @@ RECORDINGS = "recordings"
 DATA_PAGE = "explore-data"
 PROJECT_PAGE = "project-details"
 LEGACY_SIMULATOR_PAGE = "visitor-sandbox"
-REVIEW_PAGE = "langgraph-review"
+REVIEW_PAGE = "review-cases"
+# Links in the delivered report still carry the first id of this view, so it resolves to the same page.
+LEGACY_REVIEW_PAGE = "langgraph-review"
 VIEW_PARAM = "view"
 REVIEW_CASE_PARAM = "caso"
 REVIEW_THREAD_PARAM = "thread"
@@ -1283,6 +1285,8 @@ def main(*, review_page: tuple[str, Callable[[], None]] | None = None) -> None:
             page = REVIEW_PAGE
     if page == LEGACY_SIMULATOR_PAGE:
         page = CASE_SIMULATOR
+    if page == LEGACY_REVIEW_PAGE and review_page is not None:
+        page = REVIEW_PAGE
     if page not in pages:
         page = INVESTIGATIONS
     title, render = pages[page]
