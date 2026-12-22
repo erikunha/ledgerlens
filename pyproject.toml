@@ -1,0 +1,117 @@
+[project]
+name = "ledgerlens"
+version = "0.1.0"
+description = "Payment investigation agent: tools, memory, verification and evaluation on LangChain"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "langchain==1.4.9",
+    "langchain-core==1.7.6",
+    "langchain-classic==1.0.8",
+    "langchain-community==0.4.2",
+    "langchain-openai==1.7.4",
+    "langsmith==0.16.12",
+    "faiss-cpu==1.15.1",
+    "fastembed==0.9.1",
+    "openevals>=0.2.2",
+    "pydantic>=2.7",
+    "python-dotenv>=1.0",
+    "sqlglot>=30.30",
+    "httpx>=0.28",
+    "tiktoken>=0.9",
+    "numpy>=1.26",
+    "holidays>=0.108",
+    "Faker>=40.44",
+    "openpyxl>=3.1.5",
+    "langchain-text-splitters==1.1.3",
+    "langgraph==1.2.20",
+    "langgraph-checkpoint-postgres>=3",
+    "psycopg[binary]>=3.2",
+    "psycopg-pool>=3.3",
+]
+
+[project.optional-dependencies]
+verify = [
+    "transformers>=5.22",
+    "torch>=2.4",
+]
+api = [
+    "fastapi>=0.162",
+    "uvicorn>=0.30",
+    # The driver of the sandbox store. It comes with the binary wheel, so the container needs no compiler.
+    "psycopg[binary]>=3.2",
+    # The check of the shape of a request against the published contract. The routes of the sandbox and of the live
+    # mode need it, so it belongs to the extra of the api. The extra of the development installs it as well, because
+    # the suite of the repository imports it.
+    "jsonschema>=4.23",
+]
+app = [
+    "streamlit>=1.67",
+]
+# The document pipeline of the spec 019. The readers of the text layer of a PDF and of an image are optional:
+# the offline gate runs with no key and no network, and a pipeline whose only path asks for a converter that is
+# not installed could never be part of it. The refusal of the conversion names the converter that is missing.
+documents = [
+    "pypdf>=5.0",
+    "Pillow>=10.0",
+]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+    # The suite of the repository imports jsonschema, so a contributor who syncs only this extra keeps it.
+    "jsonschema>=4.23",
+]
+deployment = [
+    "langgraph-sdk>=0.4.16,<0.5",
+    "starlette>=1.10.0,<2",
+    "langgraph-cli[inmem]>=0.4.42",
+    "langgraph-api[inmem]>=0.20.2,<0.21",
+    "psycopg[binary]>=3.2",
+]
+comparison = [
+    "openai-agents>=0.24.0",
+]
+
+[project.scripts]
+ledgerlens-investigate = "ledgerlens.multiagent.cli:main"
+ledgerlens-sim = "ledgerlens.sim.cli:main"
+ledgerlens-twin = "ledgerlens.sim.twin.cli:main"
+ledgerlens-api = "ledgerlens.api.ledger_service:main"
+# The demo of the visitor: the sandbox of the branch and the live mode as one visitor, over one issuer, one store
+# and one vault (ADR-039). The name is not the one of `ledgerlens-api`, which serves the internal ledger API.
+ledgerlens-demo = "ledgerlens.api.wiring:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["ledgerlens", "app"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"profiles/en" = "ledgerlens/multiagent/data/en"
+"profiles/pt-BR" = "ledgerlens/multiagent/data/pt-BR"
+
+[tool.uv]
+# Overrides any user-level cutoff so the pinned versions resolve on every machine.
+# Moves forward only when the lock file is refreshed on purpose.
+exclude-newer = "2026-12-12T00:00:00Z"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["data", "docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --import-mode=importlib -m 'not slow'"
+filterwarnings = [
+    "ignore:.*langchain-community. is being sunset.*:DeprecationWarning",
+]
+markers = [
+    "slow: loads a real model or downloads files; run with `pytest -m slow`",
+]

@@ -1,0 +1,504 @@
+{
+  "schema_version": "3",
+  "generated_date": "2026-11-11",
+  "status": "design_only",
+  "source_repository": "https://github.com/erikunha/ledgerlens",
+  "source_commit_inspected": "d9f5b06cc71dc6a3ad1f57a579e734ce11f15f73",
+  "files": [
+    {
+      "path": "00-READ-ME-FIRST.md",
+      "size": 4007,
+      "sha256": "5f5c8c18b95a3b2e103dca28cc451a607da853f5a217e1ee28f1278eb4cc34c9"
+    },
+    {
+      "path": "AGENTS.md",
+      "size": 3668,
+      "sha256": "974fe813f39f214424471b3266b99c766eb0c4767bf7f9ddf690e3a365bc0225"
+    },
+    {
+      "path": "README.md",
+      "size": 9154,
+      "sha256": "f0f853d6d1aa5f954c085077e6f8a390cd2d20f0f4a8d84157888d275f59c97f"
+    },
+    {
+      "path": "adrs/ADR-P001-preserve-python-core.md",
+      "size": 893,
+      "sha256": "1ea33159f53e3922e71a1f1a52ce2601a3703c347bc155b0f6863dcd9626f37d"
+    },
+    {
+      "path": "adrs/ADR-P002-replay-truthfulness.md",
+      "size": 809,
+      "sha256": "84a30fa312fde93105f31987029b0097c92de5ca8f392e8cd518348430b895d5"
+    },
+    {
+      "path": "adrs/ADR-P003-sandbox-events.md",
+      "size": 945,
+      "sha256": "0228cfd3f5afde1a10317fdd7f86d59e2427f05f863c932a72f20ca85e186faf"
+    },
+    {
+      "path": "adrs/ADR-P004-byok-ephemeral.md",
+      "size": 894,
+      "sha256": "ba22c7470e42c13b33f625f34617142f9ff653d3ce03c090e499effe3c738cc4"
+    },
+    {
+      "path": "adrs/ADR-P005-sse-trace-protocol.md",
+      "size": 876,
+      "sha256": "ca806ab5f4dcb493604c86dab87a403701bad548cff4e5af63e0954c15b09d2b"
+    },
+    {
+      "path": "adrs/ADR-P006-eval-governance.md",
+      "size": 876,
+      "sha256": "423d1bdfe44dce40cbcc4625765e68843923ec4f91641ed94f4647199080c906"
+    },
+    {
+      "path": "adrs/ADR-P007-no-multiagent-by-default.md",
+      "size": 734,
+      "sha256": "7a4e9095be20d83c91fd506513e476d0fdc49fe01301dcc1ef23d7b9e9f0ff19"
+    },
+    {
+      "path": "adrs/ADR-P008-portfolio-deployment.md",
+      "size": 770,
+      "sha256": "4da0a4c8921d8df7880886b6bb435abe60c34a7d0f1fec723ed2e5966a12c8a7"
+    },
+    {
+      "path": "adrs/ADR-P009-privacy-scope.md",
+      "size": 910,
+      "sha256": "32a14be57992b8e82f31fbd5300885b9aec7329ad4f00e38791dfdc6b1e90ce5"
+    },
+    {
+      "path": "adrs/README.md",
+      "size": 1248,
+      "sha256": "45a56e4ffb6194756eda9a8345e75b994b3b01a83aa0ae2440148d05244ae679"
+    },
+    {
+      "path": "ai/00-AGENTIC-PLATFORM-VISION.md",
+      "size": 2628,
+      "sha256": "e7f61fa0859145f25f249717dba7bb72da227c2abf01aace9d78990c01dd983c"
+    },
+    {
+      "path": "ai/01-MULTIAGENT-ORCHESTRATION.md",
+      "size": 5689,
+      "sha256": "8d68b593ae1222a83f00ae2168680c170800ce3f798dd7fa13ec8700fd076b1c"
+    },
+    {
+      "path": "ai/02-SPECIALIST-ROSTER.md",
+      "size": 4629,
+      "sha256": "ee1e6282b588024a0172134e5ea983533805051497366e4c8f8575236ec545d4"
+    },
+    {
+      "path": "ai/03-MODEL-GATEWAY-ROUTING.md",
+      "size": 2996,
+      "sha256": "e3af3dcb0522b15dfdc7f6a7e2dff1741e243f0e360bf6b2b83a44329c3145ed"
+    },
+    {
+      "path": "ai/04-MEMORY-RETRIEVAL-AND-KNOWLEDGE.md",
+      "size": 2762,
+      "sha256": "7277f0585cab71c6ab4b73c2f8e41cd3c058a9c3536dd7c440837679025cf0dd"
+    },
+    {
+      "path": "ai/05-EVALUATION-RESEARCH.md",
+      "size": 3636,
+      "sha256": "b91c1bbc0d79eb174536b39f0dde2e27f0f93999dbbc79a67c7f339b15852285"
+    },
+    {
+      "path": "ai/06-THREAT-AND-ADVERSARIAL-LAB.md",
+      "size": 3320,
+      "sha256": "fac0e16206adcae976c4a0d49a365380b6fc3eca1a86b713a345aae66f360797"
+    },
+    {
+      "path": "ai/07-REVIEW-MEMORY-LEARNING.md",
+      "size": 2195,
+      "sha256": "117fb7d9262dfc947019c0cfdd61d7532a11a0fb03dfccfe03d602a1a4894012"
+    },
+    {
+      "path": "ai/08-RESEARCH-HORIZONS-2030.md",
+      "size": 3989,
+      "sha256": "9734b3076fe004dfa2bb63234ed3703f3e7235003da7ae2e5c12db9b0eae10f0"
+    },
+    {
+      "path": "ai/CAPABILITY-ATLAS.md",
+      "size": 21764,
+      "sha256": "8cada8fbf16fd3dcc551ed083badbff111ad0c90e6e6cae834ffe9826a4844da"
+    },
+    {
+      "path": "ai/capability-atlas.json",
+      "size": 67174,
+      "sha256": "3280deb3afb3e092902bba23d505bd3697c7d97b1a16918245fba297b5f68fb0"
+    },
+    {
+      "path": "contracts/examples/live-run-request.json",
+      "size": 406,
+      "sha256": "f42b6a53c38589eb89cf0fa5fa46d29bc7ec0295a18e9520493c7eb56c666d81"
+    },
+    {
+      "path": "contracts/examples/model-profile.json",
+      "size": 422,
+      "sha256": "5bc2cbf5d738d209b9b8a057b035fbf9ba3129af91ea349003588f1b7925fef3"
+    },
+    {
+      "path": "contracts/examples/public-investigation-result.json",
+      "size": 1105,
+      "sha256": "700530ab35b0568c16aa870c8400b35b553f4b9d0ec2a482de594a286a429cf3"
+    },
+    {
+      "path": "contracts/examples/replay-bundle-example.json",
+      "size": 2119,
+      "sha256": "a1c716119ef577447658dfdf4634855867970bced90db800979ddbf628ea718e"
+    },
+    {
+      "path": "contracts/examples/sandbox-fault-mutation.json",
+      "size": 150,
+      "sha256": "cdd03f287617625e6ab13636d4c94633e0de437c37fc45933b172e25af69a619"
+    },
+    {
+      "path": "contracts/examples/trace-event.json",
+      "size": 383,
+      "sha256": "cfe7caaf943159c443e7ce5f2faa2b39d2b1ed87767bd64c504d12b36bf7f398"
+    },
+    {
+      "path": "contracts/examples/v3-agent-plan.json",
+      "size": 1007,
+      "sha256": "e64a3b441fef203bfbe2ab6f51d946811e7829837953d5f5aae3782df47737ab"
+    },
+    {
+      "path": "contracts/examples/v3-decision-record.json",
+      "size": 634,
+      "sha256": "1f2728593ab6c38b8fc401b6dfa4fd6b004a2fcfaa671746259a1032553f2119"
+    },
+    {
+      "path": "contracts/examples/v3-economic-run.json",
+      "size": 752,
+      "sha256": "a3e075063e54289908687ab355ee37a8e81d8e900be7b93bd6220390fdf640be"
+    },
+    {
+      "path": "contracts/examples/v3-evidence-ref.json",
+      "size": 425,
+      "sha256": "af3e9a2062855e6b554ed83ad8dc7e0ff9e4e694070df4267a48991b080ffb62"
+    },
+    {
+      "path": "contracts/examples/v3-experiment-manifest.json",
+      "size": 770,
+      "sha256": "3eefd2bf9f7a6618167639f63526f3afa3fbadf39209bc6d08a76be97caea6e4"
+    },
+    {
+      "path": "contracts/examples/v3-portfolio-proof.json",
+      "size": 631,
+      "sha256": "3b9fa524e6d631f95074c7cda060490f94438a5300b6bbebde8123fbac2d0a8b"
+    },
+    {
+      "path": "contracts/examples/v3-review-task.json",
+      "size": 472,
+      "sha256": "537e3b80bdaee48129563b462e44023a47bc7e56da83c9ef136744ffea5a99fa"
+    },
+    {
+      "path": "contracts/openapi-v3-extension.yaml",
+      "size": 6393,
+      "sha256": "68f8131533e3b63452f2450fc7b74bf0be108d91f8e72e261d2dd66a61704157"
+    },
+    {
+      "path": "contracts/openapi.yaml",
+      "size": 13116,
+      "sha256": "fb5b1ef7d551a20bee7f285d24e48ca040687cb87a1e2ab0bfeb46cd609c43b3"
+    },
+    {
+      "path": "contracts/schemas/live-run-request.schema.json",
+      "size": 2290,
+      "sha256": "60605ced82f798b0d1c3380a00e6ecd7352dc9841bc27f24d13628c9d73fd2e9"
+    },
+    {
+      "path": "contracts/schemas/model-profile.schema.json",
+      "size": 2096,
+      "sha256": "26b3eea486ce1ff9a42f868d509cc77b1053ffddf04f01aa67268373001fa327"
+    },
+    {
+      "path": "contracts/schemas/public-investigation-result.schema.json",
+      "size": 4581,
+      "sha256": "87ccedaf1157353fc4395060112bb913c9bfe0ea2da4474cd18bcb29466ffc40"
+    },
+    {
+      "path": "contracts/schemas/replay-bundle.schema.json",
+      "size": 1629,
+      "sha256": "6916268f11b2cd7d34f6c6f207f628e05223eb6e9c00a2bf249808cc7061c5b9"
+    },
+    {
+      "path": "contracts/schemas/scenario-mutation.schema.json",
+      "size": 4452,
+      "sha256": "ab519468487516f568c407d30e53992a012b60ab4ac0e240c1213d154095bd77"
+    },
+    {
+      "path": "contracts/schemas/trace-event.schema.json",
+      "size": 1455,
+      "sha256": "14656effa25e35ca68afe9ee1ea39cec203c9c7bc9bc922adb4799ff80624475"
+    },
+    {
+      "path": "contracts/schemas/v3-agent-plan.schema.json",
+      "size": 2934,
+      "sha256": "fe3f2d3d61c666fe45d55e88064a50573d7ef04b57bdd45a184ac1c31cc4aabe"
+    },
+    {
+      "path": "contracts/schemas/v3-decision-record.schema.json",
+      "size": 1525,
+      "sha256": "6d7665da11e1b224fd9e8c06fa8d60d0d28f5aee3db17f37fc3c249d66220332"
+    },
+    {
+      "path": "contracts/schemas/v3-economic-run.schema.json",
+      "size": 3562,
+      "sha256": "79c682696616722dc712f6d7145afdc9fc504a0ea135e9f4e7ea1383bd453fa0"
+    },
+    {
+      "path": "contracts/schemas/v3-evidence-ref.schema.json",
+      "size": 1433,
+      "sha256": "e6494a5dfd77db8ebb1a10623184c6d78050437396b7baf5017172c9658d8a37"
+    },
+    {
+      "path": "contracts/schemas/v3-experiment-manifest.schema.json",
+      "size": 2025,
+      "sha256": "228ee63475aa371f0dbcb6d9da7d400260147ced2c09809d7b458b90b923806c"
+    },
+    {
+      "path": "contracts/schemas/v3-portfolio-proof.schema.json",
+      "size": 2084,
+      "sha256": "478f6187e7d3b94fc3301faf46c47a37abf10ddeb415f2c7b4ccf433a494c343"
+    },
+    {
+      "path": "contracts/schemas/v3-review-task.schema.json",
+      "size": 1644,
+      "sha256": "23dcb1d60eb3f0fc543b851c2877485ca946320205ff0f9e01b2379cb8b4b632"
+    },
+    {
+      "path": "design/SCREEN-WIREFRAMES.md",
+      "size": 5489,
+      "sha256": "e363b79cf120c57dea80f05865a2e6ae6f00ec9813a57581e7566a202e45904b"
+    },
+    {
+      "path": "docs/00-EXECUTIVE-SUMMARY.md",
+      "size": 4322,
+      "sha256": "68503553489e1cd5554f6892e8e649bdac6ea704a78ba944159349f2f070f28c"
+    },
+    {
+      "path": "docs/01-REPOSITORY-AUDIT.md",
+      "size": 7850,
+      "sha256": "9775bce2aa5420f09ff0eaea7147b16cb14ee51c6a16295338faa21d6be7060b"
+    },
+    {
+      "path": "docs/02-PRD-AND-DEFINITION-OF-DONE.md",
+      "size": 7677,
+      "sha256": "a41dc6a9823d91c7ea1b7c95ff388b89c01453ce5129ac0335179aca4888ba70"
+    },
+    {
+      "path": "docs/03-EXPERIENCE-AND-SCREENS.md",
+      "size": 10335,
+      "sha256": "7ef35e1c0e0e1af49a08d3a8dd85af1aaaf21d040586265166ebc8af50fd625a"
+    },
+    {
+      "path": "docs/04-SCENARIO-AND-SIMULATION-ENGINE.md",
+      "size": 9236,
+      "sha256": "06ec2005c8b7fb2d26de60a44f2e9f9f97c39b38d7e464399ebe7b380a743cf8"
+    },
+    {
+      "path": "docs/05-SYSTEM-ARCHITECTURE.md",
+      "size": 8396,
+      "sha256": "e8e282b26faeae6c9dc458b38a84e0562dd0266a65554d8030d426d5d3a53964"
+    },
+    {
+      "path": "docs/06-AGENT-RUNTIME-AND-TOOLING.md",
+      "size": 8808,
+      "sha256": "d497eb0c1aef684517adb76ee8f71406488253cb23d35764ed3449d4fbff8a77"
+    },
+    {
+      "path": "docs/07-BYOK-MODEL-REGISTRY.md",
+      "size": 6387,
+      "sha256": "647a08faf7e6cc5820ec938e83a58406c4e350928e9e89fc1a3627482b99a7dd"
+    },
+    {
+      "path": "docs/08-EVIDENCE-TRACING-AND-PROVENANCE.md",
+      "size": 5763,
+      "sha256": "50da72f87088c145183c3c7bb6a3f88bba91ea9122b5abf9e1f5abdabc2a4ae4"
+    },
+    {
+      "path": "docs/09-EVALUATION-AND-EXPERIMENTS.md",
+      "size": 8083,
+      "sha256": "f56e52c183405ffd67db44858011d1fb7e2ea19011cd4631a134759533d6c390"
+    },
+    {
+      "path": "docs/10-SECURITY-AND-THREAT-MODEL.md",
+      "size": 6121,
+      "sha256": "0dbf4953c7b6aeb120951ca2c317f7556d2e107e851fed79a9618fa18c311aa6"
+    },
+    {
+      "path": "docs/11-API-AND-INTERFACE-CONTRACTS.md",
+      "size": 5217,
+      "sha256": "646e27b65853b9c348a7fcee7b14f1cc7637f463b9c54d9bba8c4a69cc5ff21b"
+    },
+    {
+      "path": "docs/12-FRONTEND-ENGINEERING-AND-DESIGN-SYSTEM.md",
+      "size": 6613,
+      "sha256": "572cb2bc43e77b59c9b5858a27569d6e09a3afad5e4dceb3c838089c1bab3770"
+    },
+    {
+      "path": "docs/13-CI-CD-DEPLOYMENT-AND-RUNBOOKS.md",
+      "size": 5682,
+      "sha256": "80e1aff486afe6a54b258a3584a992fdc6ef8704c5530f2a95e6fa622446131f"
+    },
+    {
+      "path": "docs/14-PORTFOLIO-PRESENTATION.md",
+      "size": 4386,
+      "sha256": "df755e6651e4ed6fd64569b3d0bc9e18650bb29d05717b79f6750f8efd2160b9"
+    },
+    {
+      "path": "docs/15-RISKS-AND-OPEN-DECISIONS.md",
+      "size": 3616,
+      "sha256": "7ff770e27f0ee4e0d0af861891fea5c2a313451c3cad0072bc9d7641d50546e4"
+    },
+    {
+      "path": "docs/16-SOURCES.md",
+      "size": 3300,
+      "sha256": "152000847155c018113270e7e0215eac45f76b2423fe8ef9c5be558ddbacda60"
+    },
+    {
+      "path": "docs/17-IMPLEMENTATION-HANDOFF.md",
+      "size": 3567,
+      "sha256": "795e6e322523957a1794c4a395a09172efd1112993e635f9fed36e2050f3ac72"
+    },
+    {
+      "path": "eval/TEST-MATRIX.md",
+      "size": 2850,
+      "sha256": "48d4eaace003110bac3b7d14d5fc9813c60afc31f2cb59ebb928865f7a271431"
+    },
+    {
+      "path": "product/01-SCREEN-REGISTRY.md",
+      "size": 32554,
+      "sha256": "d97055ec465707a54e2068aaf82d1de6e62956d373ed0dda10dfe95ecb4f2001"
+    },
+    {
+      "path": "product/02-MODES-AND-USER-JOURNEYS.md",
+      "size": 2311,
+      "sha256": "47ec128119724e339627860c976e7c6fbe9307e2babbaedac4740657f3118e3c"
+    },
+    {
+      "path": "product/03-SCENARIOS-AND-EXPERIMENTS.md",
+      "size": 4721,
+      "sha256": "ba4ceafcd200f0f2cb24bdcb06bb30c28253d082a2e41037a4b266698187ec5b"
+    },
+    {
+      "path": "product/04-PORTFOLIO-NARRATIVES.md",
+      "size": 2678,
+      "sha256": "131e07c880495fd701c63da50d5ba499066d568f0c02b5bffa8cc2e086e0badb"
+    },
+    {
+      "path": "product/05-GUIDED-LEARNING-TOURS.md",
+      "size": 2045,
+      "sha256": "7a3df695688ff55794b902a487ccc1042acd13a6d3785a513fc894fb8f5ad189"
+    },
+    {
+      "path": "product/screen-registry.json",
+      "size": 13517,
+      "sha256": "fb10b34988f358a68f2b7e110b4db529b0b7f6f82324ef903630cf950c9fa88b"
+    },
+    {
+      "path": "research/01-WHAT-CHANGED-IN-2026.md",
+      "size": 4019,
+      "sha256": "e7eb82a892b6fe1aaf6ed8c99e1c188807f2e583e9daff07d21b2231304e09a2"
+    },
+    {
+      "path": "research/02-PUBLIC-TOOLS-AND-REFERENCE-COMPARISON.md",
+      "size": 3099,
+      "sha256": "85b5ad08e27b26819838e2201c9fe4236cd8a4957481dcb06798be1097b08b89"
+    },
+    {
+      "path": "research/03-RESEARCH-INTAKE-TEMPLATE.md",
+      "size": 1712,
+      "sha256": "b76cf8116d9c92a974876a6f488b1b9f017a4a7b0898c56fed6c2020bb183d8d"
+    },
+    {
+      "path": "roadmap/90-DAY-EXECUTION.md",
+      "size": 3167,
+      "sha256": "3c78343c6539be6627936ad4f9b194992b28f0bb1a75d21d928e7d2077ec87e4"
+    },
+    {
+      "path": "roadmap/IMPLEMENTATION-BACKLOG-V3.md",
+      "size": 20621,
+      "sha256": "c2ddd355de9b1110ba277b90fe646eb66b28e6ba19a1688205e8daff1d964e66"
+    },
+    {
+      "path": "roadmap/IMPLEMENTATION-BACKLOG.md",
+      "size": 5287,
+      "sha256": "99a5a9c648f571f91f4d4c627b0460756b0bd63b072a0ab0866d2ac4286f6089"
+    },
+    {
+      "path": "roadmap/RELEASE-TRAIN-2027-2030.md",
+      "size": 16066,
+      "sha256": "c2dcd03b270653ea898fab8328f4790dc3c75881fa3ac5f1fd976ad3602de841"
+    },
+    {
+      "path": "roadmap/RELEASE-TRAIN.md",
+      "size": 4487,
+      "sha256": "03376de91f477b61c0a8dec08262df1fcc28d7db348921eb947d1cea99441dc5"
+    },
+    {
+      "path": "roadmap/implementation-backlog-v3.json",
+      "size": 46674,
+      "sha256": "b688a67991f95de574606957e1eeb562f032beafc2436e041c27cd81c89bf39a"
+    },
+    {
+      "path": "roadmap/release-train.json",
+      "size": 10424,
+      "sha256": "1f389ae454e189c55c942d91218e757e27b50ae8ad0db75451796a4b444e25d6"
+    },
+    {
+      "path": "strategy/00-STRATEGIC-INTELLIGENCE-STACK.md",
+      "size": 5866,
+      "sha256": "bef120f8e6e6349c729c17656e8ef816cd1f37f5e4ffbcf3fe9b971741e7a384"
+    },
+    {
+      "path": "strategy/01-MARKET-AND-VALUE-FLOW.md",
+      "size": 4377,
+      "sha256": "6db6d5a05f440d3fae925eef94c2d7878f8a69ec1500286403e2ee85fe7c2468"
+    },
+    {
+      "path": "strategy/02-BOTTLENECKS-AND-INCENTIVES.md",
+      "size": 2945,
+      "sha256": "c1c6d847b22aa3c827a87522f356451a1ba026943c544cf5fdfef4a55e8b527d"
+    },
+    {
+      "path": "strategy/03-CAREER-LEVERAGE-AND-DISTRIBUTION.md",
+      "size": 3762,
+      "sha256": "e60af47ab8ccd8d4fadc73fb76526af910ac9f3282fa1d43abed6a9d0eb5f12c"
+    },
+    {
+      "path": "strategy/04-RISK-OPTIONALITY-DECISION-JOURNAL.md",
+      "size": 2527,
+      "sha256": "4699e08cb287fa251fa37b3dcffe262532287e618ba740d85658237dff007d54"
+    },
+    {
+      "path": "strategy/05-ECONOMIC-MODELS.md",
+      "size": 4148,
+      "sha256": "ffbf7a3111c4a479afdd387c508407ff7bfd871c0a9e3412ac7b710d264e9ec3"
+    },
+    {
+      "path": "verification/FILE-MANIFEST.json",
+      "size": 8745,
+      "sha256": "69c51010fadb53b1dccfa1f2285026abe0ef1f88f9b7bd4130a90722295ee6f7"
+    },
+    {
+      "path": "verification/VALIDATION.md",
+      "size": 2090,
+      "sha256": "78bd267598d68e8f7498c4bb3e5061b2db76a1b369d62cfdbd32896bb2b2d390"
+    },
+    {
+      "path": "verification/generate_contracts.py",
+      "size": 18154,
+      "sha256": "5a927ab281fae6ce29e846fe5540642da7a434fdda9d57cc480ae0a8bf0ff74b"
+    },
+    {
+      "path": "verification/package.py",
+      "size": 3507,
+      "sha256": "a90ead32dd9074c1c6f5db39d83806593262c0a06ca5ccc5bc68e63fa8b45b6e"
+    },
+    {
+      "path": "verification/validate.py",
+      "size": 3401,
+      "sha256": "5fcb7c607c7d64c3ad9623e58d4f960444c42c8ce2b93acc56329e1545954dd5"
+    }
+  ]
+}

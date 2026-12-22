@@ -1,0 +1,67 @@
+# Container processes reach the local Supabase through the Docker host.
+x-supabase-environment: &supabase-environment
+  LEDGERLENS_DATABASE_URL: ${LEDGERLENS_COMPOSE_DATABASE_URL:-postgresql://postgres@host.docker.internal:55522/postgres}
+  PGPASSWORD: ${PGPASSWORD:-postgres}
+
+services:
+  postgres:
+    profiles: ["legacy-sandbox"]
+    image: postgres:17-alpine
+    container_name: ledgerlens-postgres
+    environment:
+      POSTGRES_USER: ${LEDGERLENS_SANDBOX_DB_USER-ledgerlens}
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: ${LEDGERLENS_SANDBOX_DB_NAME-ledgerlens_sandbox}
+    ports:
+      - "127.0.0.1:${LEDGERLENS_SANDBOX_DB_PORT:-5433}:5432"
+    volumes:
+      - ledgerlens-sandbox-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${LEDGERLENS_SANDBOX_DB_USER-ledgerlens} -d ${LEDGERLENS_SANDBOX_DB_NAME-ledgerlens_sandbox}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ledgerlens-demo:local
+    container_name: ledgerlens-api
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      <<: *supabase-environment
+      # The image runs offline, so it never calls a provider and it needs no key.
+      LEDGERLENS_OFFLINE: "1"
+      # An explicitly configured branch database takes precedence over the ledger connection.
+      LEDGERLENS_SANDBOX_DATABASE_URL: ${LEDGERLENS_SANDBOX_DATABASE_URL:-}
+    command: ["sh", "-ec", "python scripts/apply_sandbox_schema.py && exec ledgerlens-demo --host 0.0.0.0 --port 8010"]
+    ports:
+      # The port is published on the loopback only: the demo is not a public service of the machine.
+      - "127.0.0.1:8010:8010"
+    volumes:
+      # Session signing material survives container restarts. Branch history is in PostgreSQL.
+      - ledgerlens-runtime:/var/lib/ledgerlens
+    restart: unless-stopped
+
+  demo:
+    build: .
+    image: ledgerlens-demo:local
+    command: ["uvicorn", "app.server:portal", "--host", "0.0.0.0", "--port", "8501"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      <<: *supabase-environment
+      LEDGERLENS_OFFLINE: "1"
+      LEDGERLENS_API_BASE_URL: http://api:8010
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  ledgerlens-sandbox-pgdata:
+  ledgerlens-runtime:

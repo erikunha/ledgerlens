@@ -1,0 +1,13 @@
+{
+  "schema_version": "1",
+  "language": "pt-BR",
+  "resource": "resources.json",
+  "resource_sha256": "81f363cea9f58aaed94c3a64221db6af26e283d99d4cb223c57e01d8daecf8db",
+  "corpus_sha256": "280c55ff000b65a8272886aa0d0b9e9ffd01d1ea558305170ad8082edf996664",
+  "index_sha256": "1542f41858bb94bb0d25c0313a8aa3d70bebd40774e85532d20bbd91168b818a",
+  "fixtures_sha256": "c06a559cd1314a6dc7f82a3d01dc64ad8a3301255e300b9b39212276fc706fe7",
+  "embedding": {
+    "id": "offline:wordcount-crc32-64",
+    "dimension": 64
+  }
+}

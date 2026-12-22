@@ -1,0 +1,262 @@
+{
+  "type": "design-only",
+  "generated_at": "2026-11-11",
+  "source_revision": "d9f5b06cc71dc6a3ad1f57a579e734ce11f15f73",
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "bytes": 3668,
+      "sha256": "974fe813f39f214424471b3266b99c766eb0c4767bf7f9ddf690e3a365bc0225"
+    },
+    {
+      "path": "README.md",
+      "bytes": 9154,
+      "sha256": "f0f853d6d1aa5f954c085077e6f8a390cd2d20f0f4a8d84157888d275f59c97f"
+    },
+    {
+      "path": "adrs/ADR-P001-preserve-python-core.md",
+      "bytes": 893,
+      "sha256": "1ea33159f53e3922e71a1f1a52ce2601a3703c347bc155b0f6863dcd9626f37d"
+    },
+    {
+      "path": "adrs/ADR-P002-replay-truthfulness.md",
+      "bytes": 809,
+      "sha256": "84a30fa312fde93105f31987029b0097c92de5ca8f392e8cd518348430b895d5"
+    },
+    {
+      "path": "adrs/ADR-P003-sandbox-events.md",
+      "bytes": 945,
+      "sha256": "0228cfd3f5afde1a10317fdd7f86d59e2427f05f863c932a72f20ca85e186faf"
+    },
+    {
+      "path": "adrs/ADR-P004-byok-ephemeral.md",
+      "bytes": 894,
+      "sha256": "ba22c7470e42c13b33f625f34617142f9ff653d3ce03c090e499effe3c738cc4"
+    },
+    {
+      "path": "adrs/ADR-P005-sse-trace-protocol.md",
+      "bytes": 876,
+      "sha256": "ca806ab5f4dcb493604c86dab87a403701bad548cff4e5af63e0954c15b09d2b"
+    },
+    {
+      "path": "adrs/ADR-P006-eval-governance.md",
+      "bytes": 876,
+      "sha256": "423d1bdfe44dce40cbcc4625765e68843923ec4f91641ed94f4647199080c906"
+    },
+    {
+      "path": "adrs/ADR-P007-no-multiagent-by-default.md",
+      "bytes": 734,
+      "sha256": "7a4e9095be20d83c91fd506513e476d0fdc49fe01301dcc1ef23d7b9e9f0ff19"
+    },
+    {
+      "path": "adrs/ADR-P008-portfolio-deployment.md",
+      "bytes": 770,
+      "sha256": "4da0a4c8921d8df7880886b6bb435abe60c34a7d0f1fec723ed2e5966a12c8a7"
+    },
+    {
+      "path": "adrs/ADR-P009-privacy-scope.md",
+      "bytes": 910,
+      "sha256": "32a14be57992b8e82f31fbd5300885b9aec7329ad4f00e38791dfdc6b1e90ce5"
+    },
+    {
+      "path": "adrs/README.md",
+      "bytes": 1248,
+      "sha256": "45a56e4ffb6194756eda9a8345e75b994b3b01a83aa0ae2440148d05244ae679"
+    },
+    {
+      "path": "contracts/examples/live-run-request.json",
+      "bytes": 406,
+      "sha256": "f42b6a53c38589eb89cf0fa5fa46d29bc7ec0295a18e9520493c7eb56c666d81"
+    },
+    {
+      "path": "contracts/examples/model-profile.json",
+      "bytes": 422,
+      "sha256": "5bc2cbf5d738d209b9b8a057b035fbf9ba3129af91ea349003588f1b7925fef3"
+    },
+    {
+      "path": "contracts/examples/public-investigation-result.json",
+      "bytes": 1105,
+      "sha256": "700530ab35b0568c16aa870c8400b35b553f4b9d0ec2a482de594a286a429cf3"
+    },
+    {
+      "path": "contracts/examples/replay-bundle-example.json",
+      "bytes": 2119,
+      "sha256": "a1c716119ef577447658dfdf4634855867970bced90db800979ddbf628ea718e"
+    },
+    {
+      "path": "contracts/examples/sandbox-fault-mutation.json",
+      "bytes": 150,
+      "sha256": "cdd03f287617625e6ab13636d4c94633e0de437c37fc45933b172e25af69a619"
+    },
+    {
+      "path": "contracts/examples/trace-event.json",
+      "bytes": 383,
+      "sha256": "cfe7caaf943159c443e7ce5f2faa2b39d2b1ed87767bd64c504d12b36bf7f398"
+    },
+    {
+      "path": "contracts/openapi.yaml",
+      "bytes": 13116,
+      "sha256": "fb5b1ef7d551a20bee7f285d24e48ca040687cb87a1e2ab0bfeb46cd609c43b3"
+    },
+    {
+      "path": "contracts/schemas/live-run-request.schema.json",
+      "bytes": 2290,
+      "sha256": "60605ced82f798b0d1c3380a00e6ecd7352dc9841bc27f24d13628c9d73fd2e9"
+    },
+    {
+      "path": "contracts/schemas/model-profile.schema.json",
+      "bytes": 2096,
+      "sha256": "26b3eea486ce1ff9a42f868d509cc77b1053ffddf04f01aa67268373001fa327"
+    },
+    {
+      "path": "contracts/schemas/public-investigation-result.schema.json",
+      "bytes": 4581,
+      "sha256": "87ccedaf1157353fc4395060112bb913c9bfe0ea2da4474cd18bcb29466ffc40"
+    },
+    {
+      "path": "contracts/schemas/replay-bundle.schema.json",
+      "bytes": 1629,
+      "sha256": "6916268f11b2cd7d34f6c6f207f628e05223eb6e9c00a2bf249808cc7061c5b9"
+    },
+    {
+      "path": "contracts/schemas/scenario-mutation.schema.json",
+      "bytes": 4452,
+      "sha256": "ab519468487516f568c407d30e53992a012b60ab4ac0e240c1213d154095bd77"
+    },
+    {
+      "path": "contracts/schemas/trace-event.schema.json",
+      "bytes": 1455,
+      "sha256": "14656effa25e35ca68afe9ee1ea39cec203c9c7bc9bc922adb4799ff80624475"
+    },
+    {
+      "path": "design/SCREEN-WIREFRAMES.md",
+      "bytes": 5489,
+      "sha256": "e363b79cf120c57dea80f05865a2e6ae6f00ec9813a57581e7566a202e45904b"
+    },
+    {
+      "path": "docs/00-EXECUTIVE-SUMMARY.md",
+      "bytes": 4322,
+      "sha256": "68503553489e1cd5554f6892e8e649bdac6ea704a78ba944159349f2f070f28c"
+    },
+    {
+      "path": "docs/01-REPOSITORY-AUDIT.md",
+      "bytes": 7850,
+      "sha256": "9775bce2aa5420f09ff0eaea7147b16cb14ee51c6a16295338faa21d6be7060b"
+    },
+    {
+      "path": "docs/02-PRD-AND-DEFINITION-OF-DONE.md",
+      "bytes": 7677,
+      "sha256": "a41dc6a9823d91c7ea1b7c95ff388b89c01453ce5129ac0335179aca4888ba70"
+    },
+    {
+      "path": "docs/03-EXPERIENCE-AND-SCREENS.md",
+      "bytes": 10335,
+      "sha256": "7ef35e1c0e0e1af49a08d3a8dd85af1aaaf21d040586265166ebc8af50fd625a"
+    },
+    {
+      "path": "docs/04-SCENARIO-AND-SIMULATION-ENGINE.md",
+      "bytes": 9236,
+      "sha256": "06ec2005c8b7fb2d26de60a44f2e9f9f97c39b38d7e464399ebe7b380a743cf8"
+    },
+    {
+      "path": "docs/05-SYSTEM-ARCHITECTURE.md",
+      "bytes": 8396,
+      "sha256": "e8e282b26faeae6c9dc458b38a84e0562dd0266a65554d8030d426d5d3a53964"
+    },
+    {
+      "path": "docs/06-AGENT-RUNTIME-AND-TOOLING.md",
+      "bytes": 8808,
+      "sha256": "d497eb0c1aef684517adb76ee8f71406488253cb23d35764ed3449d4fbff8a77"
+    },
+    {
+      "path": "docs/07-BYOK-MODEL-REGISTRY.md",
+      "bytes": 6387,
+      "sha256": "647a08faf7e6cc5820ec938e83a58406c4e350928e9e89fc1a3627482b99a7dd"
+    },
+    {
+      "path": "docs/08-EVIDENCE-TRACING-AND-PROVENANCE.md",
+      "bytes": 5763,
+      "sha256": "50da72f87088c145183c3c7bb6a3f88bba91ea9122b5abf9e1f5abdabc2a4ae4"
+    },
+    {
+      "path": "docs/09-EVALUATION-AND-EXPERIMENTS.md",
+      "bytes": 8083,
+      "sha256": "f56e52c183405ffd67db44858011d1fb7e2ea19011cd4631a134759533d6c390"
+    },
+    {
+      "path": "docs/10-SECURITY-AND-THREAT-MODEL.md",
+      "bytes": 6121,
+      "sha256": "0dbf4953c7b6aeb120951ca2c317f7556d2e107e851fed79a9618fa18c311aa6"
+    },
+    {
+      "path": "docs/11-API-AND-INTERFACE-CONTRACTS.md",
+      "bytes": 5217,
+      "sha256": "646e27b65853b9c348a7fcee7b14f1cc7637f463b9c54d9bba8c4a69cc5ff21b"
+    },
+    {
+      "path": "docs/12-FRONTEND-ENGINEERING-AND-DESIGN-SYSTEM.md",
+      "bytes": 6613,
+      "sha256": "572cb2bc43e77b59c9b5858a27569d6e09a3afad5e4dceb3c838089c1bab3770"
+    },
+    {
+      "path": "docs/13-CI-CD-DEPLOYMENT-AND-RUNBOOKS.md",
+      "bytes": 5682,
+      "sha256": "80e1aff486afe6a54b258a3584a992fdc6ef8704c5530f2a95e6fa622446131f"
+    },
+    {
+      "path": "docs/14-PORTFOLIO-PRESENTATION.md",
+      "bytes": 4386,
+      "sha256": "df755e6651e4ed6fd64569b3d0bc9e18650bb29d05717b79f6750f8efd2160b9"
+    },
+    {
+      "path": "docs/15-RISKS-AND-OPEN-DECISIONS.md",
+      "bytes": 3616,
+      "sha256": "7ff770e27f0ee4e0d0af861891fea5c2a313451c3cad0072bc9d7641d50546e4"
+    },
+    {
+      "path": "docs/16-SOURCES.md",
+      "bytes": 3300,
+      "sha256": "152000847155c018113270e7e0215eac45f76b2423fe8ef9c5be558ddbacda60"
+    },
+    {
+      "path": "docs/17-IMPLEMENTATION-HANDOFF.md",
+      "bytes": 3567,
+      "sha256": "795e6e322523957a1794c4a395a09172efd1112993e635f9fed36e2050f3ac72"
+    },
+    {
+      "path": "eval/TEST-MATRIX.md",
+      "bytes": 2850,
+      "sha256": "48d4eaace003110bac3b7d14d5fc9813c60afc31f2cb59ebb928865f7a271431"
+    },
+    {
+      "path": "roadmap/IMPLEMENTATION-BACKLOG.md",
+      "bytes": 5287,
+      "sha256": "99a5a9c648f571f91f4d4c627b0460756b0bd63b072a0ab0866d2ac4286f6089"
+    },
+    {
+      "path": "roadmap/RELEASE-TRAIN.md",
+      "bytes": 4487,
+      "sha256": "03376de91f477b61c0a8dec08262df1fcc28d7db348921eb947d1cea99441dc5"
+    },
+    {
+      "path": "verification/VALIDATION.md",
+      "bytes": 2090,
+      "sha256": "78bd267598d68e8f7498c4bb3e5061b2db76a1b369d62cfdbd32896bb2b2d390"
+    },
+    {
+      "path": "verification/generate_contracts.py",
+      "bytes": 18154,
+      "sha256": "5a927ab281fae6ce29e846fe5540642da7a434fdda9d57cc480ae0a8bf0ff74b"
+    },
+    {
+      "path": "verification/package.py",
+      "bytes": 3507,
+      "sha256": "a90ead32dd9074c1c6f5db39d83806593262c0a06ca5ccc5bc68e63fa8b45b6e"
+    },
+    {
+      "path": "verification/validate.py",
+      "bytes": 3401,
+      "sha256": "5fcb7c607c7d64c3ad9623e58d4f960444c42c8ce2b93acc56329e1545954dd5"
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+name: gate
+
+on:
+  push:
+    # The work of the v3 cycle goes straight into feature/v3, with no pull request, so the branch is listed here.
+    # Without it the gate of this repository would never run for the work that is actually being made.
+    branches: [main, feature/v3]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Independent databases share PostgreSQL 17. The supervisor and policy tests also require pgvector.
+    services: &database_services
+      postgres:
+        image: pgvector/pgvector:0.8.2-pg17
+        env:
+          POSTGRES_USER: ledgerlens
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: ledgerlens_sandbox
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U ledgerlens -d ledgerlens_sandbox"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env: &gate_env
+      LEDGERLENS_OFFLINE: "1"
+      LEDGERLENS_SANDBOX_DATABASE_URL: postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_sandbox
+      LEDGERLENS_TEST_SANDBOX_DATABASE_URL: postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_sandbox
+      LEDGERLENS_DATABASE_URL: postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_multiagent
+      LEDGERLENS_TEST_DATABASE_URL: postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_multiagent
+      LEDGERLENS_RECORDINGS_TEST_DSN: postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_multiagent
+      LEDGERLENS_TEST_ARCHIVE_ADMIN_DSN: postgresql://ledgerlens@127.0.0.1:5433/postgres
+      LEDGERLENS_TEST_PGVECTOR_DSN: postgresql://ledgerlens@127.0.0.1:5433/ledgerlens_vector_test
+      UV_MANAGED_PYTHON: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The frozen baseline test checks that a recorded commit is an ancestor.
+      - &setup_uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.21"
+          python-version: "3.12.13"
+          enable-cache: true
+      - &install_dependencies
+        name: Install locked dependencies
+        run: uv sync --frozen --extra dev --extra app --extra api --extra comparison --extra deployment
+      - &apply_sandbox_schema
+        name: Apply the schema of the sandbox store
+        run: uv run python scripts/apply_sandbox_schema.py
+      - &prepare_databases
+        name: Prepare the supervisor, policy index and synthetic ledger
+        run: |
+          psql "$LEDGERLENS_SANDBOX_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN' -c 'CREATE ROLE authenticated NOLOGIN' -c 'CREATE ROLE service_role NOLOGIN' -c 'CREATE ROLE authenticator NOLOGIN'
+          createdb --maintenance-db="$LEDGERLENS_SANDBOX_DATABASE_URL" ledgerlens_multiagent
+          createdb --maintenance-db="$LEDGERLENS_SANDBOX_DATABASE_URL" ledgerlens_vector_test
+          for migration in supabase/migrations/*.sql; do
+            psql "$LEDGERLENS_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
+          done
+          uv run python -m ledgerlens.multiagent.runtime_db
+      - &prepare_catalogs
+        name: Prepare the sample and the published recordings
+        run: |
+          uv run python -c 'from ledgerlens.eval.dataset import build_sample_ledger; build_sample_ledger("data/ledger.ref.json")'
+          uv run python -m scripts.seed_recording_snapshots
+          uv run python -m scripts.replay_store sync
+      - name: Gate (ruff, pytest offline)
+        run: bash scripts/gate.sh
+      # The recovery of a run is exercised on every run of the continuous integration: the fault injection
+      # kills a run at every named point of the fixture and every kill recovers (T274 of the spec 017).
+      - name: Fault injection (the recovery of a run)
+        run: uv run pytest tests/durability/test_fault_injection.py -q
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services: *database_services
+    env: *gate_env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *setup_uv
+      - *install_dependencies
+      - *apply_sandbox_schema
+      - *prepare_databases
+      - *prepare_catalogs
+      - name: Streamlit frontend
+        run: bash scripts/gate_web.sh

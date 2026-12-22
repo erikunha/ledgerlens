@@ -1,0 +1,14 @@
+{
+  "embedding": "fastembed:BAAI/bge-small-en-v1.5",
+  "dimension": 384,
+  "chunks": 107,
+  "metric": "l2 on unit vectors",
+  "chunk_size": 800,
+  "chunk_overlap": 100,
+  "built_on": "2026-12-13",
+  "corpus_sha256": "4b3d54aa447f2b70d77ec9e8e7cd5cac74e24615351f46608be6b1b825601bbd",
+  "artifact_sha256": {
+    "index.faiss": "f50493cba5271480c715c19d7fdd8e9dacb58ccecc8894e951a15dbb083e2f68",
+    "index.pkl": "6ae0d99b6ae3c1b2f7ba25ff248b6d057dd9bf3b66554b692603005d0a8aac13"
+  }
+}
