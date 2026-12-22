@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "start_demo.sh"
+SCRIPT = ROOT / "scripts" / "run_local.sh"
 
 
 def invoke(*arguments: str) -> subprocess.CompletedProcess[str]:
@@ -82,7 +82,7 @@ esac
     result = subprocess.run(
         [
             "/bin/bash",
-            str(ROOT / "scripts" / "start_demo_db.sh"),
+            str(ROOT / "scripts" / "run_local_db.sh"),
             str(ROOT / "supabase" / "migrations"),
             str(tmp_path / "runtime"),
             "55622",
@@ -112,7 +112,7 @@ def test_only_web_processes_allow_optional_investigations(tmp_path, override, ex
     scripts.mkdir()
     launcher = scripts / SCRIPT.name
     launcher.write_bytes(SCRIPT.read_bytes())
-    (scripts / "start_demo_db.sh").write_text("exit 0\n")
+    (scripts / "run_local_db.sh").write_text("exit 0\n")
     binaries = tmp_path / ".venv" / "bin"
     binaries.mkdir(parents=True)
     for name in ("docker", "supabase", "uv", "curl", "python", "ledgerlens-demo", "streamlit"):

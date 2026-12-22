@@ -9,8 +9,8 @@ The CLI and the HTTP API use the same account identifiers and ledger readers. Th
 Start the [local demo](demo.md#run-the-current-demo-locally). The following command opens a fresh investigation in the same demo database. Choose another thread name to repeat the case.
 
 ```bash
-bash scripts/start_demo.sh investigate start --case EC-11 --thread refund-review
-bash scripts/start_demo.sh investigate inspect --thread refund-review --format json
+bash scripts/run_local.sh investigate start --case EC-11 --thread refund-review
+bash scripts/run_local.sh investigate inspect --thread refund-review --format json
 ```
 
 The ledger confirms the debit and refund. The missing reference rate sends this case to a reviewer. Open the portal's review page with `?caso=EC-11&thread=refund-review` on the printed portal address to inspect the evidence and decide.

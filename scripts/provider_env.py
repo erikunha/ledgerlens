@@ -49,7 +49,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.prepare:
         parser.error("--prepare is only available for prod")
     values = load_profile(DEV)
-    command = ["bash", "scripts/start_demo.sh"]
+    command = ["bash", "scripts/run_local.sh"]
     for key, option in {**PORTS, DB_PORT: "--db-port"}.items():
         if key in values:
             command.extend([option, values[key]])

@@ -9,14 +9,14 @@ The [workspace guide](frontend.md) describes the guided demo, its OpenAI mode an
 From the checkout root, with Docker running, run:
 
 ```bash
-bash scripts/start_demo.sh
+bash scripts/run_local.sh
 ```
 
 Open the printed portal URL. The launcher installs the locked Python dependencies, starts local Supabase PostgreSQL, and loads the ledger, policies and recordings. **Investigations** accepts a payment question. **Explore data** shows the underlying payments. **Recordings** replays stored events. **Case simulator** uses the local API to create a branch of the ledger.
 
 Choose **EN** in the header and open **Case review** to follow a case through the supervisor, investigation, audit and human decision. The [workspace guide](frontend.md#review-a-local-langgraph-investigation) covers decisions and recovery.
 
-Use `bash scripts/start_demo.sh --check` to start the services, check both HTTP endpoints, and stop the application processes. Use `bash scripts/start_demo.sh --help` for port options. Ctrl+C stops the foreground demo. Its database keeps your local history between runs.
+Use `bash scripts/run_local.sh --check` to start the services, check both HTTP endpoints, and stop the application processes. Use `bash scripts/run_local.sh --help` for port options. Ctrl+C stops the foreground demo. Its database keeps your local history between runs.
 
 ## Choose your database and tracing
 

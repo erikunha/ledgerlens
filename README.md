@@ -17,8 +17,10 @@ A LangChain agent that investigates payment complaints. It queries a transaction
 With Docker running, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started). From the root of your checkout, run:
 
 ```bash
-bash scripts/start_demo.sh
+bash scripts/run_local.sh
 ```
+
+This command starts the local PostgreSQL/Supabase database (migrations and synthetic data), the API and the Streamlit portal. You enter the OpenAI key on the page; `LEDGERLENS_OFFLINE=1` is an optional mode with scripted answers and no token cost.
 
 Open the address printed in the terminal. The first start downloads Python dependencies and container images. The app runs on your machine with the bundled data, without a model API key or a cloud account. Try **Investigations** for a payment question, **Recordings** for a saved run, or **Case simulator** to explore a change on a copy of the ledger.
 
@@ -205,7 +207,7 @@ The video below is the demo app running online with a real model, recorded on 20
 
 The local launcher and hosted demo start with scripted answers. In **Investigations**, choose **Use my OpenAI key** for a supported case. Review the model prices and limits, confirm consent and select **Connect key**. Only **Send to OpenAI** starts a paid investigation. **Switch to demo** keeps your key available for reuse. **Forget key** removes it from the session. Case review stays scripted.
 
-For a strictly offline session, run `LEDGERLENS_OFFLINE=1 bash scripts/start_demo.sh`. When starting Streamlit and the API separately, set `LEDGERLENS_OFFLINE=0` on both to offer the optional key.
+For a strictly offline session, run `LEDGERLENS_OFFLINE=1 bash scripts/run_local.sh`. When starting Streamlit and the API separately, set `LEDGERLENS_OFFLINE=0` on both to offer the optional key.
 
 ## Live runs with your own key
 

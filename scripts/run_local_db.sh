@@ -7,7 +7,7 @@ fail() {
     exit 1
 }
 
-[[ $# == 4 ]] || fail 'Usage: start_demo_db.sh MIGRATIONS RUNTIME DB_PORT PROJECT_ID'
+[[ $# == 4 ]] || fail 'Usage: run_local_db.sh MIGRATIONS RUNTIME DB_PORT PROJECT_ID'
 migrations=$(cd -- "$1" && pwd -P)
 runtime=$2
 db_port=$3
