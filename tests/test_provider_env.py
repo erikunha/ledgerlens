@@ -49,7 +49,7 @@ def test_local_check_uses_script_without_secrets(read_files, monkeypatch):
     launch = Mock(return_value=Mock(returncode=0))
     monkeypatch.setattr(profiles.subprocess, "run", launch)
     assert profiles.main(["dev", "--check"]) == 0
-    assert launch.call_args.args[0] == ["bash", "scripts/start_demo.sh", "--port", "5202", "--check"]
+    assert launch.call_args.args[0] == ["bash", "scripts/run_local.sh", "--port", "5202", "--check"]
     assert "LEDGERLENS_DATABASE_URL" not in launch.call_args.kwargs["env"]
     with pytest.raises(SystemExit):
         profiles.main(["dev", "--prepare"])

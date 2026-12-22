@@ -11,8 +11,8 @@ investigate=false
 startup_attempts=90
 
 usage() {
-    printf '%s\n' 'Usage: scripts/start_demo.sh [--port PORT] [--api-port PORT] [--db-port PORT] [--check]
-       scripts/start_demo.sh [--db-port PORT] investigate [investigation arguments]
+    printf '%s\n' 'Usage: scripts/run_local.sh [--port PORT] [--api-port PORT] [--db-port PORT] [--check]
+       scripts/run_local.sh [--db-port PORT] investigate [investigation arguments]
 
 Requires uv, the Supabase CLI and a running local Docker engine. The first run
 can download Python, locked packages and the Supabase database image.
@@ -87,7 +87,7 @@ for port in map(int, sys.argv[2:]):
 PYTHON
 fi
 
-bash scripts/start_demo_db.sh "$root/supabase/migrations" "$runtime" "$db_port" "$project"
+bash scripts/run_local_db.sh "$root/supabase/migrations" "$runtime" "$db_port" "$project"
 
 db_url="postgresql://postgres@$host:$db_port/postgres?connect_timeout=30"
 api_url="http://$host:$api_port"

@@ -19,8 +19,10 @@ Um agente LangChain que investiga reclamações de pagamento. Ele consulta o led
 Com o Docker em execução, instale o [uv](https://docs.astral.sh/uv/getting-started/installation/) e a [CLI do Supabase](https://supabase.com/docs/guides/local-development/cli/getting-started). Na raiz do repositório, rode:
 
 ```bash
-bash scripts/start_demo.sh
+bash scripts/run_local.sh
 ```
+
+O comando inicia o banco PostgreSQL/Supabase local (migrações e dados sintéticos), a API e o portal Streamlit. Você informa a chave da OpenAI na página; `LEDGERLENS_OFFLINE=1` é um modo opcional com respostas roteirizadas e sem custo de tokens.
 
 Abra o endereço indicado no terminal. A primeira execução baixa as dependências do Python e as imagens dos contêineres. O aplicativo usa os dados que acompanham o projeto e dispensa conta na nuvem ou chave de modelo. Em **Investigations**, faça uma pergunta sobre um pagamento. Em **Recordings**, acompanhe uma execução gravada. Em **Case simulator**, explore alterações em uma cópia do razão.
 
@@ -207,7 +209,7 @@ O vídeo abaixo é o app de demonstração rodando online com um modelo real, gr
 
 A demonstração local e a hospedada começam com respostas roteirizadas. Em **Investigações**, escolha **Usar minha chave OpenAI** para um caso compatível. Confira preços e limites, confirme o consentimento e clique em **Conectar chave**. Só **Enviar para OpenAI** inicia uma investigação paga. **Voltar à demonstração** mantém a chave disponível para reutilização. **Esquecer chave** remove a credencial da sessão. A Revisão de casos continua roteirizada.
 
-Para bloquear o uso de modelos externos, execute `LEDGERLENS_OFFLINE=1 bash scripts/start_demo.sh`. Se iniciar o Streamlit e a API separadamente, defina `LEDGERLENS_OFFLINE=0` nos dois processos para oferecer a chave opcional.
+Para bloquear o uso de modelos externos, execute `LEDGERLENS_OFFLINE=1 bash scripts/run_local.sh`. Se iniciar o Streamlit e a API separadamente, defina `LEDGERLENS_OFFLINE=0` nos dois processos para oferecer a chave opcional.
 
 ## Execução com chave própria
 
