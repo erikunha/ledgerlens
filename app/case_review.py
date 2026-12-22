@@ -14,11 +14,15 @@ from app.review_evidence import review_facts
 from app.review_views import (
     CATALOGS,
     FINAL,
+    SETTLED,
     STYLE,
     comparison,
+    left_open,
+    neutral,
     note,
     outcome,
     progress,
+    published,
     review_record,
     reviewed,
     source_list,
@@ -37,7 +41,6 @@ from ledgerlens.multiagent.service import (
     REVIEW_REJECT,
     REVIEWER,
     SOURCE_CHANGED,
-    THREAD_ID,
     CaseMismatch,
     Conflict,
     InvestigationService,
@@ -53,6 +56,10 @@ DEMO_SUBJECT = "offline-demo"
 VISITOR = "review_visitor"
 APPROVE = "approve"
 PICK = "review_choice"
+# The investigation being reviewed, as (case id, thread). It lives only in this server session, on purpose:
+# a reload opens a new session and runs the selected case again, so no review state survives it, and the
+# address never names a thread.
+THREAD_KEY = "review_thread"
 FAILURE = "review_failure"
 UNCONFIRMED = "review_unconfirmed"
 BUSY = "thread_ocupada"
@@ -71,7 +78,7 @@ def _local_database(dsn: str) -> bool:
 
 def _new_thread():
     st.session_state.pop(PICK, None)
-    st.query_params[REVIEW_THREAD_PARAM] = f"demo-{uuid4().hex}"
+    st.session_state.pop(THREAD_KEY, None)
 
 
 def _new_button():
@@ -144,13 +151,21 @@ def _review_content(view, events, facts, *, heading=st):
     result = view.get("result") or {}
     answer = view.get("proposal") or result.get("answer")
     status = outcome(view, events)
+    settled = status in SETTLED
     body = labels.get(f"{status}_info", "")
     if facts and not body:
         body = labels["summary"].format(**facts)
     heading.html(summary(labels[status], body, revision=view.get("revision"), labels=labels))
+    if status == "rejected":
+        st.html(neutral(labels["rejected_none"]))
+        return
     if facts:
-        st.html(comparison(facts, labels=labels))
-    elif answer:
+        # A decided review no longer asks the reviewer to explain the gap: the open part is listed below.
+        st.html(comparison(facts, labels=labels, notes=not settled))
+    if settled and answer:
+        refs = [e["id"] for e in result.get("evidence", [])]
+        st.html(published(answer, refs, labels=labels))
+    elif answer and not facts:
         # Claims are plain text. Never interpret an operator's edit as HTML or Markdown.
         claims = result.get("claims", [])
         if claims:
@@ -168,22 +183,33 @@ def _review_content(view, events, facts, *, heading=st):
     if facts and facts["missing_rate"] and view["revision"] == 1:
         # The comparison already explains the unavailable reference rate.
         pending = [code for code in pending if code != Reason.MISSING]
-    if pending and status != "rejected":
+    if settled:
+        if pending:
+            st.html(left_open(pending, labels=labels))
+    elif view.get("proposal") and view["revision"] > 1:
+        messages = " ".join(labels["reasons"].get(code, code) for code in pending)
+        if pending:
+            st.html(note(labels["reaudit"], messages))
+        else:
+            st.html(neutral(labels["reaudit"], labels["reaudit_clean"]))
+    elif pending:
         messages = [labels["reasons"].get(code, code) for code in pending]
         st.html(note(labels["pending"], " ".join(messages)))
 
 
-def _details(view, events, thread, refs):
+def _details(view, events, thread, refs, *, record=True):
     labels = CATALOGS[language()]
     answer = view.get("proposal") or (view.get("result") or {}).get("answer")
     if answer:
         refs = list(dict.fromkeys(refs))
-        with st.expander(labels["details"], expanded=True):
-            if language() == EN:
-                st.caption("Original investigation record in Portuguese. Reviewer edits are shown as submitted.")
-            st.html(review_record(answer, refs, labels=labels))
-            if st.toggle(labels["original"], key=f"original-{thread}-{view['revision']}"):
-                st.text(answer)
+        # A published answer is already shown in full above, so the record is not repeated beside it.
+        if record:
+            with st.expander(labels["details"], expanded=True):
+                if language() == EN:
+                    st.caption("Original investigation record in Portuguese. Reviewer edits are shown as submitted.")
+                st.html(review_record(answer, refs, labels=labels))
+                if st.toggle(labels["original"], key=f"original-{thread}-{view['revision']}"):
+                    st.text(answer)
         if refs:
             with st.expander(labels["sources"], expanded=True):
                 count = labels["single_source"] if len(refs) == 1 else labels["source_count"]
@@ -223,12 +249,16 @@ def _case_header(profile):
             st.title(labels["title"])
             question = labels.get("questions", {}).get(case_id, profile.cases[case_id].question)
             st.html(f'<div class="ll-question">{escape(question)}</div>')
-    thread = st.query_params.get(REVIEW_THREAD_PARAM, "")
-    if requested not in (None, case_id) or not THREAD_ID.fullmatch(thread):
-        thread = f"demo-{uuid4().hex}"
+    # Links made before the thread left the address still carry it. Ignore it and clear it from the bar.
+    if REVIEW_THREAD_PARAM in st.query_params:
+        del st.query_params[REVIEW_THREAD_PARAM]
+    held = st.session_state.get(THREAD_KEY)
+    if not held or held[0] != case_id:
+        st.session_state[THREAD_KEY] = case_id, f"demo-{uuid4().hex}"
         _choose()
-    if requested != case_id or st.query_params.get(REVIEW_THREAD_PARAM) != thread:
-        st.query_params.update({REVIEW_CASE_PARAM: case_id, REVIEW_THREAD_PARAM: thread})
+    thread = st.session_state[THREAD_KEY][1]
+    if requested != case_id:
+        st.query_params[REVIEW_CASE_PARAM] = case_id
     return case_id, thread
 
 
@@ -308,7 +338,7 @@ def _investigation(profile, case_id, thread, rail, subject, heading):
             service.review(actor, thread, view["interrupt_id"], view["revision"], *action, on_event=update)
         receipts.pop(thread, None)
         st.rerun()
-    _details(view, events, thread, refs)
+    _details(view, events, thread, refs, record=outcome(view, events) not in SETTLED)
 
 
 def _space_database(primary, connections):

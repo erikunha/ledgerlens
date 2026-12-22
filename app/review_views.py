@@ -13,6 +13,28 @@ _PROFILE_ROOT = bundled_resource("review_panel.json").parent.parent
 CATALOGS = {
     lang: json.loads((_PROFILE_ROOT / lang / "review_panel.json").read_text(encoding="utf-8")) for lang in (PT, EN)
 }
+# Labels of the settled review. They sit beside the catalogue files in profiles/*/review_panel.json and merge
+# into the same mapping, so every caller reads them the same way.
+_OUTCOME_LABELS = {
+    PT: {
+        "published": "Resposta publicada",
+        "published_info": "Somente o conteúdo validado pelas fontes foi publicado.",
+        "left_pending": "Ficou pendente",
+        "rejected_none": "Parecer rejeitado. Nenhuma resposta foi publicada.",
+        "reaudit": "Resultado da nova auditoria",
+        "reaudit_clean": "A nova auditoria não encontrou pendências.",
+    },
+    EN: {
+        "published": "Published response",
+        "published_info": "Only content verified against the sources was published.",
+        "left_pending": "Left open",
+        "rejected_none": "Findings rejected. No response was published.",
+        "reaudit": "Result of the new audit",
+        "reaudit_clean": "The new audit found no open issues.",
+    },
+}
+for _lang, _extra in _OUTCOME_LABELS.items():
+    CATALOGS[_lang].update(_extra)
 LABELS = CATALOGS[PT]
 FINAL = {COMPLETED, WITH_PENDING}
 STYLE = """
@@ -58,6 +80,8 @@ STYLE = """
 .ll-case tfoot td {border:0;font-size:1.08rem;font-weight:650}
 .ll-case tfoot td:last-child {color:#193d80;font-size:1.27rem}
 .ll-note {padding:.65rem .85rem;background:#fff6df;border-radius:.55rem;color:#644010;margin-top:.5rem}
+.ll-plain {padding:.65rem .85rem;background:#f4f6fa;border-radius:.55rem;color:#182338;margin:.6rem 0}
+.ll-plain p {margin:.18rem 0 0;color:#49596f;font-size:.95rem;line-height:1.55}
 .ll-note.success {background:#eaf6f0;color:#165345}
 .ll-note p {margin:.18rem 0 0;color:inherit;font-size:.95rem}
 .ll-question {line-height:1.5}
@@ -238,7 +262,32 @@ def note(title, body, *, success=False):
     )
 
 
-def comparison(facts, *, labels=LABELS):
+SETTLED = {"approved", "partial"}
+
+
+def neutral(title, body="", *, labels=LABELS, record=""):
+    """Plain information that is not a review alert: what was published, what stayed open, what was rejected."""
+    message = f"<p>{escape(body)}</p>" if body else ""
+    return f'<div class="ll-case"><div class="ll-plain"><strong>{escape(title)}</strong>{message}{record}</div></div>'
+
+
+def published(answer, refs, *, labels=LABELS):
+    """The response that left the review: the validated claims the audit kept, nothing the auditor rejected."""
+    from ledgerlens.multiagent.locale_data import text
+
+    # The unproven lines of the answer belong to the open part, which is listed apart from what was published.
+    unproven = tuple(text("missing_information", locale) + ": " for locale in (PT, EN))
+    kept = "\n".join(line for line in answer.splitlines() if not line.startswith(unproven))
+    record = review_record(kept, refs, labels=labels)
+    return neutral(labels["published"], labels["published_info"], record=record)
+
+
+def left_open(pending, *, labels=LABELS):
+    reasons = " ".join(labels["reasons"].get(code, code) for code in pending)
+    return neutral(labels["left_pending"], reasons)
+
+
+def comparison(facts, *, labels=LABELS, notes=True):
     values = {key: escape(str(value)) for key, value in facts.items()}
     headings = "".join(f'<th scope="col">{labels[key]}</th>' for key in ("operation", "date", "rate", "amount"))
     rows = ""
@@ -253,6 +302,8 @@ def comparison(facts, *, labels=LABELS):
         f'<tbody>{rows}</tbody><tfoot><tr><td colspan="3">{labels["difference"]}</td>'
         f"<td>{values['gap']}</td></tr></tfoot></table></div>"
     )
+    if not notes:
+        return markup
     if facts["missing_rate"]:
         markup += note(labels["missing_title"], labels["missing_body"].format(date=facts["refunded_on"]))
     elif "reference_rate" in facts:

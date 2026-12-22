@@ -1274,7 +1274,7 @@ def main(*, review_page: tuple[str, Callable[[], None]] | None = None) -> None:
     from app.project_view import REPOSITORY_URL, render_project
 
     if review_page is None and environ.get("LEDGERLENS_PUBLIC_REVIEW") == "1":
-        from app.langgraph_review import render_review
+        from app.case_review import render_review
         from app.review_views import CATALOGS
 
         review_page = (CATALOGS[language()]["navigation"], partial(render_review, public=True))

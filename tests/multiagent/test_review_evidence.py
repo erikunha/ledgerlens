@@ -75,7 +75,7 @@ def test_unverified_or_out_of_case_evidence_is_omitted(profile, case_id, evidenc
 
 @pytest.mark.parametrize("language", ["en", "pt-BR"])
 def test_comparison_preserves_other_audit_issues(profile, monkeypatch, language):
-    from app import langgraph_review as panel
+    from app import case_review as panel
     from ledgerlens.multiagent.state import WITH_PENDING, Notice, Reason
 
     labels = panel.CATALOGS[language]

@@ -34,7 +34,7 @@ If Investigations or Explore data cannot read the sample ledger, restore the Pos
 The local review launcher adds the bilingual Case review to the same navigation bar as the five public workspaces. It uses the bundled synthetic profile and loads each investigation from local Supabase. Complete the [portal quickstart](../README.md#quickstart), provision the [investigation database](multiagent-investigations.md), export its loopback connection URL as `LEDGERLENS_DATABASE_URL` and run the launcher from the repository root.
 
 ```sh
-LEDGERLENS_OFFLINE=1 PYTHONPATH=. .venv/bin/python -m streamlit run app/langgraph_review.py \
+LEDGERLENS_OFFLINE=1 PYTHONPATH=. .venv/bin/python -m streamlit run app/case_review.py \
   --server.address 127.0.0.1 --server.port 55424
 ```
 

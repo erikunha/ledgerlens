@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from app.case_review import THREAD_KEY
 from app.review_views import CATALOGS
 from ledgerlens.classic_store import DATABASE_ENV as CLASSIC_DATABASE_ENV
 from ledgerlens.multiagent import service as review_service
@@ -16,7 +17,7 @@ from ledgerlens.multiagent.state import COMPLETED, WITH_PENDING, Notice, Reason
 from ledgerlens.multiagent.workbench import open_workbench
 
 AppTest = pytest.importorskip("streamlit.testing.v1").AppTest
-APP = Path(__file__).resolve().parents[2] / "app" / "langgraph_review.py"
+APP = Path(__file__).resolve().parents[2] / "app" / "case_review.py"
 PUBLIC_APP = APP.with_name("streamlit_app.py")
 ACTOR = Principal("offline-demo", "C-0412", REVIEWER)
 PENDING_CASE = "EC-11"
@@ -53,6 +54,10 @@ def panel(pg_store, local_review, monkeypatch):
 
     def open_panel(**params):
         page = AppTest.from_file(str(APP), default_timeout=30)
+        # The thread is held by the session, never by the address: seed a session that already holds it.
+        thread = params.pop("thread", None)
+        if thread:
+            page.session_state[THREAD_KEY] = params.get("caso", PENDING_CASE), thread
         page.query_params.update(params)
         page.run(timeout=COLD_DATABASE_TIMEOUT)
         assert not page.exception and not page.error
@@ -78,7 +83,8 @@ def test_local_portal_visits_each_public_view_and_returns_to_the_same_review(pg_
     assert page.title[0].value == "Investigations"
     page.selectbox(key="account").set_value("M-03").run()
     assert page.button(key=REVIEW_NAV).label == LABELS["navigation"]
-    page.query_params.update(caso=PENDING_CASE, thread=THREAD)
+    page.query_params.update(caso=PENDING_CASE)
+    page.session_state[THREAD_KEY] = PENDING_CASE, THREAD
     page.button(key=REVIEW_NAV).click().run()
     assert _original(page) == review["proposal"]
     assert page.button(key=REVIEW_NAV).proto.type == "primary"
@@ -114,14 +120,15 @@ def test_local_portal_visits_each_public_view_and_returns_to_the_same_review(pg_
 
 @pytest.mark.parametrize("legacy_url", [{"caso": SAME_ACCOUNT_CASE}, {"thread": THREAD}], ids=["case", "thread"])
 def test_legacy_review_link_opens_review_with_either_parameter(panel, legacy_url):
-    page = panel(**legacy_url)
+    page = AppTest.from_file(str(APP), default_timeout=30)
+    page.query_params.update(legacy_url)
+    page.run(timeout=COLD_DATABASE_TIMEOUT)
+    assert not page.exception and not page.error
     assert page.title[0].value == LABELS["title"]
     assert page.query_params["view"] == REVIEW_VIEW
     assert page.query_params["caso"] == legacy_url.get("caso", PENDING_CASE)
-    if "thread" in legacy_url:
-        assert page.query_params["thread"] == THREAD
-    else:
-        assert page.query_params["thread"].startswith("demo-")
+    assert "thread" not in page.query_params
+    assert page.session_state[THREAD_KEY][1].startswith("demo-")
 
 
 @pytest.mark.parametrize("view", [REVIEW_VIEW, LEGACY_REVIEW_VIEW])
@@ -150,7 +157,8 @@ def started(monkeypatch):
 def test_opening_the_review_runs_the_first_case_without_a_start_button(pg_store, panel, started):
     page = panel(view=REVIEW_VIEW)
     assert "start" not in [button.key for button in page.button]
-    thread = page.query_params["thread"]
+    thread = page.session_state[THREAD_KEY][1]
+    assert "thread" not in page.query_params
     assert page.query_params["caso"] == PENDING_CASE
     assert started == [(thread, PENDING_CASE)]
     service = InvestigationService(pg_store, partial(open_workbench, load_profile()))
@@ -160,10 +168,10 @@ def test_opening_the_review_runs_the_first_case_without_a_start_button(pg_store,
 
 def test_switching_case_runs_it_without_a_click(pg_store, panel, started):
     page = panel(view=REVIEW_VIEW, caso=PENDING_CASE)
-    first = page.query_params["thread"]
+    first = page.session_state[THREAD_KEY][1]
     page.selectbox[0].set_value(SAME_ACCOUNT_CASE).run()
     assert not page.exception and not page.error
-    second = page.query_params["thread"]
+    second = page.session_state[THREAD_KEY][1]
     assert second != first
     assert started == [(first, PENDING_CASE), (second, SAME_ACCOUNT_CASE)]
     service = InvestigationService(pg_store, partial(open_workbench, load_profile()))
@@ -171,28 +179,49 @@ def test_switching_case_runs_it_without_a_click(pg_store, panel, started):
     assert "start" not in [button.key for button in page.button]
 
 
-def test_decision_clicks_and_reloads_reuse_the_persisted_thread(pg_store, panel, started):
+def test_decision_clicks_reuse_the_thread_of_the_session(pg_store, panel, started):
     page = panel(view=REVIEW_VIEW, caso=PENDING_CASE, thread=THREAD)
     assert started == [(THREAD, PENDING_CASE)]
     page.button(key="approve").click().run()
     page.button(key="cancel").click().run()
     page.button(key="refresh").click().run()
     assert not page.exception and not page.error
-    reloaded = panel(view=REVIEW_VIEW, caso=PENDING_CASE, thread=THREAD)
-    assert reloaded.button(key="approve")
     assert started == [(THREAD, PENDING_CASE)]
+    assert page.session_state[THREAD_KEY] == (PENDING_CASE, THREAD)
+
+
+def test_reload_with_an_old_thread_link_starts_a_new_run_and_shows_pending(pg_store, panel, started):
+    """A reload is a new session. It ignores a thread param from an old link, drops it and runs the case again."""
+    service = InvestigationService(pg_store, partial(open_workbench, load_profile()))
+    service.start(ACTOR, THREAD, case_id=PENDING_CASE, case_bound=True)
+    first = service.inspect(ACTOR, THREAD)
+    service.review(ACTOR, THREAD, first["interrupt_id"], first["revision"], "reject")
+    decided = service.inspect(ACTOR, THREAD)
+
+    page = AppTest.from_file(str(APP), default_timeout=30)
+    page.query_params.update(view=REVIEW_VIEW, caso=PENDING_CASE, thread=THREAD)
+    page.run(timeout=COLD_DATABASE_TIMEOUT)
+
+    assert not page.exception and not page.error
+    assert "thread" not in page.query_params
+    assert page.query_params["caso"] == PENDING_CASE
+    fresh = page.session_state[THREAD_KEY][1]
+    assert fresh != THREAD
+    # The first start is the test's own seed. The reload adds exactly one run, on a new thread.
+    assert started == [(THREAD, PENDING_CASE), (fresh, PENDING_CASE)]
+    assert {"approve", "reject", "edit"} <= {button.key for button in page.button}
+    assert service.inspect(ACTOR, THREAD) == decided
 
 
 def test_switching_review_case_renews_thread_and_preserves_other_parameters(panel):
     page = panel(view=REVIEW_VIEW, caso=PENDING_CASE, thread=THREAD, case="S01", marker=["first", "second"])
     page.selectbox[0].set_value(SAME_ACCOUNT_CASE).run()
     assert not page.exception and not page.error
-    thread = page.query_params["thread"]
-    assert thread.startswith("demo-")
+    assert page.session_state[THREAD_KEY][1].startswith("demo-")
+    assert page.session_state[THREAD_KEY][1] != THREAD
     params = {
         "view": REVIEW_VIEW,
         "caso": SAME_ACCOUNT_CASE,
-        "thread": thread,
         "case": "S01",
         "marker": ["first", "second"],
     }
@@ -256,7 +285,8 @@ def _assert_local_guard_blocks(local_review, monkeypatch, setting, value):
     monkeypatch.setattr(review_service, "InvestigationService", _reject_service_access)
 
     page = AppTest.from_file(str(APP), default_timeout=30)
-    page.query_params.update(view=REVIEW_VIEW, caso=PENDING_CASE, thread=THREAD)
+    page.query_params.update(view=REVIEW_VIEW, caso=PENDING_CASE)
+    page.session_state[THREAD_KEY] = PENDING_CASE, THREAD
     page.run()
     assert not page.exception
     assert "loopback" in page.error[0].value
@@ -284,7 +314,8 @@ def test_optional_local_review_starts_a_missing_review_without_a_button(local_re
     monkeypatch.setattr(InvestigationService, "inspect", missing_review)
     monkeypatch.setattr(InvestigationService, "start", record_start)
     page = AppTest.from_file(str(APP), default_timeout=30)
-    page.query_params.update(view=REVIEW_VIEW, caso=PENDING_CASE, thread=THREAD)
+    page.query_params.update(view=REVIEW_VIEW, caso=PENDING_CASE)
+    page.session_state[THREAD_KEY] = PENDING_CASE, THREAD
     page.run()
     assert not page.error and not page.exception
     assert "start" not in [button.key for button in page.button]
@@ -317,7 +348,7 @@ def test_optional_local_review_checks_guards(local_review, monkeypatch, setting,
 
 
 def test_optional_local_review_does_not_enable_public_review(local_review, monkeypatch):
-    from app import langgraph_review
+    from app import case_review
 
     monkeypatch.setenv("LEDGERLENS_OFFLINE", "0")
     monkeypatch.setenv("LEDGERLENS_LOCAL_REVIEW", "1")
@@ -325,9 +356,10 @@ def test_optional_local_review_does_not_enable_public_review(local_review, monke
     monkeypatch.setenv(DATABASE_URL, "host=127.0.0.1")
     monkeypatch.setenv(POLICY_DSN_ENV, "host=localhost")
     monkeypatch.setenv(AUDIT_DATABASE_URL, "host=127.0.0.1")
-    monkeypatch.setattr(langgraph_review, "InvestigationService", _reject_service_access)
+    monkeypatch.setattr(case_review, "InvestigationService", _reject_service_access)
     page = AppTest.from_file(str(PUBLIC_APP), default_timeout=30)
-    page.query_params.update(view=REVIEW_VIEW, caso=PENDING_CASE, thread=THREAD)
+    page.query_params.update(view=REVIEW_VIEW, caso=PENDING_CASE)
+    page.session_state[THREAD_KEY] = PENDING_CASE, THREAD
     page.run()
     assert not page.exception
     assert "Review is unavailable" in page.error[0].value
@@ -353,7 +385,7 @@ def test_panel_resumes_interrupted_running_case(pg_store, panel):
     page.button(key="resume").click().run()
 
     assert not page.exception and not page.warning and not page.error
-    assert page.query_params["thread"] == THREAD
+    assert page.session_state[THREAD_KEY][1] == THREAD
     restored = service.inspect(ACTOR, THREAD)
     assert restored["run_id"] == running["run_id"]
     assert (restored["status"], restored["revision"]) == (Notice.WAITING, 1)
@@ -514,9 +546,9 @@ def test_panel_automatic_case_completion_offers_new_review(pg_store, panel):
     assert _decisions(pg_store, completed["run_id"]) == []
     page.button(key="new_review").click().run()
     assert not page.exception and not page.error
-    assert page.query_params["thread"] != THREAD
+    assert page.session_state[THREAD_KEY][1] != THREAD
     assert "start" not in [button.key for button in page.button]
-    assert service.inspect(ACTOR, page.query_params["thread"])["status"] == COMPLETED
+    assert service.inspect(ACTOR, page.session_state[THREAD_KEY][1])["status"] == COMPLETED
     assert service.inspect(ACTOR, THREAD) == completed
 
 
@@ -542,7 +574,7 @@ _DECISION_BUTTONS = {"approve", "reject", "edit", "cancel", "confirm_approve", "
 
 
 def test_panel_discards_unconfirmed_receipt_when_review_is_missing(monkeypatch):
-    from app.langgraph_review import UNCONFIRMED
+    from app.case_review import UNCONFIRMED
 
     def missing_review(*args, **kwargs):
         raise review_service.NotFound()
@@ -552,7 +584,7 @@ def test_panel_discards_unconfirmed_receipt_when_review_is_missing(monkeypatch):
     monkeypatch.setattr(InvestigationService, "start", lambda *args, **kwargs: None)
     page = AppTest.from_string("""
 import streamlit as st
-from app.langgraph_review import _investigation
+from app.case_review import _investigation
 from ledgerlens.multiagent.profile import load_profile
 
 _investigation(load_profile(), "EC-11", "panel-review-test", st.empty(), "offline-demo", st.empty())
@@ -658,7 +690,7 @@ def test_switch_language_keeps_revision_and_draft(pg_store, panel):
     assert "R$ 17,48" in " ".join(item.proto.body for item in page.get("html"))
     assert page.text_area(key="edited_text").value == "EUR 100"
     page.segmented_control(key=SELECTOR).set_value(EN).run()
-    assert page.query_params["thread"] == THREAD
+    assert page.session_state[THREAD_KEY][1] == THREAD
     assert page.text_area(key="edited_text").value == "EUR 100"
     assert service.inspect(ACTOR, THREAD) == pending
     assert service.events(ACTOR, THREAD) == events
@@ -671,7 +703,8 @@ def test_public_review_separates_visitors_even_with_same_url(pg_store, local_rev
 
     def open_visitor():
         page = AppTest.from_file(str(PUBLIC_APP), default_timeout=30)
-        page.query_params.update(view=REVIEW_VIEW, caso=PENDING_CASE, thread=THREAD)
+        page.query_params.update(view=REVIEW_VIEW, caso=PENDING_CASE)
+        page.session_state[THREAD_KEY] = PENDING_CASE, THREAD
         page.run()
         assert not page.exception and not page.error
         return page
@@ -697,7 +730,8 @@ def test_unavailable_schema_keeps_review_read_only(pg_store, local_review, monke
     monkeypatch.setattr(InvestigationService, "inspect", missing_schema)
     monkeypatch.setenv(AUDIT_DATABASE_URL, pg_store)
     page = AppTest.from_file(str(APP), default_timeout=30)
-    page.query_params.update(view=REVIEW_VIEW, caso=PENDING_CASE, thread=THREAD)
+    page.query_params.update(view=REVIEW_VIEW, caso=PENDING_CASE)
+    page.session_state[THREAD_KEY] = PENDING_CASE, THREAD
     page.run()
     assert not page.exception
     assert page.button(key="retry")
@@ -751,3 +785,75 @@ def test_panel_rejects_current_profile_for_old_evidence(pg_store, panel, monkeyp
     assert LABELS["source_change"] in [item.value for item in page.warning]
     assert not _DECISION_BUTTONS.intersection(button.key for button in page.button)
     assert "17.48" not in " ".join(element.proto.body for element in page.get("html"))
+
+
+def _right_column(page):
+    """The review column as the reviewer reads it: every html block, expander title and caption of the verdict."""
+    return " ".join(element.proto.body for element in page.get("html"))
+
+
+@pytest.mark.parametrize("locale", ["en", "pt-BR"])
+def test_right_column_after_approval_shows_the_published_answer_and_a_neutral_open_part(pg_store, panel, locale):
+    labels = CATALOGS[locale]
+    service, page, pending = _pending_review(pg_store, panel, locale)
+    before = _right_column(page)
+    assert labels["missing_title"] in before and labels["pending"] in before
+    assert labels["published"] not in before
+
+    page.button(key="approve").click().run()
+    page.button(key="confirm_approve").click().run()
+    assert not page.exception and not page.error
+
+    final = service.inspect(ACTOR, THREAD)
+    after = _right_column(page)
+    blocks = [element.proto.body for element in page.get("html")]
+    published = next(body for body in blocks if labels["published"] in body)
+    assert final["status"] == WITH_PENDING and "reembolsado" in published
+    answer_lines = final["result"]["answer"].splitlines()
+    unproven = [line for line in answer_lines if line.startswith(("Informação pendente: ", "Missing information: "))]
+    assert unproven and all(line.partition(": ")[2] not in published for line in unproven)
+    # Only validated content is published: the unproven part is not copied into the block.
+    assert labels["missing_title"] not in after
+    open_part = next(body for body in blocks if labels["left_pending"] in body)
+    assert labels["reasons"][Reason.SOURCE_GAP] in open_part
+    # The open part is information, not a review alert: it does not use the alert style of the pending state.
+    assert "ll-note" not in open_part and "ll-note" not in published
+    assert labels["left_pending"] not in published
+    assert f"<strong>{labels['pending']}</strong>" not in after
+    assert "approve" not in {button.key for button in page.button}
+
+
+@pytest.mark.parametrize("locale", ["en", "pt-BR"])
+def test_right_column_after_rejection_says_nothing_was_published(pg_store, panel, locale):
+    labels = CATALOGS[locale]
+    service, page, pending = _pending_review(pg_store, panel, locale)
+    page.button(key="reject").click().run()
+    page.button(key="confirm_reject").click().run()
+    assert not page.exception and not page.error
+    assert service.inspect(ACTOR, THREAD)["result"] is None
+
+    after = _right_column(page)
+    assert labels["rejected_none"] in after
+    assert labels["published"] not in after
+    assert labels["left_pending"] not in after
+    assert "<table" not in after
+    assert labels["missing_title"] not in after
+
+
+@pytest.mark.parametrize("locale", ["en", "pt-BR"])
+def test_right_column_after_edit_shows_the_edited_text_and_its_reaudit(pg_store, panel, locale):
+    labels = CATALOGS[locale]
+    service, page, pending = _pending_review(pg_store, panel, locale)
+    edited_text = "Efetuei o estorno."
+    page.button(key="edit").click().run()
+    page.text_area(key="edited_text").set_value(edited_text).run()
+    page.button(key="confirm_edit").click().run()
+    assert not page.exception and not page.error
+    edited = service.inspect(ACTOR, THREAD)
+    assert edited["revision"] == pending["revision"] + 1
+
+    blocks = [element.proto.body for element in page.get("html")]
+    assert any(edited_text in body for body in blocks)
+    reaudit = next(body for body in blocks if labels["reaudit"] in body)
+    assert all(labels["reasons"][code] in reaudit for code in edited["pending"])
+    assert labels["published"] not in " ".join(blocks)
