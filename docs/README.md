@@ -261,7 +261,7 @@ and one line that says what the file holds.
 ## docs/orchestration
 
 - [The baseline of the orchestration studio](orchestration/baseline.md): The orchestration studio is experimental. ADR-P007 defines the default investigation path as a single agent with a deterministic verifier. Use the snapshot...
-- [The comparison of the studio against the single agent](orchestration/comparison.md): These results apply to the recorded run below. The current baseline uses a different ledger digest.
+- [The comparison of the studio against the single agent](orchestration/comparison.md): The set of the comparison is 31 cases (eval_cases.jsonl, digest 28f16cabcbb7391112ac6a7bbe6567ec877eeba3207dd1caa3c3933761362351). Correctness and latency...
 
 ## docs/pt-BR
 

@@ -43,7 +43,8 @@ def test_the_page_names_the_denominator_of_the_measures() -> None:
     """Every measure of the page carries the number of cases behind it."""
     text = PAGE.read_text(encoding="utf-8")
 
-    assert "the denominator of every measure is the 31 cases of the set" in text
+    assert "Correctness and latency cover all 31 cases per arm." in text
+    assert "The cost per correct case is the total priced cost divided by the number of correct cases." in text
     assert re.search(r"The correct cases: \d+ of 31\.", text)
 
 

@@ -899,8 +899,9 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"> {report['note']}",
         "",
         f"The set of the comparison is {cohort['cases']} cases (`{cohort['source']}`, digest "
-        f"`{cohort['digest']}`), the denominator of every measure is the {cohort['cases']} cases of the set, and "
-        f"the ledger of the two arms is `{report['ledger']['sha256']}`. The model of the two arms is "
+        f"`{cohort['digest']}`). Correctness and latency cover all {cohort['cases']} cases per arm. "
+        "The cost per correct case is the total priced cost divided by the number of correct cases. "
+        f"The ledger of the two arms is `{report['ledger']['sha256']}`. The model of the two arms is "
         f"`{report['model']}`, the commit of the run is `{report['commit']}` and the manifest of the experiment "
         f"is `{report['manifest']['path']}` (digest `{report['manifest']['sha256']}`), registered before the run.",
         "",
