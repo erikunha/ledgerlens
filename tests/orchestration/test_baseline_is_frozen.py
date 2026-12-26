@@ -144,3 +144,15 @@ def test_the_baseline_says_that_the_studio_is_not_the_default() -> None:
     flat = _flat(text).lower()
     assert "does not say that the studio is better" in flat
     assert "off in the shipped configuration" in flat
+
+
+def test_published_comparison_matches_recorded_run() -> None:
+    """Keep the published experiment separate from the current reference commit."""
+    experiment = ROOT / "data" / "runtime" / "orchestration"
+    result = json.loads((experiment / "result.json").read_text(encoding="utf-8"))
+    manifest = (experiment / "comparison.json").read_bytes()
+    registration = json.loads(manifest.splitlines()[0])
+    page = BASELINE.with_name("comparison.md").read_text(encoding="utf-8")
+    assert result["commit"] == registration["registered_at_commit"]
+    assert f"`{result['commit']}`" in page
+    assert hashlib.sha256(manifest).hexdigest() in _digests_of_the_page(page)
