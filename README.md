@@ -2,17 +2,33 @@
 
 [![gate](https://github.com/erikunha/ledgerlens/actions/workflows/gate.yml/badge.svg)](https://github.com/erikunha/ledgerlens/actions/workflows/gate.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
-![LangChain 1.4](https://img.shields.io/badge/langchain-1.4-green)
+![LangGraph](https://img.shields.io/badge/LangGraph-1.2-green)
+![LangChain](https://img.shields.io/badge/LangChain-1.4-green)
 ![runs offline](https://img.shields.io/badge/offline-no%20keys-lightgrey)
 [![license MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
-A LangChain agent that investigates payment complaints. It queries a transaction ledger, searches operations policies, compares against a reference exchange rate, does the arithmetic in code, and checks every claim in its own answer against the evidence it used. When the evidence is not enough, the answer says what is missing and the case goes to human review.
+**English** · [Brazilian Portuguese](README.pt-BR.md) · [Open the portal](https://erikunha-ledgerlens.hf.space/) · [Hugging Face Space](https://huggingface.co/spaces/erikunha/ledgerlens) · [Documentation](docs/README.md)
 
-[Try LedgerLens on Hugging Face](https://huggingface.co/spaces/erikunha/ledgerlens). In **Investigations**, select **Use this question**, then **Send** to investigate the TX-2048 refund without an API key. Open **Project details → Evaluation** to inspect the scored answers and their evidence.
+**Why did a BRL 566.79 payment result in a BRL 549.31 refund?** LedgerLens investigates payment disputes with LangChain, checks each claim against evidence and uses LangGraph to bring uncertain findings to a human reviewer. The tools read the ledger and policies. Code calculates amounts with `Decimal`.
 
-![Investigations showing the TX-2048 refund, the suggested question and activity for the demo account](docs/img/streamlit_hero.png)
+## Try the same refund with different evidence
 
-![The same Investigations view in Brazilian Portuguese](docs/img/streamlit_hero.pt-BR.png)
+Use the sample data without signing in or supplying an API key. Choose **EN** or **PT** in the header.
+
+1. In [Investigations](https://erikunha-ledgerlens.hf.space/?view=investigations), select **Use this question** for TX-2048 and **Send**. With the reference rate available, the scripted answer explains the BRL 17.48 gap as BRL 3.40 in currency movement and BRL 14.08 in markup.
+2. In [Case review](https://erikunha-ledgerlens.hf.space/?view=review-cases&caso=EC-11), follow the investigator and auditor through EC-11. In this scenario the ECB reference rate is unavailable. The ledger proves the BRL 17.48 difference, but the split remains open.
+3. Select **Approve verified findings** to read the proposed answer. Go back without saving or confirm the decision. The decision applies only to the sample case.
+
+Use [Explore data](https://erikunha-ledgerlens.hf.space/?view=explore-data) to find the events and [Recordings](https://erikunha-ledgerlens.hf.space/?view=recordings) to inspect the evidence for each claim. Change a rate on a private copy in [Case simulator](https://erikunha-ledgerlens.hf.space/?view=case-simulator). [Project details](https://erikunha-ledgerlens.hf.space/?view=project-details) brings together the architecture, evaluations, proofs and source code.
+
+![Investigations showing the TX-2048 question and sample statement](docs/img/streamlit_hero.png)
+
+<details>
+<summary>View the Brazilian Portuguese interface</summary>
+
+![Investigations in Brazilian Portuguese](docs/img/streamlit_hero.pt-BR.png)
+
+</details>
 
 ## Run locally
 
@@ -22,15 +38,17 @@ With Docker running, install [uv](https://docs.astral.sh/uv/getting-started/inst
 bash scripts/run_local.sh
 ```
 
-This command starts the local PostgreSQL/Supabase database (migrations and synthetic data), the API and the Streamlit portal. You enter the OpenAI key on the page; `LEDGERLENS_OFFLINE=1` is an optional mode with scripted answers and no token cost.
+The launcher prepares local Supabase PostgreSQL, applies migrations, loads the sample data and starts the Streamlit portal and API. The first run downloads dependencies and container images. Open the address printed in the terminal.
 
-Open the address printed in the terminal. The first start downloads Python dependencies and container images. The app runs on your machine with the bundled data, without a model API key or a cloud account. Try **Investigations** for a payment question, **Recordings** for a saved run, or **Case simulator** to explore a change on a copy of the ledger.
+| Local service | Default address |
+| --- | --- |
+| Portal | http://127.0.0.1:55524 |
+| API | http://127.0.0.1:8011/openapi.json |
+| PostgreSQL | `127.0.0.1:55622` |
 
-Choose **EN** in the header. Open **Case review**. **EC-11** starts running at once, and choosing another case runs it. Follow the agents, inspect the refund and decide which findings to accept. [Workspace guide](docs/frontend.md)
+Press `Ctrl+C` to stop the portal and API. The database stays available. To check startup and exit, run `bash scripts/run_local.sh --check`.
 
-The portal defaults to `http://127.0.0.1:55524`, the simulator API to port `8011`, and the demo database to port `55622`. Stop the app with Ctrl+C. Run the same command to reopen it with your local data.
-
-To use your own hosted Supabase and optional LangSmith account, follow the [profile setup](docs/demo.md#choose-your-database-and-tracing). Choose `dev` for a local database or `prod` for a dedicated hosted project. Both run the portal on your machine.
+Answers start in demo mode. To disable the optional OpenAI connection, run `LEDGERLENS_OFFLINE=1 bash scripts/run_local.sh`. To use your own hosted Supabase database or send metrics to LangSmith, follow the [profile guide](docs/demo.md#choose-your-database-and-tracing). The `dev` profile includes local case review. The `prod` profile uses a hosted database and runs five pages on your machine. Review on a hosted server requires [separate configuration](docs/demo.md#hosted-demo).
 
 For development, install the locked test dependencies and check the bundled case profile:
 
@@ -42,8 +60,6 @@ uv sync --locked --extra dev --extra api --extra app
 See [multiagent investigations](docs/multiagent-investigations.md) for CLI commands, human review and PostgreSQL permissions.
 
 ## Why an agent
-
-For the LangGraph investigator, independent auditor and resumable review, see [Multiagent payment investigations](docs/multiagent-investigations.md).
 
 A payment operations analyst gets complaints like "the refund came back lower", "I was charged twice" or "the chargeback did not post". To answer, they combine four sources: the transaction ledger, policies, a reference exchange rate, and arithmetic that cannot be wrong. The path changes with every case:
 
@@ -69,17 +85,17 @@ A fixed chain either runs every step every time or leaves cases out. The agent p
 - Returns an `InvestigationResult`: the answer, each claim with its evidence, a verdict per claim (`supported`, `contradicted`, `not_enough_evidence`), what is missing, and whether human review is needed.
 - Never changes data. The agent only recommends.
 
-## The direction of the work
-
-The roadmap of this repository is the design package imported in [`docs/design/`](docs/design/), and the plan that runs it is [`docs/roadmap-v3.md`](docs/roadmap-v3.md). Four things are moving at once, and each one says what it has proved and what it has not.
-
-- **The model of each task is chosen by the task.** The four investigation slots are the plan of the investigation, the statement that reads the ledger, the rewrite of the search of the policies and the answer with the tools. For deployment-managed routing, the deployment declares the cascade of models it may run, from the lightest to the most capable, and every slot takes the cheapest model of the cascade that fits its task and that really calls the tools when the task needs it ([ADR-078](docs/decisions/ADR-078-the-model-of-each-slot-is-chosen-by-the-work-it-does.md)). The decision is written before the run starts and published with the recording, so a reader sees which model did which part.
-- **A studio of specialist agents is being built, and it is experimental.** The dispatcher of the specialists, the checkpoints of the graph and the budget that bounds them are defined in [the orchestration module](ledgerlens/orchestration/). The plan of a case, the registry of the specialists, the dispatcher and the scheduler are built in [`ledgerlens/orchestration/`](ledgerlens/orchestration/), behind a flag that is off in the shipped configuration, and the comparison that would open it was registered before it ran ([`docs/orchestration/baseline.md`](docs/orchestration/baseline.md)). The main runtime uses one investigation agent, and the studio only becomes the default when a paired comparison over the same cases measures a gain ([ADR-P007](docs/design/adrs/ADR-P007-no-multiagent-by-default.md)). No such measurement exists yet, and this README does not claim one.
-- **Routing in OpenAI mode.** GPT-4.1 writes the SQL. GPT-4.1 mini plans the investigation, rewrites policy searches, answers and verifies claims. Across three repeats of 31 cases, this route and mini alone each covered all expected facts in 51 of 93 attempts. [Routing measurements and limits](docs/routing.md).
-- **The economics of a cohort is computed and never measured from a guess.** The cost per case that was actually resolved, the money of a review and the loss a wrong decision carries are built in [`ledgerlens/economics/`](ledgerlens/economics/). The module reads the results of the runs that already happened and it never calls a model, every amount is a `Decimal`, and a price that was never verified or a probability that was never calibrated stays unknown and is never a zero ([ADR-086](docs/decisions/ADR-086-the-economics-module-computes-and-never-calls-a-model-and-an-unknown-stays-unknown.md)).
-- **A case that needs a person is a typed task, and the agent never decides it.** The task, the table of its states and the route that takes the decision are built in [`ledgerlens/review/`](ledgerlens/review/), and the page that says what the review is and what it refuses to do is [`docs/review.md`](docs/review.md). The identity of the reviewer is the session of the request and never the content of the case, the history is append only, a decision over a stale revision is a conflict, and a refusal discloses nothing about the task. The queue of the review does not exist yet: what exists is a simulator of it, whose defaults are fictional and whose capacity is never a plan of a team ([ADR-087](docs/decisions/ADR-087-the-review-is-a-typed-task-the-identity-of-the-reviewer-is-the-session-and-the-agent-never-decides.md), [ADR-088](docs/decisions/ADR-088-the-queue-of-the-review-is-a-simulation-with-fictional-defaults-and-its-capacity-is-never-a-plan-of-a-team.md), [`docs/queue.md`](docs/queue.md)).
-
 ## Architecture
+
+| Workflow | What happens | Code and guide |
+| --- | --- | --- |
+| Investigations | The LangChain agent plans the investigation, calls tools and verifies claims before answering. | [Integrator](ledgerlens/agents/integrator.py) · [Tools](docs/tools.md) |
+| Case review | A LangGraph supervisor records a proposal. An independent auditor checks the sources. If a decision is needed, the workflow pauses and resumes from state saved in PostgreSQL. | [Implementation](ledgerlens/multiagent/) · [Multiagent guide](docs/multiagent-investigations.md) |
+| Case simulator | The API applies changes to a private copy. A preview is valid only for the inputs and revision that produced it. | [API](docs/api/sandbox.md) · [Portal](docs/frontend.md) |
+
+The [orchestration experiment](docs/orchestration/comparison.md) compares the classic investigator with a team of specialists. Both variants got 22 of 31 cases right in one run per case. The experiment evaluates an alternative to the classic integrator. LangGraph case review follows its [own workflow](docs/multiagent-investigations.md).
+
+The diagram below covers the classic investigation and standalone question routing.
 
 ```mermaid
 flowchart TB
@@ -140,17 +156,20 @@ Events go into an append-only `events` table, and a projector builds the tables 
 
 ## Quickstart
 
+Use this manual setup for development and testing with the Supabase CLI on port 55522. The [demo launcher](#run-locally) prepares its own database on port 55622.
+
 ### Offline, no keys
 
 Install Python 3.12, uv, Docker and the Supabase CLI. Run these commands from the repository root. [uv](https://docs.astral.sh/uv/) · [Supabase local development](https://supabase.com/docs/guides/local-development).
 
 ```bash
-uv sync --extra dev --extra app --extra api --extra comparison --extra deployment
+uv sync --locked --extra dev --extra app --extra api --extra comparison --extra deployment
 supabase start
 supabase migration up --local
 export LEDGERLENS_OFFLINE=1
 export LEDGERLENS_DATABASE_URL='postgresql://postgres@127.0.0.1:55522/postgres'
 export PGPASSWORD=postgres
+uv run python -m ledgerlens.multiagent.runtime_db
 uv run python -c 'from ledgerlens.eval.dataset import build_sample_ledger; build_sample_ledger("data/ledger.ref.json")'
 uv run python -m scripts.seed_recording_snapshots
 uv run python -m scripts.replay_store sync
@@ -177,63 +196,23 @@ For Docker Compose, prepare the same local Supabase project first. The API and p
 
 To reopen an existing Compose branch database, run `docker compose --profile legacy-sandbox up -d postgres` and set the dedicated URL to that service before starting the API. To copy a previous file-based branch store, stop writers, retain its runtime directory and run `uv run python -m scripts.import_sandbox_branches --source data/runtime/sandbox`. The import checks every branch, event and command receipt before it commits.
 
-### Demo app (Streamlit)
-
-The guided demo opens on a synthetic refund for customer C-0412. Compare the amount paid with the amount refunded, then investigate the payment. **Switch demo account** opens another customer or merchant. Statement entries open with their dates, fees and exchange rates visible. **Ask about this** prepares an editable question about that entry. The tools can read only the selected account’s records.
-
-Enable **Show the agent trace** to inspect tool inputs, citations, claim verification and escalation. The trace is hidden by default. Turning it on shows the expanded details. The scripted cases cover refunds, duplicate charges, disputes, payouts and missing transactions.
-
-```bash
-uv run uvicorn app.server:portal --host 127.0.0.1 --port 8501
-```
-
 ### Streamlit workspace
 
-Open http://localhost:8501. Choose **Use this question**, review the question and press **Send**. Open **Explore data** to check the full sample database. A payment shortcut opens the corresponding account records and events. Open the recorded calculation to inspect the evidence. **Recordings** works without a key. The mode indicator shows whether answers are scripted or use your key. **Use my OpenAI key** opens the settings panel. **Project details** explains how the agent works and shows published scores, evaluation data and proofs. For Case simulator and Live, open a second terminal. Export the same `LEDGERLENS_DATABASE_URL` and `PGPASSWORD` as in the quickstart, then start the API.
+To start the services separately, follow the [API connection guide](docs/frontend.md#connect-the-api). This setup uses ports 8501 and 8010. For local case review use `bash scripts/run_local.sh`.
 
-```bash
-uv run ledgerlens-demo --port 8010
-```
+In **Investigations**, enable **Show the agent trace** to inspect sources and claim checks. The trace is off by default. The [28-second recording](docs/img/ledgerlens_demo.mp4) shows a real-model run in an earlier interface. The [demo guide](docs/demo.md) explains the result.
 
-[Streamlit](docs/frontend.md)
+### Live runs with your own key
 
-### Watch it run
+The key is optional and applies to **Investigations**. **Case review** continues to use scripted cases.
 
-The video below is the demo app running online with a real model, recorded on 2026-11-11: the question, the agent trace drawn live while the agent works, and the answer with the citations of the sources it used.
+1. Select **Use my OpenAI key**. Read the privacy notice, prices and limits before giving consent.
+2. Select **Connect key** and check the connection status. **Send to OpenAI** starts a potentially billable run.
+3. **Switch to demo** keeps the connection available. **Forget key** revokes the session credential.
 
-[Watch the 28-second recording (MP4)](docs/img/ledgerlens_demo.mp4)
+Streamlit forwards the key to the API. The API keeps it in session memory and returns a temporary handle. The key stays out of the database, logs and traces. Reloading starts a new session. Without activity or a heartbeat, the old key expires within five minutes. The maximum lifetime is one hour. Dropping a credential cannot guarantee erasure of every copy in memory.
 
-[docs/demo.md](docs/demo.md) has the recording notes: the mode, what the video shows, the numbers on screen and how it was recorded.
-
-### Use OpenAI in the guided demo
-
-The local launcher and hosted demo start with scripted answers. In **Investigations**, choose **Use my OpenAI key** for a supported case. Review the model prices and limits, confirm consent and select **Connect key**. Only **Send to OpenAI** starts a paid investigation. **Switch to demo** keeps your key available for reuse. **Forget key** removes it from the session. The key stays available on every view while the page is open, and a reload loses it. Case review stays scripted.
-
-For a strictly offline session, run `LEDGERLENS_OFFLINE=1 bash scripts/run_local.sh`. When starting Streamlit and the API separately, set `LEDGERLENS_OFFLINE=0` on both to offer the optional key.
-
-## Live runs with your own key
-
-Live uses the API from the quickstart above. The Streamlit server shares one API session between Case simulator and Live for each visitor.
-
-- Streamlit forwards the key to the API through `POST /v1/credentials`. The vault holds it in process memory: no file, no database, no log, no trace, no URL. The answer carries an opaque handle, the provider and the expiry, and never the key itself;
-- the handle is bound to the session of the visitor. A handle of another session is refused with the same message as a handle that never existed;
-- the credential dies when the visitor forgets it, when the session ends, when its time to live passes, when the vault is full, when the server restarts, or when the provider refuses the key too many times. A credential never outlives the session that holds it;
-- the open page sends a heartbeat every minute through `POST /v1/credentials/heartbeat`. A key that nobody uses and no page keeps alive for five minutes is dropped, so a reload or a closed tab drops the key of the old page within five minutes instead of its time to live of one hour ([ADR-107](docs/decisions/ADR-107-a-reload-of-the-page-drops-the-key-of-the-old-page.md));
-- the visitor chooses no model: the server routes each step to a model of its allowlist of tested models, refuses a route with a model whose price was never verified, and refuses a request that names a model (ADR-109);
-- the run is bounded by the caps the visitor sets: the calls of the model, the calls of the tools, the output tokens, the wall clock and the money. The contract also accepts the optional cap of the input tokens, which is checked on the plan of the run, before the call, because the size of the request is known before the call. The cost report shows the observed cost and the estimated cost apart, and a model whose price was never verified shows no amount at all;
-- forgetting a key takes effect at once, and cancelling a run stops the calls that have not started. A call that was already at the provider is a best effort, and the answer says so.
-
-**The disclosure.** It travels in headers, because the contract of the handle accepts no other field:
-
-| Header | What it says |
-|---|---|
-| `X-LedgerLens-Key-Storage` | the key is not stored: it lives in the memory of the server and the credential is dropped when the session ends |
-| `X-LedgerLens-Billing-Disclosure` | your provider may charge you for the calls of this run |
-| `X-LedgerLens-Key-Erasure` | the memory of the machine cannot be guaranteed to be erased: the server drops the key when the credential ends, but no runtime can promise that no copy of the text of the key survives in the memory of the interpreter or in a swap of the operating system |
-
-**The limitation.** The product never writes the key anywhere and drops it when the credential ends, but nobody can promise that no copy of the text of the key survives in the memory of the interpreter or in a swap of the operating system. The server wipes what it can and says out loud that it cannot promise the rest.
-
-While the product runs offline (`LEDGERLENS_OFFLINE=1`) the live mode is refused with a readable reason, and the replay and the sandbox keep working exactly as before.
+The server routes each task to a model. Cancelling a run prevents future calls. A call already in progress may still incur charges. See [setup and limits](docs/frontend.md#use-your-own-openai-key), [model routing](docs/routing.md) and [credential expiry](docs/decisions/ADR-107-a-reload-of-the-page-drops-the-key-of-the-old-page.md).
 
 ## Results
 
@@ -246,7 +225,7 @@ Online evaluation: 30 cases, three runs of each variant, `gpt-4.1-mini` at tempe
 | C: full agent with verifier | 0.82 [0.79, 0.85] | 0.74 [0.71, 0.76] | 0.73 [0.73, 0.73] | 0.79 [0.77, 0.81] | 9.3 [8, 10] |
 
 - The full agent (C) gets the facts right far more often than the tool-free chain (A) and the ReAct agent (B), and it is the only variant whose answers are grounded in cited evidence.
-- Verification keeps about two thirds of C's answers out of the human review queue. A and B cite no evidence, so every answer goes to review.
+- Out of 30 cases, A sent all 30 to review. B averaged 29 and C averaged 9.3.
 - C's tool trajectory reaches 0.73 with the declared equivalence (reading one record by id with `query_ledger` or `get_ledger_record`), short of the 0.80 target.
 - On its 43-case verification set (`data/eval/verification_set.jsonl`) the verifier gets every verdict right: contradiction recall 1.00, no false positives. That number is the WHOLE verifier over its 43 records, the NLI and the code checks together, and not the NLI accuracy of the calibration, which is measured over 70 NLI cases. The 30 text cases of that set are the tuning set of the sweep of [ADR-007](docs/decisions/ADR-007-nli-verification.md), so this is a measure over the data the thresholds were chosen on, and not a generalization to unseen data: the held out set of the verifier is a different set, declared with the role `held_out` ([ADR-052](docs/decisions/ADR-052-the-manifest-of-the-eval-datasets.md), [ADR-059](docs/decisions/ADR-059-the-held-out-set-is-read-by-two-blind-machines-and-adjudicated.md)).
 - On the same 48 held-out claims, the OpenAI verifier matched the adjudicated label in 43 cases (89.6%) and the DeBERTa baseline in 24 (50.0%). OpenAI incorrectly marked two claims as supported and one as contradicted. These scores measure claim verification. Agent answer quality is evaluated separately. [OpenAI predictions](data/eval/report_openai_verifier.json) · [Baseline results](data/eval/report_heldout.json).
@@ -260,24 +239,20 @@ The full report is in [`data/eval/report_online.md`](data/eval/report_online.md)
 
 ## Tests and gate
 
-`bash scripts/gate.sh` runs `ruff check` and `pytest -q` with `LEDGERLENS_OFFLINE=1`. Prepare the local Supabase database and recordings using the [quickstart](#offline-no-keys). Run the gate in the same shell.
+Prepare the [local development environment](#offline-no-keys) and use a disposable test database. The [CI workflow](.github/workflows/gate.yml) lists the databases and environment variables for the full suite.
 
 ```bash
 bash scripts/gate.sh
+bash scripts/gate_web.sh
 ```
 
-CI prepares its own PostgreSQL test database. The replay checks verify the original recording bytes and the PostgreSQL ledger generation. The tests also cover the SQL guard, the calculator, the tools, the verifier and escalation, both integrators with deterministic scripts, the simulator and the evaluation. [Python CI configuration](.github/workflows/gate.yml) · [Archiving and restoring ledger files](docs/ledger-archives.md).
+The first command runs Ruff, offline tests and checks on published data. The second checks Streamlit rendering, interactions and the artifacts available in the portal.
 
 ## Layout
 
-```text
-ledgerlens/   package: config, schemas, prompts, chains, tools, memory, agents, verify, observability, eval, sim
-app/          Streamlit demo portal (LedgerLens Pay) with the Help assistant
-scripts/      gate, build_index, fetch_public_data, record_fixtures
-data/         policies, fixtures, prebuilt FAISS index, sample, evaluation sets and reports
-tests/        pytest suites mirroring the package
-docs/         architecture, tools, contracts, the roadmap and decisions (ADRs)
-```
+- [Portal](app/) and [Python services](ledgerlens/), including the [review agents](ledgerlens/multiagent/).
+- [Migrations](supabase/migrations/), [data and evaluations](data/) and [published recordings](site/).
+- [Scripts](scripts/), [tests](tests/) and [documentation](docs/README.md).
 
 ## Limitations
 
@@ -287,10 +262,7 @@ docs/         architecture, tools, contracts, the roadmap and decisions (ADRs)
 - The FastEmbed benchmark measures recall on the hard questions with and without query rewriting ([ADR-006](docs/decisions/ADR-006-embeddings-and-index.md)).
 - The NLI model often marks true sentences as not enough evidence, so many real answers still go to human review. Numbers, rates and exchange-rate dates are checked by code.
 - The answer is produced by an AI agent, and a person reviews the cases that need review.
-- The model of each task of a run is chosen by the task, and the claim that this costs less for the same answer is a hypothesis until the paired comparison of the evaluation measures it. The studio of specialist agents is experimental and becomes the default only if that comparison measures a gain ([ADR-P007](docs/design/adrs/ADR-P007-no-multiagent-by-default.md)).
-- The agent only recommends. It does not move money or change records.
-- The live mode never writes the key to a file, a log or a trace and drops it when the credential ends, but no runtime can promise that no copy of the text of the key survives in the memory of the interpreter or in a swap of the operating system.
-- A live run is paid for by the visitor: the provider of the visitor may charge the visitor for the calls of the run.
+- The agent recommends actions. Case review records a decision and the simulator changes only a copy of the data. Neither moves money.
 
 ## License
 

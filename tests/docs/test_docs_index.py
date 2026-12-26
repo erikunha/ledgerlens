@@ -78,6 +78,41 @@ def _title_of(text: str, fallback: str) -> str:
     return fallback
 
 
+def test_reader_task_links_precede_the_catalog(tmp_path):
+    """Readers can choose a task without searching through the full catalog."""
+    root = _copy_of_the_documentation(tmp_path)
+    assert _run(root).returncode == 0
+    index = (root / "docs" / "README.md").read_text(encoding="utf-8")
+    guide, heading, _ = index.partition("\n## Full catalog\n")
+    assert heading
+    for target in (
+        "demo.md",
+        "frontend.md",
+        "multiagent-investigations.md",
+        "proof.md",
+        "evaluation.md",
+        "architecture.md",
+        "decisions/README.md",
+    ):
+        assert f"]({target})" in guide, target
+        assert (root / "docs" / target).is_file()
+
+
+def test_reader_can_expand_the_complete_decision_and_design_sections(tmp_path):
+    """Each long section opens independently and includes its nested folders."""
+    root = _copy_of_the_documentation(tmp_path)
+    assert _run(root).returncode == 0
+    docs = root / "docs"
+    index = (docs / "README.md").read_text(encoding="utf-8")
+    sections = re.findall(r"<details>\n<summary>(.+?)</summary>\n\n(.*?)\n</details>", index, re.DOTALL)
+    for folder in ("decisions", "design"):
+        matches = [body for _, body in sections if f"## docs/{folder}\n" in body]
+        assert len(matches) == 1, folder
+        for path in (docs / folder).rglob("*.md"):
+            relative = path.relative_to(docs).as_posix()
+            assert f"]({relative})" in matches[0], relative
+
+
 def test_every_markdown_file_of_the_documentation_appears_in_the_index():
     """No document of `docs/` is an orphan of the index.
 

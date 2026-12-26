@@ -1,6 +1,10 @@
 # LedgerLens cognitive architecture
 
-This document covers the anatomy of the agent, its type and maturity level, the planning design, the choice between imperative and declarative composition, and the live mode in which the visitor brings a key of their own. The tools are in `docs/tools.md`. The recorded demo of the first public release is in [the demo guide](demo.md), where a reader finds how to install the repository, how to capture the recording, how to publish the artifacts the site reads and how to run the two gates of the repository.
+Open **Investigations** in the [portal](frontend.md). Select **Use this question** and **Send** to ask the classic investigator about the TX-2048 refund. The scripted demo uses a synthetic account and requires no signup or API key. The [tool catalog](tools.md) describes its reads and calculations.
+
+**Case review** opens a separate [LangGraph investigation](multiagent-investigations.md). EC-11 asks about the same refund with the reference rate missing. The supervisor pauses for a decision after an independent audit. The [CLI](multiagent-investigations.md#run-an-investigation) inspects a named thread. The [review task](review.md) and [queue simulator](queue.md) describe separate components.
+
+Sections 1 through 6 cover the classic investigator. Sections 7 and 8 cover [live runs](#7-the-live-mode-bring-your-own-key) and [recordings](#8-the-published-recordings). See the [demo guide](demo.md#run-the-current-demo-locally) for setup.
 
 ## 1. Anatomy of the agent
 
@@ -53,21 +57,23 @@ flowchart TB
   S -->|Classic Streamlit portal| MCHAT["Conversation in session memory"]
   A -->|AgentExecutor chat| H[("ledgerlens_chat in Supabase PostgreSQL")]
   CB["Callbacks: JSON logs"] -.-> A
-  LS["LangSmith: traces and experiments"] -.-> A
+  A -.->|Optional outside the portal| LS["LangSmith traces"]
 ```
 
 ### The demo app
 
-`app/streamlit_app.py` puts the integrator behind a small payments portal. The person signs in as one customer or merchant, reads that account's activity and asks the Help assistant about a line. Two things reach the agent besides the question:
+`app/streamlit_app.py` puts the integrator behind a small payments portal. Choose **Switch demo account** to select a customer or merchant. The assistant receives two inputs alongside the question.
 
-- a context message (`investigate(..., context=...)`), a system message right before the question that names the signed-in account and the line picked; triage still reads only the question;
-- a ledger scoped to the account (`ledgerlens/api/accounts.py`, `scoped_ledger`): a copy that keeps only the account's transactions, refunds, chargebacks, applied FX and, for a merchant, its settlements. The tools and the verifier read that copy, so a query cannot return another customer's rows, whatever SQL the model writes.
+- A system message identifies the selected account and statement entry. Triage reads only the question.
+- `scoped_ledger` in `ledgerlens/api/accounts.py` selects an immutable ledger generation for that account. It contains the account's payments, linked refunds, chargebacks, applied rates, counterparties and merchant settlements where applicable. The tools and verifier use that scope. **Explore data** can separately show the full synthetic database.
+
+For `query_ledger`, the [SQL guard](../ledgerlens/tools/sql_guard.py) checks the generated SELECT against seven payment relations and an allowlist of functions. The [PostgreSQL reader](../ledgerlens/classic_store.py) exposes the scoped rows through temporary views, switches to `ledgerlens_classic_query` and uses a read-only connection. The tool limits the result and applies a timeout.
 
 The statement itself comes from read-only, parameterized queries in the same module (`account_statement`). What the page shows about each turn (lines read, verdict counts) and the offline scripts of the planted questions, including a scripted triage (`offline_triage`), are in `ledgerlens/demo.py`.
 
 **Show the agent trace** is off by default. Turn it on to see the run tree, citations and ledger records for a scripted investigation. The tree appears live in `st.status` while the agent works. It comes from `investigate(..., on_event=...)`: `ledgerlens/observability/trace.py` knows nothing about the screen and emits a `Span` when each run starts and again when it ends (`run_id`, `parent_run_id`, `name`, `run_type`, `start_time`, `end_time`, `latency_ms`, `inputs`, `outputs`, `error`, `metadata` with the model and the tokens). A `BaseCallbackHandler` passed in the config of the triage and agent calls turns LangChain runs into spans; LangGraph's internal runs, tagged `langsmith:hidden`, are left out. The integrator opens spans of its own for what is not a LangChain run: the root `investigate`, the plan's single follow-up (`plan_followup`), verification with one child per claim, escalation and saving the case. Without `on_event` no callback is added and the result is the same; `investigate_with_executor` emits the same tree. Inputs and outputs go through `compact`, which cuts long lists and texts and erases API keys.
 
-Each node shows `run_type · name · latency · tokens`, the generated SQL in view and the span's JSON collapsed; an error shows in red. When the run ends, the block shows a one-line summary. The app keeps the spans with the message, so turning on the trace also reveals evidence for earlier scripted answers. The tools run in the graph executor's threads and Streamlit only draws on the page's thread, so the investigation runs in a thread of its own and the page draws the spans that arrive on a queue. The answer does not stream token by token, because the verifier reads the whole answer and may rewrite it; it appears finished, below the trace. With LangChain tracing on in the process, links to the runs in LangSmith appear under the summary. With the trace off, the app shows a support reply and keeps the evidence with the turn.
+Each node shows `run_type · name · latency · tokens`, the generated SQL in view and the span's JSON collapsed; an error shows in red. When the run ends, the block shows a one-line summary. The app keeps the spans with the message, so turning on the trace also reveals evidence for earlier scripted answers. The tools run in the graph executor's threads and Streamlit only draws on the page's thread, so the investigation runs in a thread of its own and the page draws the spans that arrive on a queue. The answer does not stream token by token, because the verifier reads the whole answer and may rewrite it; it appears finished, below the trace. The portal disables automatic LangSmith tracing for the investigation. [Optional operational tracing](demo.md#choose-your-database-and-tracing) sends duration, success and counts of spans and tools without the SQL, question or answer. With the trace off, the app shows a support reply and keeps the evidence with the turn.
 
 ```mermaid
 flowchart TD
@@ -180,7 +186,7 @@ How the code applies these rules in both integrators (`ledgerlens/agents/integra
 - `needs_clarification` returns the question without calling the agent or the tools, but only on the first message of the conversation. Triage reads only the current question; in a later turn ("and the refund?") it would find the request vague, so there it simply gives no plan and the agent, which sees the history, answers. The question back and the user's reply go into the session history.
 - If triage fails (network, quota, unreadable response), the agent answers without a plan and the failure goes to the log.
 
-Sequence of a full investigation (scenario S01):
+The scripted S01 investigation uses one plan step per tool. It reads the transaction, checks the policy, fetches the reference rate and calculates the difference.
 
 ```mermaid
 sequenceDiagram
@@ -194,22 +200,22 @@ sequenceDiagram
   participant C as Case memory
   A->>S: "Why was the BRL refund for TX-2048 lower?"
   S->>T: current question
-  T-->>G: Triage (refund_discrepancy, TX-2048, 5-step plan)
-  G->>L: recall_cases(M-17)
-  L-->>G: CASE-0001 (markup of about 2.5%)
-  G->>L: query_ledger(TX-2048, its refunds and the plan of the merchant)
-  L-->>G: rows (EUR 100.00, BRL 549.31, rate 5.4931, plan markup)
+  T-->>G: TX-2048 refund, 4 steps
+  G->>L: query_ledger(TX-2048, refunds, plan)
+  L-->>G: EUR 100.00, BRL 549.31, rate 5.4931
   G->>L: search_policies(cross-currency refund)
   L-->>G: policy passages
   G->>L: get_reference_fx(EUR, BRL, 2026-10-20)
   L-->>G: 5.6339 (ECB, date 2026-10-20)
   G->>L: calculate(fx_markup_check, plan markup)
-  L-->>G: gap 17.48 = 3.40 market + 14.08 markup, limit 3.00, within the limit
+  L-->>G: BRL 17.48 = 3.40 market + 14.08 markup
   G-->>V: answer + evidence
   V->>V: NLI on text claims, numbers through calculate, coherence
+  opt Memory on, claims supported
+    V->>C: Attempt to save the case
+  end
   V-->>S: InvestigationResult with verdicts
   S-->>A: answer, tools used, verdicts
-  V->>C: write the case (only if everything is supported)
 ```
 
 ## 4. Memory in brief (CoALA)
@@ -306,13 +312,13 @@ Time and cost were not measured: the model is scripted. The debugging argument (
 
 ## 7. The live mode: bring your own key
 
-The demo runs with no key at all: the model is scripted, the data comes from the sample and the replay works offline. The live mode is the opt-in branch of it, where a visitor runs a real case with a key of their own provider. In this milestone the branch is server side: the facade and the coordinator exist, and the pages that consume them were delivered with them in R3 ([ADR-035](decisions/ADR-035-the-facade-of-the-live-mode.md), superseded by [ADR-066](decisions/ADR-066-the-pages-of-the-live-mode-exist-and-the-readme-was-the-one-that-was-wrong.md)).
+The demo runs with no key at all: the model is scripted, the data comes from the sample and the replay works offline. The live mode is the opt-in branch of it, where a visitor runs a real case with a key of their own provider. In **Investigations**, choose **Use my OpenAI key** for a supported case. **Send to OpenAI** starts a billable request. The [workspace guide](frontend.md#connect-the-api) covers the API setup.
 
 Three things hold that branch together: the lifecycle of the credential, the enforcement of the budget and the ledger of the visitor. The vault holds the secret, the coordinator holds the run, the branch layer holds the ledger, and none of them reads a global setting.
 
 ### 7.1 The routes
 
-The live mode is a facade of its own (`ledgerlens/api/byok.py`, `create_app`), with a router of its own and a session issuer of its own, and it answers eleven routes:
+The live mode is a facade of its own (`ledgerlens/api/byok.py`, `create_app`), with a router of its own and a session issuer of its own, and it exposes twelve routes:
 
 | Route | What it answers |
 |---|---|
@@ -400,13 +406,17 @@ sequenceDiagram
   participant Pr as Provider
   Vi->>Fa: POST /v1/live-runs with the handle and the caps
   Fa->>Co: start(plan)
-  Fa-->>Vi: 201 with run ID and initial status
-  Co->>Bu: reserve_model_call (the calls and the tokens)
-  Co->>Bu: the guard of the money (the worst case of the run)
-  Bu-->>Co: the call is allowed
-  Co->>Pr: the call, with the key of the run
-  Pr-->>Co: the answer and the tokens it counted
-  Co->>Bu: record_model_usage (the observed tokens)
+  par Return the run handle
+    Fa-->>Vi: 201 with run ID and initial status
+  and Execute the run in a worker
+    Co->>Bu: reserve_model_call for calls and tokens
+    Co->>Bu: Check worst-case cost
+    Bu-->>Co: Call allowed
+    Co->>Pr: Call the provider with the run key
+    Pr-->>Co: Answer and token counts
+    Co->>Bu: record_model_usage
+  end
+
   Vi->>Fa: GET run, events or cost
   Fa->>Co: Read the requested run data
   Co-->>Fa: Result, events or cost report
@@ -534,4 +544,4 @@ The capture of the catalogue of a real model is `scripts/capture_live_replay.py`
 - **Credential vault**: the in-process memory that maps a handle to a secret; bounded, expiring, and bound to the session that owns the handle.
 - **Budget of a run**: the caps a run carries: the calls of the models, the calls of the tools, the tokens, the wall clock and the money. A run that would break one of them stops at once and names the cap that stopped it.
 - **Branch of the visitor**: a private copy of a published case, owned by one session, that holds the rows of one account, the counterparties of the transactions of that account and the mutations of that visitor. It is the only truth of the visitor, and the live run reads it and never the ledger of the configuration.
-- **View of the ledger**: the state of one branch materialized in a file the tools of the agent can read, with the branch, the revision and the canonical hash of that state. The file holds the rows of the account of the visitor and the counterparties of the transactions of that account. It lives in the plan of the run and the file goes away when the run ends.
+- **View of the ledger**: the account and counterparty rows for one branch revision. The run holds the revision and state hash. Its reference file contains an opaque identifier for the projection in process memory.

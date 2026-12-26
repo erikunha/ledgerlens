@@ -8,6 +8,8 @@ date: 2026-11-22
 
 Status: accepted. Date: 2026-11-22.
 
+> The file paths and diagrams below describe the Next.js implementation. See [ADR-105](ADR-105-streamlit-frontend.md) and the [workspace guide](../frontend.md) for the current Streamlit portal.
+
 ## Context
 
 The release R1 plays a recorded investigation to any visitor, with no key, no account and no call to a model provider (ADR-040, ADR-042, ADR-043). Two

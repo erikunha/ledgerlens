@@ -1,9 +1,10 @@
 # Conventions of LedgerLens
 
-A LangChain agent that investigates payment complaints. Public repository, read-only for outsiders.
+LedgerLens uses LangChain to investigate payments and LangGraph to coordinate case review.
 
 ## Language
-- Prompts, examples, policy data, interface and docs in English.
+- Write prompts, examples, policy data and primary documentation in English.
+- Keep the English and Brazilian Portuguese interface labels and READMEs in sync. Translated guides live in `docs/pt-BR/`.
 - Code identifiers (modules, functions, variables) in English.
 - No em dash (U+2014) and no en dash (U+2013) in any text.
 
@@ -19,7 +20,8 @@ A LangChain agent that investigates payment complaints. Public repository, read-
 - Verify its effect in this project. For model changes, compare complete answers and factual precision on the same cases across versions.
 
 ## Documentation
-- The documentation lives in `docs/`. Links in Markdown (`[text](path.md)`), never wikilinks.
+- The documentation lives in `docs/`. Links in Markdown (`[workspace](docs/frontend.md)`), never wikilinks.
+- Rebuild the indexes with `python scripts/build_docs_index.py` after editing guides or decisions.
 - Diagrams in Mermaid whenever a flow, a sequence or a relation is clearer drawn.
 - Every decision that restricts future work becomes an ADR in `docs/decisions/`.
 - The design package that drives the work is versioned in `docs/design/`, imported by `scripts/import_v3_pack.py`.
@@ -34,5 +36,5 @@ The Python gate (`scripts/gate.sh`) is the one that runs everywhere, including i
 (`.github/workflows/gate.yml`). The Streamlit gate runs in a separate job in the same workflow.
 
 ## Secrets
-- Keys only in `.env` (out of git). `.env.example` lists the names without values.
-- Everything runs without a key with `LEDGERLENS_OFFLINE=1`.
+- Keep keys out of version control. Use local environment files or deployment secrets. See `.env.example`.
+- Use `LEDGERLENS_OFFLINE=1` for scripted investigations without a model key. Database features still require PostgreSQL.

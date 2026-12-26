@@ -1,23 +1,8 @@
 # Production readiness, 2027 and onwards
 
-This document is the public face of an audit of the LedgerLens, carried out on 22 November 2026 against the branch
-`feature/v3`. It is not a review of the architecture and not a plan. It is the answer to one question, and the answer
-has a shape: a production system is only as strong as its weakest claim.
+This audit covers the `feature/v3` snapshot from 22 November 2026. Paths, line numbers, diagrams and gaps refer to that revision.
 
-The question is not which architecture. The question is what this repository has to be, and what it has to prove, for
-a reader in 2027 to believe that the number it publishes is a fact about a payment investigation and not a story.
-
-Every statement below names the file and the line it comes from, or the url and the day it was read. Where a number
-appears, it appears with the set it was measured over and the role that set carries, because a number without its
-denominator is a claim about nothing in particular. Where the audit did not look, this document says so, in
-[What was not checked](#what-was-not-checked).
-
-This is the second edition. The first edition was the synthesis of four auditors who read one component each, the
-eight components of the system. Since then the programme of readiness read four more things, which are not components
-but obligations: the law that applies to the product, the envelope the service runs inside, the interior of the model
-that answers, and the truth of the rules and of the money. Nine auditors in three waves produced the findings, and the
-programme produced eight decision records and two specifications that carry the work. This edition says what the
-programme found, and what it did about it.
+For the current system, see the [Streamlit portal](frontend.md), [case review](multiagent-investigations.md), [demo](demo.md) and [evaluation guide](evaluation.md).
 
 ## The eight components and the way they hold each other up
 
@@ -690,7 +675,7 @@ flowchart LR
   SURF --> RUN["A live run"] --> MEM["The trace in the memory<br/>of the process"]
   MEM -.->|"missing today"| FILE["A trace that outlives<br/>the process"]
   BUNDLE["The published bundle"] --> KEEP["A record that survives"]
-  RUN --> FLAG["The flag of the human review"] --> PERS["A person"]
+  RUN --> FLAG["Flag for human review"] --> PERS["Recommendation to a reviewer"]
   PERS -.->|"missing today"| OVER["An overseer assigned<br/>before the run"]
   INC["An incident"] -.->|"missing today"| PATH["A severity, an owner<br/>and a clock"]
   style FILE stroke-dasharray: 5 5

@@ -6,19 +6,9 @@ O roadmap organiza o trabalho em releases verificáveis, conforme o
 [ADR-011](../decisions/ADR-011-v3-roadmap-in-verifiable-slices.md). O pacote público de design está em
 [`docs/design/ORIGEM.md`](../design/ORIGEM.md).
 
-## A decisão
+## Objetivo
 
-O LedgerLens é um **laboratório público de engenharia de IA aplicada** que usa operações de pagamento como um domínio
-rico em restrições. Não é uma fintech, não é um produto bancário, não é um SaaS e nunca vai movimentar dinheiro real.
-Quem visita o repositório ou o site encontra uma máquina de engenharia que pode ser inspecionada, não uma promessa.
-
-Três resultados a otimizar, nesta ordem:
-
-1. **Engenharia**: profundidade real em frontend, Python, agentes, ferramentas, dados, segurança, testes, evals,
-   observabilidade e custo.
-2. **Demonstração**: qualquer pessoa pode experimentar sem chave e sem login, e entender o resultado com evidência.
-3. **Carreira**: material verificável para mostrar a engenheiros, entrevistadores, gestores e fundadores. Sem promessa
-   de retorno financeiro.
+Uma pessoa pode investigar um pagamento simulado sem criar conta ou informar uma chave. O portal mostra os registros, os cálculos e as políticas usados na resposta. Quem quiser conferir o resultado pode reproduzir o caso e comparar as evidências.
 
 ## As linhas vermelhas
 
@@ -61,19 +51,15 @@ O `TraceEvent` público é o contrato de `contracts/schemas/trace-event.schema.j
 
 | ID | Tarefa | Evidência | Estado |
 |---|---|---|---|
-| LL-V3-R1-01 | Shell Next.js e tokens de design responsivos | [`docs/decisions/ADR-105-streamlit-frontend.md`](../decisions/ADR-105-streamlit-frontend.md) e [`docs/frontend.md`](../frontend.md) | feito |
+| LL-V3-R1-01 | Portal responsivo em Streamlit | [`docs/decisions/ADR-105-streamlit-frontend.md`](../decisions/ADR-105-streamlit-frontend.md) e [`docs/frontend.md`](../frontend.md) | feito |
 | LL-V3-R1-02 | Galeria de cenários sem autenticação, com procedência | [`app/artifact_views.py`](../../app/artifact_views.py) e [`tests/app/test_artifact_views.py`](../../tests/app/test_artifact_views.py) | feito |
 | LL-V3-R1-03 | Renderizar o trace gravado, passo a passo | [`app/artifact_views.py`](../../app/artifact_views.py) e [`tests/replay/test_bundle.py`](../../tests/replay/test_bundle.py) | feito |
 | LL-V3-R1-04 | Explorador de registros de pagamento | [`app/data_explorer.py`](../../app/data_explorer.py) e [`tests/app/test_data_explorer.py`](../../tests/app/test_data_explorer.py) | feito |
 | LL-V3-R1-05 | Inspetor vinculado de afirmação, veredito e evidência | [`ledgerlens/api/evidence.py`](../../ledgerlens/api/evidence.py) e [`tests/api/test_evidence_api.py`](../../tests/api/test_evidence_api.py) | feito |
 | LL-V3-R1-06 | Explorador de arquitetura com âncoras na fonte | [`app/project_view.py`](../../app/project_view.py) e [`tests/app/test_project_view.py`](../../tests/app/test_project_view.py) | feito |
-| LL-V3-R1-07 | Testes automatizados de acessibilidade e mobile | [`docs/decisions/ADR-051-the-structural-baseline-and-the-paint-of-the-replay.md`](../decisions/ADR-051-the-structural-baseline-and-the-paint-of-the-replay.md) e [`tests/app/test_composer_layout.py`](../../tests/app/test_composer_layout.py) | feito |
+| LL-V3-R1-07 | Testes de layout e interação no portal | [`docs/decisions/ADR-051-the-structural-baseline-and-the-paint-of-the-replay.md`](../decisions/ADR-051-the-structural-baseline-and-the-paint-of-the-replay.md) e [`tests/app/test_composer_layout.py`](../../tests/app/test_composer_layout.py) | feito |
 
-O R1 registra a entrega original. O frontend atual usa Streamlit, conforme o
-[ADR-105](../decisions/ADR-105-streamlit-frontend.md).
-
-O frontend consome esquemas de API versionados e nunca reimplementa uma regra de domínio. O Python continua sendo a
-autoridade.
+O [portal em Streamlit](../frontend.md) usa os serviços Python para consultar os registros e as gravações. O simulador e a conexão opcional com a OpenAI usam a API. Veja o [ADR-105](../decisions/ADR-105-streamlit-frontend.md).
 
 ## R2: o sandbox
 

@@ -94,7 +94,7 @@ things and so says nothing, and the label of both cases is `not_enough_evidence`
 
 The number over the set, and what it may claim, are in
 [`data/eval/report_heldout.md`](../report_heldout.md) and in
-[`docs/verification_sets.md`](../../docs/verification_sets.md).
+[`docs/verification_sets.md`](../../../docs/verification_sets.md).
 
 ## What the set does not hold
 
