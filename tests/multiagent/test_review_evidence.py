@@ -82,7 +82,9 @@ def test_comparison_preserves_other_audit_issues(profile, monkeypatch, language)
     monkeypatch.setattr(panel, "language", lambda: language)
     output = []
     monkeypatch.setattr(panel.st, "html", output.append)
-    facts = review_facts(profile, "EC-11", [TRANSACTION, DIFFERENCE, UNAVAILABLE], language=language)
+    # The unavailable quote has its own record. The other transaction does not exist.
+    refs = [TRANSACTION, DIFFERENCE, UNAVAILABLE, "api:transaction:TX-0000"]
+    facts = review_facts(profile, "EC-11", refs, language=language)
     view = {
         "revision": 1,
         "status": Notice.WAITING,
@@ -91,9 +93,10 @@ def test_comparison_preserves_other_audit_issues(profile, monkeypatch, language)
     }
     panel._review_content(view, [], facts)
     rendered = " ".join(output)
-    assert labels["missing_title"] in rendered
-    assert labels["reasons"][Reason.NUMBER] in rendered
-    assert labels["reasons"][Reason.MISSING] not in rendered
+    assert rendered.count(labels["missing_title"]) == 1
+    assert rendered.count(labels["missing_body"].format(date=facts["refunded_on"])) == 1
+    assert rendered.count(labels["reasons"][Reason.NUMBER]) == 1
+    assert rendered.count(labels["reasons"][Reason.MISSING]) == 1
 
     output.clear()
     view.update(status=WITH_PENDING, pending=[Reason.REJECTED])

@@ -18,7 +18,9 @@ CATALOGS = {
 _OUTCOME_LABELS = {
     PT: {
         "published": "Resposta publicada",
-        "published_info": "Somente o conteúdo validado pelas fontes foi publicado.",
+        "published_info": (
+            "Só os achados verificados são publicados. O registro original da investigação está em português."
+        ),
         "left_pending": "Ficou pendente",
         "rejected_none": "Parecer rejeitado. Nenhuma resposta foi publicada.",
         "reaudit": "Resultado da nova auditoria",
@@ -26,7 +28,7 @@ _OUTCOME_LABELS = {
     },
     EN: {
         "published": "Published response",
-        "published_info": "Only content verified against the sources was published.",
+        "published_info": "Only verified findings are published. The original investigation record is in Portuguese.",
         "left_pending": "Left open",
         "rejected_none": "Findings rejected. No response was published.",
         "reaudit": "Result of the new audit",
@@ -282,9 +284,12 @@ def published(answer, refs, *, labels=LABELS):
     return neutral(labels["published"], labels["published_info"], record=record)
 
 
-def left_open(pending, *, labels=LABELS):
-    reasons = " ".join(labels["reasons"].get(code, code) for code in pending)
-    return neutral(labels["left_pending"], reasons)
+def left_open(pending, *, labels=LABELS, missing_date=None):
+    reasons = []
+    if missing_date:
+        reasons.append(labels["missing_body"].format(date=missing_date))
+    reasons.extend(labels["reasons"].get(code, code) for code in dict.fromkeys(pending))
+    return neutral(labels["left_pending"], " ".join(reasons))
 
 
 def comparison(facts, *, labels=LABELS, notes=True):

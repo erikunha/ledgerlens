@@ -32,6 +32,45 @@ def test_featured_refund_opens_an_editable_draft_and_matching_recorded_proof(mon
     assert not page.exception
 
 
+@pytest.mark.parametrize("lang", ["en", "pt-BR"])
+def test_missing_payment_hides_unrelated_case_links(monkeypatch, lang):
+    monkeypatch.setenv("LEDGERLENS_OFFLINE", "1")
+    page = AppTest.from_file(str(APP), default_timeout=30)
+    page.query_params["lang"] = lang
+    page.run()
+    assert page.selectbox(key="account").value == "C-0412"
+    assert page.button(key="recording-link")
+    assert page.button(key="sandbox-link")
+    next(button for button in page.button if "TX-9999" in button.label).click().run()
+    page.button(key="send").click().run()
+    assert not page.exception
+    assert "TX-9999" in page.chat_message[-1].markdown[0].value
+    assert {"recording-link", "sandbox-link"}.isdisjoint(button.key for button in page.button)
+
+
+@pytest.mark.parametrize("lang", ["en", "pt-BR"])
+@pytest.mark.parametrize("destination", ["recording-link", "sandbox-link"])
+def test_case_links_open_the_selected_scenario(monkeypatch, lang, destination):
+    monkeypatch.setenv("LEDGERLENS_OFFLINE", "1")
+    page = AppTest.from_file(str(APP), default_timeout=30)
+    page.query_params["lang"] = lang
+    page.run()
+    page.button(key="featured").click().run()
+    page.button(key="send").click().run()
+    assert page.button(key="recording-link")
+    assert page.button(key="sandbox-link")
+    page.button(key="sandbox-link").click().run()
+    assert page.selectbox(key="sandbox_case").value == "S01"
+    page.button(key="nav-investigations").click().run()
+    page.selectbox(key="account").set_value("M-05").run()
+    next(button for button in page.button if "TX-2030" in button.label).click().run()
+    page.button(key="send").click().run()
+    page.button(key=destination).click().run()
+    assert not page.exception
+    selector = "recording_scenario" if destination == "recording-link" else "sandbox_case"
+    assert page.selectbox(key=selector).value == "S07"
+
+
 def test_dispute_links_to_a_recording_without_promising_a_calculation(monkeypatch):
     monkeypatch.setenv("LEDGERLENS_OFFLINE", "1")
     page = AppTest.from_file(str(APP), default_timeout=30).run()
@@ -114,6 +153,9 @@ def test_paid_turns_keep_edited_questions_answers_and_account(monkeypatch):
     page.run()
     assert [turn["live_result"]["answer"] for turn in page.session_state["turns"]] == ["First answer", "Second answer"]
     assert not page.exception
+    page.button(key="recording-link").click().run()
+    assert page.selectbox(key="recording_scenario").value == "S01"
+    page.button(key="nav-investigations").click().run()
     page.selectbox(key="account").set_value("M-09").run()
     assert page.session_state["turns"] == []
     assert not any("First answer" in item.value or "Second answer" in item.value for item in page.markdown)

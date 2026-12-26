@@ -1023,7 +1023,7 @@ def render_payments() -> None:
             )
             st.button(action, key="use-openai", on_click=request_openai)
             configure = st.session_state.pop("configure_requested", False)
-    ready = render_live_settings(configure=configure, active=paid)
+    ready = render_live_settings(configure=configure, active=paid, renew=False)
     if paid and not st.session_state.get("credential"):
         st.session_state["requested_answer_mode"] = SCRIPTED_MODE
         st.rerun()
@@ -1052,7 +1052,16 @@ def render_payments() -> None:
     featured = questions[0] if questions else None
     planted = [item for item in demo.planted(manifest) if account.id in demo.accounts_of(manifest, item.scenario)]
     featured_case = next((item for item in planted if item.lines and item.for_account(account.id) == featured), None)
-    case = demo.scenario_of(manifest, featured_case.scenario) if featured_case else None
+    linked_case = featured_case
+    if last:
+        # Paid turns record the actual snapshot. A free question can mention the same payment for another reason.
+        scenario = last.get("scenario")
+        if scenario:
+            matches = [item for item in planted if item.scenario == scenario]
+        else:
+            matches = [item for item in planted if item.for_account(account.id) == last["question"]]
+        linked_case = matches[0] if len(matches) == 1 else None
+    case = demo.scenario_of(manifest, linked_case.scenario) if linked_case else None
     truth = case["truth"] if case else {}
     account_card(account, lines)
     investigation = st.container(key="help")

@@ -972,8 +972,10 @@ def render_live_status():
         return None
 
 
-def render_live_settings(*, configure: bool = False, active: bool = True) -> bool:
-    """Collect the visitor's limits and consent, then enable the shared investigation composer."""
+def render_live_settings(*, configure: bool = False, active: bool = True, renew: bool = True) -> bool:
+    """Collect limits and consent. The portal already renews the key for every view."""
+    if renew and st.session_state.get("credential"):
+        _keep_key_alive()
     try:
         return _live_settings(configure, active)
     except InvestigationAPIError as exc:
@@ -998,8 +1000,6 @@ def _keep_key_alive():
 
 
 def _live_settings(configure, active):
-    if st.session_state.get("credential"):
-        _keep_key_alive()
     requested = st.session_state.pop("open_live_settings", False) or configure
     if not active and not requested and not st.session_state.get("live_drawer"):
         return False
@@ -1164,16 +1164,22 @@ def _configure_key():
     st.write(
         tr(
             "OpenAI may bill your account. An estimated cap depends on verified pricing. "
-            "The investigation API keeps the key in memory while the Investigations page is open. "
-            "Reloading the page, closing it or staying away from Investigations drops the key "
-            f"within {DEFAULT_IDLE_SECONDS // 60} minutes. "
+            "The investigation API keeps the key in memory. Your key stays available across "
+            "all views, including demo mode, until you select Forget key or the key expires. "
+            "Closing or reloading the page stops signals from this tab. Reloading starts a session without the key. "
+            f"The API drops the key within {DEFAULT_IDLE_SECONDS // 60} minutes of the last use or signal "
+            "from this tab, "
+            "sooner if the key or session expires. "
             "Forgetting the key or letting it expire prevents new runs. "
             "An active run can still use its copy until it finishes or you cancel it. "
             "OpenAI may charge for a request already in progress. Memory erasure cannot be guaranteed.",
             "A OpenAI pode cobrar na sua conta. O limite estimado depende de preços verificados. "
-            "A API de investigação mantém a chave em memória enquanto a página de Investigações está aberta. "
-            "Recarregar ou fechar a página, ou sair de Investigações, remove a chave "
-            f"em até {DEFAULT_IDLE_SECONDS // 60} minutos. "
+            "A API de investigação mantém a chave em memória. A chave fica disponível em "
+            "todas as telas, inclusive no modo de demonstração, até você selecionar Esquecer chave ou a chave expirar. "
+            "Fechar ou recarregar a página interrompe os sinais de atividade desta aba. "
+            "Ao recarregar, você inicia uma sessão sem a chave. "
+            f"A API remove a chave em até {DEFAULT_IDLE_SECONDS // 60} minutos após o último uso ou sinal de atividade "
+            "desta aba, ou antes disso se a chave ou a sessão expirar. "
             "Esquecer a chave ou deixá-la expirar impede novas execuções. "
             "Uma execução ativa pode continuar usando sua cópia até terminar ou ser cancelada. "
             "A OpenAI pode cobrar por uma solicitação em andamento. Não há garantia de apagamento da memória.",
@@ -1202,8 +1208,10 @@ def _configure_key():
         with entry.container():
             consent = st.checkbox(
                 tr(
-                    "I agree to send my key to the investigation API and pay OpenAI for this run.",
-                    "Concordo em enviar minha chave à API de investigação e pagar à OpenAI por esta execução.",
+                    "I agree to send my key to the investigation API and pay for each investigation I send to OpenAI "
+                    "with this key.",
+                    "Concordo em enviar minha chave à API de investigação e pagar por cada investigação que eu enviar "
+                    "à OpenAI com essa chave.",
                 ),
                 key="live_consent",
             )
