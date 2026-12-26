@@ -541,6 +541,20 @@ def test_panel_edit_requires_confirmation_and_reaudits(pg_store, panel, locale):
     assert {"approve", "reject", "edit"}.issubset(button.key for button in page.button)
 
 
+def test_new_investigation_reveals_the_top_once_after_approval(pg_store, panel):
+    _, page, _ = _pending_review(pg_store, panel)
+    page.button(key="approve").click().run()
+    page.button(key="confirm_approve").click().run()
+    assert not any("scrollTo(" in item.proto.body for item in page.get("html"))
+    page.button(key="new_review").click().run()
+    assert not page.exception and page.button(key="approve")
+    assert sum("scrollTo(" in item.proto.body for item in page.get("html")) == 1
+    page.button(key="refresh").click().run()
+    assert not any("scrollTo(" in item.proto.body for item in page.get("html"))
+    page.run()
+    assert not any("scrollTo(" in item.proto.body for item in page.get("html"))
+
+
 def test_panel_automatic_case_completion_offers_new_review(pg_store, panel):
     service = InvestigationService(pg_store, partial(open_workbench, load_profile()))
     page = panel(caso=SAME_ACCOUNT_CASE, thread=THREAD)
@@ -926,10 +940,13 @@ def test_review_trace_follows_actions_only(local_review, monkeypatch, public):
     monkeypatch.setattr(InvestigationService, "review_context", lambda *args: None)
     monkeypatch.setattr(InvestigationService, "start", start)
     monkeypatch.setattr(InvestigationService, "review", reject)
-    page = AppTest.from_string(f"""
+    page = AppTest.from_string(
+        f"""
 from app.case_review import render_review
 render_review(public={public})
-""", default_timeout=30)
+""",
+        default_timeout=30,
+    )
     page.run()
     assert not page.exception and len(reports) == int(public)
     page.button(key="retry").click().run()
@@ -943,5 +960,86 @@ render_review(public={public})
     assert len(reports) == 3 * int(public)
     if public:
         assert [(r["succeeded"], r["event_count"], r["waiting_for_review"]) for r in reports] == [
-            (False, 0, False), (True, 1, True), (True, 0, False)
+            (False, 0, False),
+            (True, 1, True),
+            (True, 0, False),
         ]
+
+
+@pytest.mark.parametrize("locale", ["en", "pt-BR"])
+def test_published_citations_keep_the_numbers_seen_before_approval(monkeypatch, locale):
+    from app import case_review as panel
+
+    labels = CATALOGS[locale]
+    monkeypatch.setattr(panel, "language", lambda: locale)
+    blocks = []
+    monkeypatch.setattr(panel.st, "html", blocks.append)
+    refs = ["api:transaction:TX-2048", "calc:payment_refund_difference:TX-2048", "fx:unavailable:EUR:BRL:2026-10-20"]
+    answer = f"Reembolso. [{refs[0]}]\nDiferença. [{refs[1]}]\nCotação. [{refs[2]}]"
+    before = panel.review_record(answer, refs, labels=labels)
+    view = {
+        "status": WITH_PENDING,
+        "revision": 1,
+        "pending": [Reason.SOURCE_GAP],
+        "result": {"answer": answer, "evidence": [{"id": ref} for ref in reversed(refs)]},
+    }
+    for _ in range(2):
+        blocks.clear()
+        panel._review_content(view, [{"revision": 1, "event": Notice.REVIEWED}], None)
+        published = next(body for body in blocks if labels["published"] in body)
+        assert before in published
+        assert panel._references(view) == refs
+        if locale == "en":
+            assert 'lang="pt-BR"' in published
+
+
+@pytest.mark.parametrize("locale", ["en", "pt-BR"])
+def test_review_combines_the_missing_rate_and_its_consequence(monkeypatch, locale):
+    from app import case_review as panel
+
+    labels = CATALOGS[locale]
+    monkeypatch.setattr(panel, "language", lambda: locale)
+    blocks = []
+    monkeypatch.setattr(panel.st, "html", blocks.append)
+    refs = ["api:transaction:TX-2048", "calc:payment_refund_difference:TX-2048", "fx:unavailable:EUR:BRL:2026-10-20"]
+    facts = panel.review_facts(load_profile(), PENDING_CASE, refs, language=locale)
+    view = {"revision": 1, "status": Notice.WAITING, "interrupt_id": "i", "pending": [Reason.SOURCE_GAP, Reason.INTENT]}
+    panel._review_content(view, [], facts)
+    alerts = [body for body in blocks if 'class="ll-note ' in body]
+    assert len(alerts) == 1
+    assert labels["missing_body"].format(date=facts["refunded_on"]) in alerts[0]
+    view.update(status=WITH_PENDING, pending=[Reason.REJECTED])
+    blocks.clear()
+    panel._review_content(view, [], facts)
+    assert len(blocks) == 1
+    assert labels["rejected_none"] in blocks[0]
+
+
+@pytest.mark.parametrize("facts", [None, {}])
+def test_refund_preview_returns_false_without_facts(facts):
+    from app.case_review import _refund_preview
+
+    view = {"revision": 1, "pending": [Reason.SOURCE_GAP]}
+    assert _refund_preview(view, facts) is False
+
+
+@pytest.mark.parametrize("locale", ["en", "pt-BR"])
+def test_confirmation_shows_the_verified_refund_and_what_remains_open(monkeypatch, locale):
+    from app import case_review as panel
+
+    labels = CATALOGS[locale]
+    monkeypatch.setattr(panel, "language", lambda: locale)
+    refs = ["api:transaction:TX-2048", "calc:payment_refund_difference:TX-2048", "fx:unavailable:EUR:BRL:2026-10-20"]
+    facts = panel.review_facts(load_profile(), PENDING_CASE, refs, language=locale)
+    view = {"run_id": THREAD, "revision": 1, "interrupt_id": "i", "pending": [Reason.SOURCE_GAP, Reason.INTENT]}
+    monkeypatch.setattr(panel.st, "session_state", {panel.PICK: (panel._identity(view), panel.APPROVE)})
+    blocks = []
+    monkeypatch.setattr(panel.st, "html", blocks.append)
+    panel._decision(view, facts=facts)
+    confirmation = " ".join(blocks)
+    assert labels["summary"].format(**facts) in confirmation
+    assert labels["missing_body"].format(date=facts["refunded_on"]) in confirmation
+    view["pending"].append(Reason.NUMBER)
+    blocks.clear()
+    panel._decision(view, facts=facts)
+    assert facts["gap"] not in " ".join(blocks)

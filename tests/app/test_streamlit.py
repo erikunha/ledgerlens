@@ -643,7 +643,10 @@ def test_offline_an_id_on_no_statement_is_answered_as_absent_with_a_scripted_tri
     send(app, draft(app))
     assert not app.exception
     assert "TX-9999" in answer_of(app)
-    assert "was not found and does not exist in the ledger" in answer_of(app)
+    assert "was not found and does not exist in the ledger" in trace_json(app)
+    assert "was not found in the available data" in answer_of(app)
+    assert "Ledger records read" not in page_text(app)
+    assert "Not on this account" not in page_text(app)
     assert '"intent": "status_lookup"' in trace_json(app)  # offline, triage is scripted too
 
 
@@ -667,3 +670,95 @@ def test_a_review_reason_is_shown_once(
     assert not [c.value for c in app.caption if missing in c.value]
     escalation = next(s for s in app.session_state["turns"][0]["trace"] if s.name == "escalation")
     assert escalation.outputs["reasons"] == [missing] and '"requires_human_review": true' in trace_json(app)
+
+
+def test_repeating_a_script_keeps_the_citations_and_verdicts_aligned():
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["observer"] = True
+    app.run()
+    app.button(key="featured").click().run()
+    send(app, draft(app))
+    send(app, QUESTION)
+    assert not app.exception
+    first, repeated = [turn["result"] for turn in app.session_state["turns"]]
+    assert first.answer == repeated.answer
+    for result in (first, repeated):
+        assert {e.id for e in result.evidence} >= {"sql:1", "calc:1"}
+        assert [v.label for v in result.verdicts] == ["supported"] * 6
+        assert not result.requires_human_review
+
+
+def test_missing_and_unavailable_ids_do_not_disclose_other_accounts():
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.session_state["observer"] = True
+    app.run()
+    sign_in(app, "C-0733")
+    send(app, "What is the status of TX-9999?")
+    assert "TX-9999 was not found in the available data" in answer_of(app)
+    assert "Ledger records read" not in page_text(app)
+    assert "Not on this account" not in page_text(app)
+    send(app, QUESTION)
+    assert S01["truth"]["refund_brl"] not in answer_of(app, 3)
+    assert "Not on this account" not in page_text(app)
+
+
+def test_each_script_starts_with_a_fresh_calculator(monkeypatch, tmp_path):
+    from app import streamlit_app
+
+    monkeypatch.setattr(streamlit_app, "account_ledger", lambda _: tmp_path / "sample.ref.json")
+    app = AppTest.from_string("""
+import streamlit as st
+from app.streamlit_app import ask_agent
+from ledgerlens import demo
+question = demo.account_questions("C-0412", demo.load_manifest())[0]
+agent = ask_agent(question, "C-0412")
+tool = next(t for t in agent.tools if t.name == "calculate")
+messages, _ = demo.offline_script(question, demo.load_manifest())
+args = next(c["args"] for m in messages for c in m.tool_calls if c["name"] == "calculate")
+st.write(tool.invoke(args)["evidence_ids"][0])
+if "previous" in st.session_state:
+    st.write(str(agent.graph.checkpointer is st.session_state["previous"]))
+st.session_state["previous"] = agent.graph.checkpointer
+""")
+    app.run()
+    assert app.markdown[0].value == "calc:1"
+    app.run()
+    assert app.markdown[0].value == "calc:1"
+
+    assert app.markdown[1].value == "True"
+
+
+def test_other_accounts_cannot_replay_a_known_script(monkeypatch, tmp_path):
+    from app import streamlit_app
+
+    monkeypatch.setattr(streamlit_app, "account_ledger", lambda _: tmp_path / "sample.ref.json")
+    app = AppTest.from_string("""
+import streamlit as st
+from app.streamlit_app import ask_agent
+from ledgerlens import demo
+question = demo.account_questions("C-0412", demo.load_manifest())[0]
+ask_agent(question, "C-0733")
+model = st.session_state["agents"]["C-0733"]["model"]
+st.write(model.script[0].content)
+""").run()
+    assert app.markdown[0].value == streamlit_app.OFFLINE_REFUSAL
+
+
+@pytest.mark.parametrize(("case_id", "account"), [("S01", "C-0412"), ("S13", "C-0951")])
+def test_alternate_scripted_questions_follow_scenario_ownership(case_id, account):
+    from app.streamlit_app import OFFLINE_REFUSAL, prepare_offline_turn
+    from ledgerlens import demo
+    from ledgerlens.offline import ScriptedChatModel
+
+    manifest = demo.load_manifest()
+    question = demo.scenario_of(manifest, case_id)["questions"][1]
+    for owner in (account, "C-0733"):
+        session = {name: ScriptedChatModel(script=[]) for name in ("triage_model", "model", "query_model")}
+        prepare_offline_turn(session, question, owner)
+        if owner == account:
+            messages, sql = demo.offline_script(question, manifest)
+            assert session["model"].script[-1].content == messages[-1].content
+            assert session["query_model"].script == sql
+        else:
+            assert session["model"].script[0].content == OFFLINE_REFUSAL
+            assert not session["query_model"].script

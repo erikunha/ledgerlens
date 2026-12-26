@@ -42,7 +42,8 @@ from ledgerlens.tools.sql import major_amount
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCENARIOS_PATH = PROJECT_ROOT / "data" / "scenarios.json"
 LEDGER_ID = re.compile(r"\b(?:(?:TX|R|CB|ST|FX)-\d{4}|M-\d{2}|C-\d{4})\b")
-LEDGER_SOURCES = ("sql", "ledger_api")  # the evidence that comes from ledger rows
+SQL_SOURCE = "sql"
+LEDGER_SOURCES = (SQL_SOURCE, "ledger_api")  # the evidence that comes from ledger rows
 FX_SQL = (
     "SELECT f.kind, f.applied_rate, f.applied_at, m.id AS merchant_id, m.name AS merchant_name, m.fx_plan "
     "FROM fx_applied f JOIN transactions t ON t.id = f.transaction_id JOIN merchants m ON m.id = t.merchant_id "
@@ -251,9 +252,7 @@ def _s03(truth: dict[str, Any]) -> tuple[list[AIMessage], list[str]]:
 def _s04(truth: dict[str, Any]) -> tuple[list[AIMessage], list[str]]:
     sql = "SELECT id, status FROM transactions WHERE id = 'TX-9999'"
     calls = [tool_call_message("query_ledger", {"question": "the status of TX-9999"})]
-    # The wording is the one the product uses for a record that is not in the ledger, and it repeats what the
-    # query found. A sentence that names the record without saying that the query found nothing is a sentence the
-    # verifier has no evidence for, and the case the dataset says needs no person becomes an escalation.
+    # The verifier matches the zero-row evidence. The portal displays the scope of that search.
     answer = (
         "The record TX-9999 was not found and does not exist in the ledger. [sql:1] "
         "Could you check the id on the receipt, or tell me the date and amount of the payment?"
@@ -478,6 +477,14 @@ def _scenario_for(question: str, manifest: dict[str, Any], scenario_id: str | No
     return None
 
 
+def question_available(question: str, account_id: str, manifest: dict[str, Any]) -> bool:
+    """Check the scenario behind any supported wording, including the shared missing-ID example."""
+    if question == UNKNOWN_ID_QUESTION:
+        return True
+    scenario = _scenario_for(question, manifest, None)
+    return scenario is not None and account_id in accounts_of(manifest, scenario["id"])
+
+
 def offline_script(
     question: str, manifest: dict[str, Any], scenario_id: str | None = None
 ) -> tuple[list[AIMessage], list[str]] | None:
@@ -589,9 +596,18 @@ def ids_read(result: InvestigationResult) -> set[str]:
     selected them). Policy passages and FX rates do not count: they are not ledger rows."""
     found: set[str] = set()
     for evidence in result.evidence:
-        if evidence.source_type in LEDGER_SOURCES:
-            found.update(ledger_ids(evidence.content))
-            found.update(ledger_ids(evidence.ref))
+        if evidence.source_type not in LEDGER_SOURCES:
+            continue
+        if evidence.source_type == SQL_SOURCE:
+            try:
+                payload = json.loads(evidence.content)
+            except ValueError:
+                continue
+            # A query can mention an ID that never appeared in a returned row.
+            if not isinstance(payload, dict) or not payload.get("rows"):
+                continue
+        found.update(ledger_ids(evidence.content))
+        found.update(ledger_ids(evidence.ref))
     return found
 
 

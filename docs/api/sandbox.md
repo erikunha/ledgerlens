@@ -939,6 +939,9 @@ shape of the command.
 
 ### `refund.apply_fx_adjustment`, the adjustment of the rate of a refund
 
+Both preview and commit require a payout amount and an associated foreign exchange operation.
+A refund without either field returns `422 INVALID_STATE`. The private copy and revision stay unchanged.
+
 | field | type | required | the rule |
 | --- | --- | --- | --- |
 | `refund_id` | text, the shape `R-0000` | yes | the refund has to be in the branch, else `UNKNOWN_RECORD` |

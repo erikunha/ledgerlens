@@ -31,7 +31,7 @@ from app.review_views import (
     summary,
     timeline,
 )
-from app.streamlit_app import REVIEW_CASE_PARAM, REVIEW_THREAD_PARAM
+from app.streamlit_app import REVEAL_PAGE, REVIEW_CASE_PARAM, REVIEW_THREAD_PARAM
 from app.streamlit_app import main as portal_main
 from ledgerlens.multiagent.locale_data import text as reasoning_text
 from ledgerlens.multiagent.policy_backend import POLICY_DSN_ENV, PolicyBackendError
@@ -67,6 +67,7 @@ FAILURE = "review_failure"
 UNCONFIRMED = "review_unconfirmed"
 BUSY = "thread_ocupada"
 STARTED = "review_started"
+REVEAL_NEW_REVIEW = "reveal_new_review"
 EDIT_LIMIT = 8000
 
 
@@ -82,6 +83,7 @@ def _local_database(dsn: str) -> bool:
 def _new_thread():
     st.session_state.pop(PICK, None)
     st.session_state.pop(THREAD_KEY, None)
+    st.session_state[REVEAL_NEW_REVIEW] = True
 
 
 def _new_button():
@@ -97,7 +99,24 @@ def _identity(view):
     return view["run_id"], view.get("interrupt_id"), view.get("revision")
 
 
-def _decision(view):
+def _references(view):
+    # The audit sorts IDs, while publication follows the investigator's evidence order.
+    refs = view.get("evidence_ids") or [e["id"] for e in (view.get("result") or {}).get("evidence", [])]
+    return sorted(set(refs))
+
+
+def _refund_preview(view, facts) -> bool:
+    # A new audit or a disputed fact can exclude claims from the released answer.
+    return (
+        bool(facts)
+        and bool(facts["missing_rate"])
+        and view["revision"] == 1
+        and Reason.SOURCE_GAP in view["pending"]
+        and set(view["pending"]) <= {Reason.SOURCE_GAP, Reason.INTENT}
+    )
+
+
+def _decision(view, *, facts=None):
     """Bind confirmation to the exact interruption the reviewer saw, across Streamlit reruns."""
     labels = CATALOGS[language()]
     identity = _identity(view)
@@ -127,7 +146,11 @@ def _decision(view):
     action = choice[1]
     key = f"confirm_{action}"
     message = "unavailable_info" if missing_audit and action == APPROVE else f"{action}_info"
-    st.html(note(labels[key], labels[message]))
+    if action == APPROVE and facts is not None and _refund_preview(view, facts):
+        st.html(neutral(labels["verified_refund"], labels["summary"].format(**facts)))
+        st.html(note(labels["missing_title"], labels["missing_body"].format(date=facts["refunded_on"])))
+    else:
+        st.html(note(labels[key], labels[message]))
     edited = None
     if action == REVIEW_EDIT:
         if language() == EN:
@@ -149,24 +172,24 @@ def _decision(view):
             return action, edited
 
 
-def _review_content(view, events, facts, *, heading=st):
+def _review_content(view, events, facts, *, heading=st, preview=False):
     labels = CATALOGS[language()]
     result = view.get("result") or {}
     answer = view.get("proposal") or result.get("answer")
     status = outcome(view, events)
     settled = status in SETTLED
     body = labels.get(f"{status}_info", "")
-    if facts and not body:
+    if facts and not body and not preview:
         body = labels["summary"].format(**facts)
-    heading.html(summary(labels[status], body, revision=view.get("revision"), labels=labels))
+    title = labels["rejected_none"] if status == "rejected" else labels[status]
+    heading.html(summary(title, body, revision=view.get("revision"), labels=labels))
     if status == "rejected":
-        st.html(neutral(labels["rejected_none"]))
         return
     if facts:
         # A decided review no longer asks the reviewer to explain the gap: the open part is listed below.
-        st.html(comparison(facts, labels=labels, notes=not settled))
+        st.html(comparison(facts, labels=labels, notes=not settled and not preview))
     if settled and answer:
-        refs = [e["id"] for e in result.get("evidence", [])]
+        refs = _references(view)
         st.html(published(answer, refs, labels=labels))
     elif answer and not facts:
         # Claims are plain text. Never interpret an operator's edit as HTML or Markdown.
@@ -195,20 +218,25 @@ def _review_content(view, events, facts, *, heading=st):
         else:
             st.html(neutral(labels["reaudit"], labels["reaudit_clean"]))
     elif pending:
-        messages = [labels["reasons"].get(code, code) for code in pending]
-        st.html(note(labels["pending"], " ".join(messages)))
+        # The missing quote explains both the evidence gap and the unanswered question.
+        if _refund_preview(view, facts):
+            return
+        if facts and facts["missing_rate"]:
+            pending = [code for code in pending if code != Reason.SOURCE_GAP]
+        if pending:
+            messages = [labels["reasons"].get(code, code) for code in pending]
+            st.html(note(labels["pending"], " ".join(messages)))
 
 
 def _details(view, events, thread, refs, *, record=True):
     labels = CATALOGS[language()]
     answer = view.get("proposal") or (view.get("result") or {}).get("answer")
     if answer:
-        refs = list(dict.fromkeys(refs))
         # A published answer is already shown in full above, so the record is not repeated beside it.
         if record:
             with st.expander(labels["details"], expanded=True):
                 if language() == EN:
-                    st.caption("Original investigation record in Portuguese. Reviewer edits are shown as submitted.")
+                    st.caption(labels["original_record"])
                 st.html(review_record(answer, refs, labels=labels))
                 if st.toggle(labels["original"], key=f"original-{thread}-{view['revision']}"):
                     st.text(answer)
@@ -328,24 +356,28 @@ def _investigation(profile, case_id, thread, rail, subject, heading, *, public=F
         _details(view, events, thread, [])
         return
 
-    refs = view.get("evidence_ids") or [e["id"] for e in (view.get("result") or {}).get("evidence", [])]
+    refs = _references(view)
     if refs or status == Notice.WAITING:
         version = evidence_version(profile, actor.account_id, case_id)
         recorded = service.review_context(actor, thread, view, version)
         if recorded:
             pending = _identity(view), recorded
     facts = review_facts(profile, case_id, refs, language=language()) if refs else None
-    _review_content(view, events, facts, heading=heading)
+    waiting = status == Notice.WAITING
+    awaiting_receipt = waiting and reviewed(view, events)
+    can_decide = waiting and bool(view.get("interrupt_id")) and not pending and not awaiting_receipt
+    preview = can_decide and st.session_state.get(PICK) == (_identity(view), APPROVE) and _refund_preview(view, facts)
+    _review_content(view, events, facts, heading=heading, preview=preview)
     action = None
-    if pending and pending[0] == _identity(view):
+    if pending:
         st.warning(labels["pending_receipt"] + ". " + labels["pending_help"])
         st.button(labels["receipt"], key="receipt")
         if st.button(labels["retry_decision"], key="retry_decision"):
             action = pending[1]
-    elif status == Notice.WAITING and reviewed(view, events):
+    elif awaiting_receipt:
         st.info(labels["awaiting_receipt"])
-    elif status == Notice.WAITING and view.get("interrupt_id"):
-        action = _decision(view)
+    elif can_decide:
+        action = _decision(view, facts=facts)
     elif status in FINAL:
         _choose()
         _new_button()
@@ -426,6 +458,7 @@ def render_review(*, public=False) -> None:
             if failure and failure[0] == thread:
                 rail.html(timeline({}, [], blocked=True, labels=labels))
                 _failure(thread, failure[1])
+                _reveal_new_review()
                 return
             try:
                 _investigation(profile, case_id, thread, rail, subject, heading, public=public)
@@ -446,6 +479,13 @@ def render_review(*, public=False) -> None:
                 # A clean render removes every confirmation widget from the failed attempt.
                 st.session_state[FAILURE] = thread, _failure_kind(exc)
                 st.rerun()
+            _reveal_new_review()
+
+
+def _reveal_new_review():
+    # The first run starts the investigation and reruns before the verdict is ready.
+    if st.session_state.pop(REVEAL_NEW_REVIEW, False):
+        st.html(REVEAL_PAGE, unsafe_allow_javascript=True)
 
 
 def _failure_kind(exc):

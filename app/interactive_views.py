@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from ipaddress import ip_address
 from uuid import uuid4
 
@@ -26,6 +27,7 @@ from ledgerlens.sandbox.mutation import (
     CODE_INVALID_AMOUNT,
     CODE_INVALID_EFFECTIVE_DATE,
     CODE_INVALID_PAYLOAD,
+    CODE_INVALID_STATE,
     CODE_RESOURCE_LIMIT,
     CODE_REVISION_CONFLICT,
     CODE_UNKNOWN_RECORD,
@@ -64,11 +66,14 @@ SANDBOX_VIEW_SCOPE = "sandbox_view_scope"
 SANDBOX_WIDGET_SCOPES = "sandbox_widget_scopes"
 SANDBOX_SESSION_ENDED = "sandbox_session_ended"
 FX_EXAMPLE_SCENARIO = "S01"
+MAX_RATE_DECIMALS = 8
 RUN_UNAVAILABLE = "unavailable"
 NOT_FOUND_CODE = "NOT_FOUND"
 CODE_BRANCH_EXPIRED = "BRANCH_EXPIRED"
 CODE_SESSION_REQUIRED = "SESSION_REQUIRED"
 MISSING_BRANCH = (404, NOT_FOUND_CODE)
+TEMPORARY_LIMIT = (429, CODE_RESOURCE_LIMIT)
+ONE_SECOND = "1"
 ERROR_ACTIONS_PT = {
     CODE_INVALID_AMOUNT: "Confira o valor decimal informado e tente novamente.",
     CODE_INVALID_EFFECTIVE_DATE: "Confira o horário de vigência e o fuso horário.",
@@ -102,8 +107,8 @@ SANDBOX_ERROR_ACTIONS = {
         "Sua sessão não é mais válida. Pré-visualize a alteração novamente para iniciar uma nova sessão.",
     ),
     CODE_BRANCH_EXPIRED: (
-        "The branch expired. Return to the published case and preview the change again.",
-        "A ramificação expirou. Volte ao caso publicado e pré-visualize a alteração novamente.",
+        "The private copy expired. Return to the published case and preview the change again.",
+        "A cópia privada expirou. Volte ao caso publicado e pré-visualize a alteração novamente.",
     ),
 }
 STALE_CREDENTIAL_REASONS = {CredentialExpired.reason, CredentialRevoked.reason, CredentialUnknown.reason}
@@ -133,6 +138,12 @@ CHANGE_TYPES = {
     KIND_DEADLINE: "Change chargeback deadline",
     KIND_FX_OUTAGE: "Simulate FX tool outage",
     KIND_NOTE: "Add an untrusted record note",
+}
+# Prefer a dispute deadline over a duplicate payment when the case has both records.
+DEFAULT_CHANGE_RECORDS = {
+    KIND_FX_ADJUSTMENT: "refund_ids",
+    KIND_DEADLINE: "chargeback_ids",
+    KIND_DUPLICATE: "transaction_ids",
 }
 CHANGE_TYPES_PT = {
     KIND_FX_ADJUSTMENT: "Ajustar taxa de câmbio do reembolso",
@@ -265,9 +276,17 @@ def _request(method, path, **kwargs):
         display_detail = tr(detail, ERROR_ACTIONS_PT.get(error.get("code"), detail))
         if path.startswith(SANDBOXES) and error.get("code") in SANDBOX_ERROR_ACTIONS:
             display_detail = tr(*SANDBOX_ERROR_ACTIONS[error["code"]])
+        if wait:
+            unit = tr("second", "segundo") if wait == ONE_SECOND else tr("seconds", "segundos")
+            if (response.status_code, error.get("code")) == TEMPORARY_LIMIT:
+                display_detail = tr(
+                    f"Too many requests. Wait {wait} {unit} and try again.",
+                    f"Muitas solicitações. Aguarde {wait} {unit} e tente novamente.",
+                )
+            else:
+                display_detail += tr(f" Retry in {wait} {unit}.", f" Tente novamente em {wait} {unit}.")
         raise InvestigationAPIError(
-            f"{error.get('code', response.status_code)}: {display_detail}"
-            + (tr(f" Retry in {wait} seconds.", f" Tente novamente em {wait} segundos.") if wait else ""),
+            f"{error.get('code', response.status_code)}: {display_detail}",
             status=response.status_code,
             code=error.get("code"),
             detail=detail,
@@ -297,8 +316,8 @@ def _end_session(*, pause_simulator=False):
         else:
             st.caption(
                 tr(
-                    "Ending this session removes your private branches and forgets your provider key.",
-                    "Encerrar esta sessão remove suas ramificações privadas e apaga a chave do provedor.",
+                    "Ending this session removes your private copies and forgets your provider key.",
+                    "Encerrar esta sessão remove suas cópias privadas e apaga a chave do provedor.",
                 )
             )
         if st.button(tr("End session", "Encerrar sessão"), disabled=active):
@@ -309,22 +328,52 @@ def _end_session(*, pause_simulator=False):
             st.rerun()
 
 
+UNPAID_REFUND_STATUSES = {"requested", "rejected"}
+
+
+def _fx_unavailable(case):
+    if not case["ids"].get(DEFAULT_CHANGE_RECORDS[KIND_FX_ADJUSTMENT]):
+        return None
+    truth = case["truth"]
+    if truth.get("status") in UNPAID_REFUND_STATUSES:
+        return tr(
+            "This refund has no payout yet. There is no exchange rate to adjust.",
+            "Este reembolso ainda não foi pago. Não há taxa de câmbio para ajustar.",
+        )
+    # The control case reports both amounts in a single currency.
+    if "charge" in truth and "refund" in truth and "currency" in truth:
+        return tr(
+            "The payment and refund use the same currency. There is no exchange rate to adjust.",
+            "O pagamento e o reembolso usam a mesma moeda. Não há taxa de câmbio para ajustar.",
+        )
+    return None
+
+
 def _command(case, scope):
     ids = case["ids"]
 
-    def first(group):
-        return next(iter(ids.get(group, [])), "")
+    def first_record(kind):
+        return next(iter(ids.get(DEFAULT_CHANGE_RECORDS[kind], [])), "")
 
     change_names = {kind: tr(CHANGE_TYPES[kind], CHANGE_TYPES_PT[kind]) for kind in CHANGE_TYPES}
+    if reason := _fx_unavailable(case):
+        del change_names[KIND_FX_ADJUSTMENT]
+        st.info(reason)
+    default = next(
+        (kind for kind, group in DEFAULT_CHANGE_RECORDS.items() if kind in change_names and ids.get(group)),
+        KIND_FX_OUTAGE,
+    )
+    key = localized_key(f"{scope}-change")
     kind = st.selectbox(
         tr("Change", "Alteração"),
-        CHANGE_TYPES,
+        change_names,
+        index=0 if key in st.session_state else list(change_names).index(default),
         format_func=change_names.__getitem__,
-        key=localized_key(f"{scope}-change"),
+        key=key,
     )
     if kind == KIND_FX_ADJUSTMENT:
         data = {
-            "refund_id": st.text_input(tr("Refund", "Reembolso"), first("refund_ids"), key=f"{scope}-refund"),
+            "refund_id": st.text_input(tr("Refund", "Reembolso"), first_record(kind), key=f"{scope}-refund"),
             "applied_rate": st.text_input(tr("Exchange rate", "Taxa de câmbio"), "5.41250000", key=f"{scope}-rate"),
             "effective_at": st.text_input(
                 tr("Effective time (ISO 8601)", "Horário de vigência (ISO 8601)"),
@@ -335,7 +384,7 @@ def _command(case, scope):
     elif kind == KIND_DUPLICATE:
         data = {
             "transaction_id": st.text_input(
-                tr("Transaction", "Transação"), first("transaction_ids"), key=f"{scope}-transaction"
+                tr("Transaction", "Transação"), first_record(kind), key=f"{scope}-transaction"
             ),
             "elapsed_seconds": st.number_input(
                 tr("Seconds between charges", "Segundos entre cobranças"), 1, 300, 30, key=f"{scope}-seconds"
@@ -344,7 +393,7 @@ def _command(case, scope):
     elif kind == KIND_DEADLINE:
         data = {
             "chargeback_id": st.text_input(
-                tr("Chargeback", "Contestação"), first("chargeback_ids"), key=f"{scope}-chargeback"
+                tr("Chargeback", "Contestação"), first_record(kind), key=f"{scope}-chargeback"
             ),
             "new_deadline": st.date_input(tr("New deadline", "Novo prazo"), key=f"{scope}-deadline").isoformat(),
         }
@@ -355,7 +404,7 @@ def _command(case, scope):
         }
     else:
         data = {
-            "record_id": st.text_input(tr("Record", "Registro"), first("transaction_ids"), key=f"{scope}-record"),
+            "record_id": st.text_input(tr("Record", "Registro"), first_record(KIND_DUPLICATE), key=f"{scope}-record"),
             "text": st.text_area(tr("Note", "Nota"), key=f"{scope}-note"),
         }
     if kind in (KIND_DEADLINE, KIND_DUPLICATE, KIND_FX_ADJUSTMENT):
@@ -607,15 +656,15 @@ def _read_case_branch(scenario, branches, widget_scopes):
         if unavailable == EXPIRED_BRANCH:
             st.warning(
                 tr(
-                    "The previous branch expired. A new change will start from the published case.",
-                    "A ramificação anterior expirou. Uma nova alteração partirá do caso publicado.",
+                    "The previous private copy expired. A new change will start from the published case.",
+                    "A cópia privada anterior expirou. Uma nova alteração partirá do caso publicado.",
                 )
             )
         else:
             st.warning(
                 tr(
-                    "The previous branch is no longer available. A new change will start from the published case.",
-                    "A ramificação anterior não está mais disponível. Uma nova alteração partirá do caso publicado.",
+                    "The previous private copy is unavailable. A new change will start from the published case.",
+                    "A cópia privada anterior não está mais disponível. Uma nova alteração partirá do caso publicado.",
                 )
             )
         return None
@@ -623,6 +672,26 @@ def _read_case_branch(scenario, branches, widget_scopes):
 
 def _save_case_selection():
     st.query_params[CASE_QUERY] = st.session_state[SANDBOX_CASE_WIDGET]
+
+
+def _rate_error(value):
+    # The API rejects both a leading minus sign and excess precision with the same code.
+    try:
+        rate = Decimal(value)
+    except InvalidOperation:
+        rate = None
+    if rate is not None and rate.is_finite() and rate < 0:
+        return tr("Enter an exchange rate greater than zero.", "Informe uma taxa de câmbio maior que zero.")
+    exponent = rate.as_tuple().exponent if rate is not None else None
+    if isinstance(exponent, int) and exponent < -MAX_RATE_DECIMALS:
+        return tr(
+            "Use at most eight decimal places for the exchange rate.",
+            "Use até oito casas decimais na taxa de câmbio.",
+        )
+    return tr(
+        "Enter a decimal number with up to eight decimal places.",
+        "Confira o valor decimal informado. Use até oito casas decimais.",
+    )
 
 
 def _sandbox():
@@ -677,9 +746,9 @@ def _sandbox():
         st.write(
             tr(
                 "What would the customer receive at a different exchange rate? "
-                "Preview the refund before applying a change to your private branch.",
+                "Preview the refund before applying a change to your private copy.",
                 "Quanto o cliente receberia com outra taxa de câmbio? "
-                "Pré-visualize o reembolso antes de aplicar uma alteração à sua ramificação privada.",
+                "Pré-visualize o reembolso antes de aplicar uma alteração à sua cópia privada.",
             )
         )
     if st.session_state.get(SANDBOX_SESSION_ENDED):
@@ -711,7 +780,7 @@ def _sandbox():
     with configuration:
         st.subheader(tr("Set up a change", "Configure uma alteração"))
         command = _command(case, scope)
-    with decision:
+    with decision.container(key="simulator-decision"):
         st.subheader(tr("Preview and apply", "Pré-visualize e aplique"))
         if st.button(tr("Preview change", "Pré-visualizar alteração"), key=f"{scope}-preview", type="primary"):
             st.session_state.pop("preview", None)
@@ -725,10 +794,19 @@ def _sandbox():
                     st.error(message)
                 return
             try:
-                result = _request("POST", f"{branch_path()}/mutations/preview", json=command).json()
+                with st.spinner(tr("Preparing the preview...", "Preparando a prévia...")):
+                    result = _request("POST", f"{branch_path()}/mutations/preview", json=command).json()
             except InvestigationAPIError as exc:
                 if exc.code:
-                    st.error(str(exc).removeprefix(f"{exc.code}: "))
+                    message = str(exc).removeprefix(f"{exc.code}: ")
+                    if exc.code == CODE_INVALID_AMOUNT and command["kind"] == KIND_FX_ADJUSTMENT:
+                        message = _rate_error(command["data"]["applied_rate"])
+                    if exc.code == CODE_INVALID_STATE and command["kind"] == KIND_FX_ADJUSTMENT:
+                        message = tr(
+                            "Check that the refund was paid before adjusting its exchange rate.",
+                            "Confira se o reembolso foi pago antes de ajustar a taxa de câmbio.",
+                        )
+                    st.error(message)
                     st.caption(tr(f"Error code: {exc.code}", f"Código do erro: {exc.code}"))
                 else:
                     st.error(str(exc))
@@ -804,9 +882,11 @@ def _sandbox():
         help=tr("Remove all changes from this private copy.", "Remove todas as alterações desta cópia privada."),
     ):
         _request("POST", f"{branch_path()}/reset")
+        # A fresh widget scope restores defaults without changing the private copy's identity.
+        widget_scopes[selected] = uuid4().hex
         st.session_state.pop("last_change", None)
         _changed()
-    st.subheader(tr("Inspect this branch", "Inspecionar esta ramificação"))
+    st.subheader(tr("Inspect this copy", "Inspecionar esta cópia"))
     left, right = st.columns(2)
     for column, label, endpoint, field in (
         (left, tr("Show changes", "Mostrar alterações"), "diff", "diff"),
@@ -817,7 +897,21 @@ def _sandbox():
             st.session_state.branch_read = (endpoint, field, result)
     account = st.text_input(tr("Ledger account", "Conta no razão"), accounts[0], key=f"{scope}-account")
     if st.button(tr("Show ledger", "Mostrar razão"), disabled=not account, key=f"{scope}-ledger"):
-        result = _request("GET", f"{branch_path()}/ledger", params={"account_id": account}).json()
+        st.session_state.pop("branch_read", None)
+        ledger_path = f"{branch_path()}/ledger"
+        try:
+            result = _request("GET", ledger_path, params={"account_id": account}).json()
+        except InvestigationAPIError as exc:
+            if (exc.status, exc.code) != MISSING_BRANCH:
+                raise
+            st.error(
+                tr(
+                    f"Could not show the ledger. Check the account ID or use the case account {accounts[0]}.",
+                    "Não foi possível mostrar o razão. Confira o identificador da conta ou use a conta do caso "
+                    f"{accounts[0]}.",
+                )
+            )
+            return
         st.session_state.branch_read = ("ledger", "items", result)
     if published and branch is not None:
         st.rerun()
@@ -1085,14 +1179,27 @@ def route_caption(route):
     )
 
 
-def _price_note_pt(model):
+PRICE_SOURCES = {
+    "manual": ("Price recorded manually", "Preço registrado manualmente"),
+    "provider": ("Price published by the provider", "Preço publicado pelo provedor"),
+}
+
+
+def _price_note(model):
     pricing = model["pricing"]
-    if pricing.get("source") and pricing.get("last_verified"):
-        source = {"manual": "manual", "provider": "provedor"}.get(pricing["source"], pricing["source"])
-        return f"o preço foi verificado em {pricing['last_verified']} e vem de {source}"
     if not pricing.get("input_per_1m_usd") or not pricing.get("output_per_1m_usd"):
-        return "o preço deste modelo é desconhecido e nenhum valor é exibido"
-    return model["price_note"]
+        return tr(model["price_note"], "o preço deste modelo é desconhecido e nenhum valor é exibido")
+    source = PRICE_SOURCES.get(pricing.get("source"))
+    verified = pricing.get("last_verified")
+    # Only replace the standard verification note. Keep any warning returned by the API.
+    standard = f"the price was verified on {verified} and comes from {pricing.get('source')}"
+    if not source or not verified or model["price_note"] != standard:
+        return model["price_note"]
+    try:
+        day = datetime.fromisoformat(verified)
+    except (TypeError, ValueError):
+        return model["price_note"]
+    return tr(f"{source[0]} and verified on {verified}", f"{source[1]} e verificado em {day:%d/%m/%Y}")
 
 
 def _configure_key():
@@ -1110,12 +1217,13 @@ def _configure_key():
     provider = route["provider"]
     for model in route["models"]:
         pricing = model["pricing"]
+        note = _price_note(model)
         st.caption(
             tr(
                 f"{model['display_name']}: USD {pricing['input_per_1m_usd']} input · "
-                f"USD {pricing['output_per_1m_usd']} output per million tokens ({model['price_note']}).",
+                f"USD {pricing['output_per_1m_usd']} output per million tokens ({note}).",
                 f"{model['display_name']}: USD {pricing['input_per_1m_usd']} de entrada · "
-                f"USD {pricing['output_per_1m_usd']} de saída por milhão de tokens ({_price_note_pt(model)}).",
+                f"USD {pricing['output_per_1m_usd']} de saída por milhão de tokens ({note}).",
             )
         )
     with st.expander(tr("Run limits", "Limites da execução"), expanded=True):
@@ -1215,6 +1323,7 @@ def _configure_key():
                 ),
                 key="live_consent",
             )
+            key_warning = st.empty()
             with st.form("accept_key", clear_on_submit=True):
                 key = st.text_input(
                     tr("Provider API key", "Chave de API do provedor"), type="password", disabled=not consent
@@ -1222,13 +1331,13 @@ def _configure_key():
                 accepted = st.form_submit_button(
                     tr("Connect key", "Conectar chave"), disabled=not consent, type="primary"
                 )
-        if not accepted:
+        if not accepted or not consent:
             return False
-        if not key or not consent:
-            st.warning(
+        if not key.strip():
+            key_warning.warning(
                 tr(
-                    "Enter a key and confirm consent to connect.",
-                    "Informe uma chave e confirme o consentimento para conectar.",
+                    "Enter your provider API key.",
+                    "Informe a chave de API do provedor.",
                 )
             )
             return False

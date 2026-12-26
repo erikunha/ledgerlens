@@ -54,12 +54,12 @@ def _render_scores() -> None:
             tr(
                 f"Evaluated model: {candidate['model']}. "
                 f"Baseline: {held_out['correct']}/{held_out['denominator']}. "
-                "Two blind model readers supplied the labels. "
+                "Two models assigned the labels in a blind evaluation. "
                 f"[OpenAI verifier results]({REPOSITORY}/{OPENAI_VERIFIER}) · "
                 f"[Held-out verifier report]({REPOSITORY}/data/eval/report_heldout.json)",
                 f"Modelo avaliado: {candidate['model']}. "
                 f"Referência: {held_out['correct']}/{held_out['denominator']}. "
-                "Dois leitores independentes forneceram os rótulos. "
+                "Dois modelos atribuíram os rótulos em uma avaliação cega. "
                 f"[Resultados do verificador OpenAI]({REPOSITORY}/{OPENAI_VERIFIER}) · "
                 f"[Relatório do verificador no conjunto reservado]({REPOSITORY}/data/eval/report_heldout.json)",
             )
@@ -67,7 +67,7 @@ def _render_scores() -> None:
         st.metric(
             tr(
                 "Policy questions resolved · development rerun",
-                "Políticas resolvidas na reavaliação",
+                "Perguntas sobre políticas resolvidas na reavaliação",
             ),
             f"{policy['resolved_cases']} / {policy['total_cases']}",
         )

@@ -1,8 +1,10 @@
 """Check that the explorer keeps identifiers and filters across languages."""
 
+import json
 from datetime import date
 from pathlib import Path
 
+import pyarrow as pa
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -55,6 +57,47 @@ render_explorer(Path({str(Path("sample"))!r}), "sample", None, None)
     assert page.dataframe[0].value["Payment ID"].tolist() == ["TX-1234"]
 
 
+@pytest.mark.parametrize("full_sample", [False, True])
+def test_dataset_labels_and_selection_across_languages(monkeypatch, full_sample):
+    datasets = [
+        ("transactions", "Transactions", "Transações"),
+        ("refunds", "Refunds", "Reembolsos"),
+        ("chargebacks", "Disputes", "Contestações"),
+        ("fx_applied", "FX applications", "Aplicações de câmbio"),
+        ("settlements", "Settlements", "Liquidações"),
+    ]
+    if full_sample:
+        datasets.extend(
+            [
+                ("customers", "Customers", "Clientes"),
+                ("merchants", "Merchants", "Estabelecimentos"),
+                ("projector_state", "Projector state", "Estado do projetor"),
+            ]
+        )
+    monkeypatch.setattr(data_explorer, "explore_rows", lambda *args, **kwargs: [])
+    monkeypatch.setattr(data_explorer, "explore_schema", lambda path, table: f"CREATE TABLE {table} ();")
+    page = AppTest.from_string(f"""
+from pathlib import Path
+from app.data_explorer import render_explorer
+render_explorer(Path("sample"), "sample", None, None, full_sample={full_sample})
+""")
+    page.query_params["lang"] = "pt-BR"
+    page.run()
+    for table, _, _ in datasets:
+        page.selectbox[1].select(table).run()
+        for locale, labels in (
+            ("en", [english for _, english, _ in datasets]),
+            ("pt-BR", [portuguese for _, _, portuguese in datasets]),
+        ):
+            page.query_params["lang"] = locale
+            page.run()
+            assert not page.exception
+            assert page.selectbox[1].options == labels
+            assert page.selectbox[1].value == table
+            if full_sample:
+                assert page.code[0].value == f"CREATE TABLE {table} ();"
+
+
 def test_database_mode_keeps_raw_values_and_reset_filters(monkeypatch):
     row = {field: None for field in data_explorer.COLUMNS[data_explorer.TRANSACTIONS]}
     row.update(id="TX-1234", created_at="2026-09-01", status="captured", currency="BRL")
@@ -98,6 +141,44 @@ render_explorer(Path("sample"), "sample", None, None)
         assert page.info
         next(button for button in page.button if button.label == reset).click().run()
         assert len(page.dataframe[0].value) == 1
+
+
+def test_sample_translates_cell_values_without_changing_export_data():
+    page = AppTest.from_string("""
+from app.data_explorer import _show_rows, TRANSACTIONS
+_show_rows([
+    {"id": "TX-1", "method": "card", "status": "captured"},
+    {"id": "TX-2", "method": "bank_transfer", "status": "future"},
+], TRANSACTIONS, "sample", True)
+""")
+    page.query_params["lang"] = "pt-BR"
+    page.run()
+    assert not page.exception
+    table = page.dataframe[0]
+    assert table.value["method"].tolist() == ["card", "bank_transfer"]
+    assert table.value["status"].tolist() == ["captured", "future"]
+    display = pa.ipc.open_stream(table.proto.arrow_data.styler.display_values).read_all().to_pydict()
+    assert display["method"] == ["Cartão", "Transferência bancária"]
+    assert display["status"] == ["Capturado", "future"]
+    assert display["id"] == ["TX-1", "TX-2"]
+
+
+def test_sample_columns_allow_space_for_portuguese_labels_and_methods():
+    page = AppTest.from_string("""
+from app.data_explorer import _show_rows, CHARGEBACKS, TRANSACTIONS
+_show_rows([{"transaction_id": "TX-1", "reason_code": "10.4"}], CHARGEBACKS, "disputes", True)
+_show_rows([{"method": "bank_transfer", "status": "refunded"}], TRANSACTIONS, "sample", True)
+""")
+    page.query_params["lang"] = "pt-BR"
+    page.run()
+    assert not page.exception
+    disputes, payments = [json.loads(table.proto.columns) for table in page.dataframe]
+    assert disputes["transaction_id"]["label"] == "ID do pagamento"
+    assert disputes["reason_code"]["label"] == "Código do motivo"
+    assert disputes["transaction_id"]["width"] >= 160
+    assert disputes["reason_code"]["width"] >= 160
+    assert payments["method"]["width"] >= 200
+    assert payments["status"]["width"] >= 160
 
 
 def test_null_payment_fields_use_a_localized_placeholder():
@@ -232,3 +313,28 @@ render_explorer(Path("sample"), "sample", None, None, full_sample=True)
     assert not page.exception
     assert [widget.value for widget in page.date_input] == [None, None]
     assert page.dataframe[0].value[identifier].tolist() == [row[identifier] for row in rows_by_dataset[dataset]]
+
+
+def test_payment_language_switch_keeps_scope_without_conflicting_default(monkeypatch, caplog):
+    rows = [
+        dict.fromkeys(data_explorer.COLUMNS[data_explorer.TRANSACTIONS]) | {"id": payment}
+        for payment in ("TX-2", "TX-1")
+    ]
+    monkeypatch.setattr(data_explorer, "explore_rows", lambda *args, **kwargs: rows)
+    page = AppTest.from_string("""
+from pathlib import Path
+from app.data_explorer import render_explorer
+render_explorer(Path("sample"), "sample", "TX-2", None)
+""")
+    page.query_params["lang"] = "en"
+    page.run()
+    assert page.selectbox[0].value == "TX-2"
+    page.selectbox[0].select("TX-1").run()
+    page.query_params["lang"] = "pt-BR"
+    page.run()
+    assert not page.exception
+    scope = page.selectbox[0]
+    assert scope.options == ["Todos os dados da conta", "TX-1", "TX-2"]
+    assert scope.value == "TX-1"
+    assert scope.proto.default == 0
+    assert "set via the Session State API" not in caplog.text

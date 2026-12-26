@@ -52,8 +52,10 @@ from langsmith import tracing_context
 
 from app.investigation_copy import (
     account_label,
+    display_english_answer,
     display_label,
     display_question,
+    display_trace_summary,
     display_value,
     line_title,
     translated_answer,
@@ -111,6 +113,18 @@ TABS = {"activity": None, "refunds": "Refund", "disputes": "Chargeback", "payout
 CITATION = re.compile(r"\s*\[((?:sql|api|policy|fx|calc|case):[^\]]*)\]")
 STYLE = """
 <style>
+/* Hide the previous result while Streamlit switches cases or accounts. */
+.block-container:has(.st-key-review-top, .st-key-brand) .stElementContainer[data-stale="true"]:not(
+  [data-retained], .st-key-demo-navigation *, :has(input, textarea, select, .stSpinner, .stCacheSpinner, .stProgress)) {
+  display: none;
+}
+.st-key-simulator-decision .stElementContainer[data-stale="true"]:not([data-retained]) {
+  display: none;
+}
+/* Streamlit puts the trace summary outside its stale detail elements. */
+.st-key-chat .stChatMessage:has(.stElementContainer[data-stale="true"]:not([data-retained])) {
+  display: none;
+}
 .st-key-demo-navigation [data-testid="stElementContainer"]:has([data-testid="stLinkButton"]) {
   margin-inline-start: auto;
 }
@@ -162,6 +176,13 @@ header[data-testid="stHeader"], [data-testid="stMainMenu"], [data-testid="stStat
 }
 @media (max-width: 640px) {
   .block-container { padding: .8rem 1rem 3rem; }
+  /* Streamlit's virtualized options carry aria-setsize and require a fixed row height. */
+  [data-testid="stSelectboxVirtualDropdown"] [role="option"]:not([aria-setsize]) {
+    height: auto; min-height: 2.5rem;
+  }
+  [data-testid="stSelectboxVirtualDropdown"] [role="option"]:not([aria-setsize]) [data-item-hl] {
+    height: auto; white-space: normal; overflow-wrap: anywhere; padding-block: .4rem;
+  }
   .st-key-demo-navigation [data-testid="stElementContainer"]:has([data-testid="stButton"]) {
     flex: 1 1 45%; }
   .st-key-demo-navigation [data-testid="stElementContainer"]:has(.ll-wordmark) { flex: 1 0 auto; }
@@ -284,18 +305,26 @@ def _cached_portal_accounts(sample_ref: str) -> list[Account]:
 # ---- the agent -----------------------------------------------------------------------------------------
 
 
-def offline_session(account_id: str) -> dict[str, Any]:
+def offline_session(account_id: str, previous: dict[str, Any] | None) -> dict[str, Any]:
     """The account's offline agent with its scripted models (agent, SQL and triage), which start with no script."""
     model, query_model, triage_model = (ScriptedChatModel(script=[]) for _ in range(3))
     ledger = account_ledger(account_id)
     embeddings = OfflineEmbeddings()
-    memory_dir = tempfile.TemporaryDirectory(prefix="ledgerlens_payments_memory_")
-    memory = CaseMemory(memory_dir.name, embeddings=embeddings)
+    # Each script cites sources starting at 1. Renew the tools and preserve the account conversation.
+    if previous:
+        memory_dir = previous["memory_dir"]
+        memory = previous["agent"].case_memory
+        checkpointer = previous["agent"].graph.checkpointer
+    else:
+        memory_dir = tempfile.TemporaryDirectory(prefix="ledgerlens_payments_memory_")
+        memory = CaseMemory(memory_dir.name, embeddings=embeddings)
+        checkpointer = None
     agent = build_integrator(
         model,
         db_path=ledger,
         embeddings=embeddings,
         case_memory=memory,
+        checkpointer=checkpointer,
         verifier=partial(verify_result, nli=StubNli(), ledger_db=ledger),
         policy_model=ScriptedChatModel(script=[]),
         query_model=query_model,
@@ -312,11 +341,14 @@ def offline_session(account_id: str) -> dict[str, Any]:
     }
 
 
-def prepare_offline_turn(session: dict[str, Any], question: str) -> None:
+def prepare_offline_turn(session: dict[str, Any], question: str, account_id: str) -> None:
     """Adds the turn's script: the planted question's, or the refusal for a question with no script.
 
     Triage gets its scripted answer too, so the offline trace shows the intent and the plan."""
     manifest = demo.load_manifest()
+    # Questions copied from another account get the same refusal as any unscripted question.
+    if not demo.question_available(question, account_id, manifest):
+        question = ""
     session["triage_model"].script.append(demo.offline_triage(question, manifest))
     script = demo.offline_script(question, manifest)
     if script is None:
@@ -332,10 +364,8 @@ def ask_agent(question: str, account_id: str) -> Integrator:
     if "agent" in st.session_state:
         return st.session_state["agent"]
     agents = st.session_state.setdefault("agents", {})
-    if account_id not in agents:
-        agents[account_id] = offline_session(account_id)
-    session = agents[account_id]
-    prepare_offline_turn(session, question)
+    session = agents[account_id] = offline_session(account_id, agents.get(account_id))
+    prepare_offline_turn(session, question, account_id)
     return session["agent"]
 
 
@@ -426,7 +456,7 @@ def depth_of(span: Span, spans: dict[str, Span]) -> int:
 
 def span_header(span: Span, depth: int) -> str:
     """A span's line: `run_type · name · latency · tokens`, indented by its depth in the tree."""
-    parts = [f"`{display_label(span.run_type)}`", f"**{plain(span.name)}**"]
+    parts = [f"`{display_label(span.run_type)}`", f"**{plain(display_label(span.name))}**"]
     if span.metadata.get("label"):  # a claim's verdict
         label = span.metadata["label"]
         parts.append(
@@ -475,7 +505,7 @@ class TraceView:
         self.spans[span.run_id] = span
         if span.status == "running":
             # without `expanded`, updating the title collapses the block in the browser and the spans are hidden
-            self.status.update(label=f"{span.run_type} · {span.name}", expanded=True)
+            self.status.update(label=f"{display_label(span.run_type)} · {display_label(span.name)}", expanded=True)
         slot = self.slots.get(span.run_id)
         if slot is None:
             # `status.empty()` and not `with status:`: leaving a `with` block makes Streamlit mark it complete
@@ -499,7 +529,8 @@ def trace_summary(spans: list[Span], *, failed: bool = False) -> tuple[str, str]
         return tr("Investigation failed", "A investigação falhou"), INVESTIGATION_ERROR
     if root is None:
         return tr("Investigation finished", "Investigação concluída"), "complete"
-    return str((root.outputs or {}).get("summary") or tr(WORKING, "Consultando sua conta")), "complete"
+    summary = (root.outputs or {}).get("summary")
+    return display_trace_summary(str(summary)) if summary else tr(WORKING, "Consultando sua conta"), "complete"
 
 
 def langsmith_links(spans: list[Span]) -> None:
@@ -608,7 +639,7 @@ def render_result(result: InvestigationResult, observer: bool, statement_ids: se
         )
         return
     translated = translated_answer(result.answer) if is_pt() else None
-    answer = translated or result.answer
+    answer = translated or display_english_answer(result.answer)
     if is_pt() and not translated:
         st.caption("Resposta original do agente.")
     if observer:
@@ -627,13 +658,11 @@ def render_result(result: InvestigationResult, observer: bool, statement_ids: se
                 )
             )
         return
-    read = sorted(demo.ids_read(result))
+    read = demo.ids_read(result)
+    if statement_ids is not None:
+        read.intersection_update(statement_ids)
     if read:
-        caption = f"{tr('Ledger records read', 'Registros consultados')}: {', '.join(read)}"
-        outside = [i for i in read if statement_ids is not None and i not in statement_ids and i[:2] != "M-"]
-        st.caption(
-            caption + (f". {tr('Not on this account', 'Fora desta conta')}: {', '.join(outside)}" if outside else "")
-        )
+        st.caption(f"{tr('Ledger records read', 'Registros consultados')}: {', '.join(sorted(read))}")
 
 
 def keep_key_alive() -> None:
@@ -883,9 +912,7 @@ def open_data(payment_id=None, scope=FULL_SAMPLE) -> None:
 
 
 def account_picker(accounts, pending_live: bool) -> None:
-    with st.popover(
-        tr("Switch demo account", "Trocar conta de demonstração"), icon=":material/swap_horiz:", width="stretch"
-    ):
+    with st.popover(tr("Switch demo account", "Trocar conta"), icon=":material/swap_horiz:", width="stretch"):
         st.selectbox(
             tr("Signed in as", "Conta conectada"),
             list(accounts),

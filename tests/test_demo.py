@@ -401,3 +401,18 @@ def test_the_answer_of_the_unknown_id_is_supported_by_the_query_that_found_nothi
     assert verified.missing_information == []
     assert not verified.requires_human_review, "the dataset says the case needs no human."
     assert scenario["requires_human_review"] is False
+
+
+def test_empty_sql_lookup_is_not_a_read_record() -> None:
+    result = _result(
+        evidence=[
+            _evidence("sql:1", "sql", '{"rows": []}', "SELECT id FROM transactions WHERE id = 'TX-9999'"),
+            _evidence("sql:2", "sql", '{"rows": [["TX-2048"]]}', "SELECT id FROM transactions"),
+        ]
+    )
+    assert demo.ids_read(result) == {"TX-2048"}
+
+
+def test_missing_id_example_is_shared_but_other_unknown_questions_have_no_script() -> None:
+    assert demo.question_available(demo.UNKNOWN_ID_QUESTION, "C-0733", MANIFEST)
+    assert not demo.question_available("What is the status of TX-9998?", "C-0733", MANIFEST)
