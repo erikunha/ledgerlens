@@ -698,6 +698,10 @@ def test_switch_language_keeps_revision_and_draft(pg_store, panel):
 
 
 def test_public_review_separates_visitors_even_with_same_url(pg_store, local_review, monkeypatch):
+    from ledgerlens.observability import public_trace
+
+    reports = []
+    monkeypatch.setattr(public_trace, "queue_review", lambda **metrics: reports.append(metrics))
     monkeypatch.setenv("LEDGERLENS_PUBLIC_REVIEW", "1")
     monkeypatch.setenv(AUDIT_DATABASE_URL, pg_store)
 
@@ -721,6 +725,8 @@ def test_public_review_separates_visitors_even_with_same_url(pg_store, local_rev
     first.run()
     assert first.button(key="approve")
     assert _original(first)
+    assert [report["waiting_for_review"] for report in reports] == [True, True, False]
+    assert all(report["succeeded"] for report in reports)
 
 
 def test_unavailable_schema_keeps_review_read_only(pg_store, local_review, monkeypatch):
@@ -857,3 +863,60 @@ def test_right_column_after_edit_shows_the_edited_text_and_its_reaudit(pg_store,
     reaudit = next(body for body in blocks if labels["reaudit"] in body)
     assert all(labels["reasons"][code] in reaudit for code in edited["pending"])
     assert labels["published"] not in " ".join(blocks)
+
+
+@pytest.mark.parametrize("public", [True, False])
+def test_review_trace_follows_actions_only(local_review, monkeypatch, public):
+    from langsmith.utils import tracing_is_enabled
+
+    from ledgerlens.observability import public_trace
+
+    reports = []
+    state = {}
+
+    def inspect(*args, **kwargs):
+        if not state:
+            raise review_service.NotFound()
+        return state
+
+    def start(*args, on_event, **kwargs):
+        if public:
+            assert not tracing_is_enabled()
+        if not state:
+            state.update(run_id="private-run", revision=1, pending=[], status=ACTIVE)
+            raise ConnectionError("private-connection")
+        on_event({"revision": 1, "event": Notice.WAITING})
+        state.update(status=Notice.WAITING, interrupt_id="private-interrupt")
+        return state
+
+    def reject(*args, **kwargs):
+        state.update(status=WITH_PENDING, pending=[Reason.REJECTED])
+        return state
+
+    monkeypatch.setenv(DATABASE_URL, "host=127.0.0.1")
+    monkeypatch.setattr(public_trace, "queue_review", lambda **metrics: reports.append(metrics), raising=False)
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setattr(InvestigationService, "inspect", inspect)
+    monkeypatch.setattr(InvestigationService, "events", lambda *args, **kwargs: [])
+    monkeypatch.setattr(InvestigationService, "review_context", lambda *args: None)
+    monkeypatch.setattr(InvestigationService, "start", start)
+    monkeypatch.setattr(InvestigationService, "review", reject)
+    page = AppTest.from_string(f"""
+from app.case_review import render_review
+render_review(public={public})
+""", default_timeout=30)
+    page.run()
+    assert not page.exception and len(reports) == int(public)
+    page.button(key="retry").click().run()
+    page.button(key="resume").click().run()
+    page.button(key="reject").click().run()
+    assert not page.exception
+    assert len(reports) == 2 * int(public)
+    page.button(key="confirm_reject").click().run()
+    page.run()
+    assert not page.exception and page.button(key="new_review")
+    assert len(reports) == 3 * int(public)
+    if public:
+        assert [(r["succeeded"], r["event_count"], r["waiting_for_review"]) for r in reports] == [
+            (False, 0, False), (True, 1, True), (True, 0, False)
+        ]

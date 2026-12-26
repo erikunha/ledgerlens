@@ -1,8 +1,9 @@
-"""Send opt-in operational counts for the public demo to its LangSmith project."""
+"""Send opt-in operational counts for the public demo and review to its LangSmith project."""
 
 import re
 import sys
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from http import HTTPStatus
 from os import getenv
 from threading import Lock, Thread
@@ -17,6 +18,7 @@ _PROJECT_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _RUNS_URL = "https://api.smith.langchain.com/api/v1/runs"
 _RUN_ID = "id"
 _API_KEY_HEADER = "x-api-key"
+_REVIEW_RUN = "ledgerlens-public-review"
 _DEMO_RUN = "ledgerlens-public-demo"
 _CHECK_RUN = "ledgerlens-public-demo-check"
 _CHECK_ARGS = ["--check"]
@@ -71,7 +73,7 @@ def _client(key: str) -> httpx.Client:
 
 
 def _submit(
-    project: str, key: str, name: str, *, succeeded: bool, duration_ms: int, span_count: int, tool_count: int
+    project: str, key: str, name: str, *, duration_ms: int, **metrics: int | bool
 ) -> str | None:
     end = datetime.now(UTC)
     if not _limit.reserve(end.date()):
@@ -85,14 +87,7 @@ def _submit(
         "inputs": {},
         "start_time": (end - timedelta(milliseconds=duration_ms)).isoformat(),
         "end_time": end.isoformat(),
-        "extra": {
-            "metadata": {
-                "succeeded": succeeded,
-                "duration_ms": duration_ms,
-                "span_count": span_count,
-                "tool_count": tool_count,
-            },
-        },
+        "extra": {"metadata": {"duration_ms": duration_ms, **metrics}},
     }
     # The ingest endpoint returns 202 before storage. Its response body cannot verify the run.
     with _client(key) as client, client.stream("POST", _RUNS_URL, json=payload) as response:
@@ -121,21 +116,50 @@ def record_investigation(*, succeeded: bool, duration_ms: int, span_count: int, 
 
 
 def queue_investigation(*, succeeded: bool, duration_ms: int, span_count: int, tool_count: int) -> None:
-    """Drop overlapping reports so a slow provider cannot block the answer or build up a queue."""
+    """Queue the public investigation without holding up the answer."""
+    _queue(partial(
+        record_investigation, succeeded=succeeded, duration_ms=duration_ms, span_count=span_count, tool_count=tool_count
+    ))
+
+
+def queue_review(*, succeeded: bool, duration_ms: int, event_count: int, waiting_for_review: bool) -> None:
+    """Send only operational counts and print the random receipt after acceptance."""
+    if type(succeeded) is not bool or type(waiting_for_review) is not bool:
+        return
+    if any(type(value) is not int or value < 0 for value in (duration_ms, event_count)):
+        return
+
+    def submit():
+        config = _configuration()
+        if config is None:
+            return
+        receipt = _submit(
+            *config, _REVIEW_RUN, succeeded=succeeded, duration_ms=duration_ms,
+            event_count=event_count, waiting_for_review=waiting_for_review,
+        )
+        if receipt:
+            print(receipt, flush=True)
+
+    _queue(submit)
+
+
+def _queue(report):
+    """Drop overlapping reports across both public workflows."""
     if not _configuration() or not _sending.acquire(blocking=False):
         return
 
     def send() -> None:
         try:
-            record_investigation(
-                succeeded=succeeded, duration_ms=duration_ms, span_count=span_count, tool_count=tool_count
-            )
+            report()
+        except Exception:
+            # Provider errors can contain sensitive details.
+            pass
         finally:
             _sending.release()
 
     try:
         Thread(target=send, name="ledgerlens-metrics", daemon=True).start()
-    except RuntimeError:
+    except Exception:
         _sending.release()
 
 

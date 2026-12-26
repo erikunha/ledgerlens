@@ -348,3 +348,33 @@ def test_blocked_trace_does_not_hold_the_response_or_start_more_workers(public_t
         finish.set()
     assert done.wait(1)
     assert attempts == [args]
+
+
+@pytest.mark.usefixtures("trace_config")
+def test_public_review_trace_payload(public_trace, provider, clock, monkeypatch, capsys):
+    monkeypatch.setattr(public_trace.Thread, "start", public_trace.Thread.run)
+    responses = iter((202, 403))
+    requests, _ = provider(lambda _: httpx.Response(next(responses), json={"error": "provider-secret"}))
+    metrics = dict(succeeded=True, duration_ms=30, event_count=4, waiting_for_review=True)
+    public_trace.queue_review(**metrics)
+    record(public_trace)
+    assert len(requests) == 1
+    payload = json.loads(requests[0].content)
+    assert UUID(payload["id"]).version == 4
+    assert payload == {
+        "id": payload["id"],
+        "name": "ledgerlens-public-review",
+        "session_name": _PROJECT,
+        "run_type": "chain",
+        "inputs": {},
+        "start_time": payload["start_time"],
+        "end_time": payload["end_time"],
+        "extra": {"metadata": metrics},
+    }
+    assert capsys.readouterr().out.strip() == payload["id"]
+    clock[0] += 60
+    public_trace.queue_review(**(metrics | {"event_count": "visitor-id"}))
+    public_trace.queue_review(**(metrics | {"succeeded": False, "waiting_for_review": False}))
+    assert len(requests) == 2
+    assert json.loads(requests[1].content)["extra"]["metadata"]["succeeded"] is False
+    assert capsys.readouterr().out == ""

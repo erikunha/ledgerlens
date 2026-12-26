@@ -67,8 +67,15 @@ With tracing enabled, each explicit check submits one synthetic run and prints i
 Open **Tracing** in the selected workspace and find `ledgerlens-public-demo-check` with that ID to confirm storage.
 In **Investigations**, select **Use this question** and **Send**. Look for the BRL 17.48 difference on TX-2048
 and a `ledgerlens-public-demo` trace. It contains timing, success and counts of spans and tool calls.
-Questions, responses, customer identifiers, SQL, error messages and keys stay out of the payload.
-The portal attempts at most one report per minute and 50 per UTC day per process. Restarting resets the counter.
+On the public **Case review** page, opening a fresh case, resuming it or confirming a decision can produce
+a `ledgerlens-public-review` trace. The metadata contains `duration_ms`, `event_count`, `succeeded` and
+`waiting_for_review`. Success means the operation returned, even if a reviewer still needs to act.
+The event count covers only the current operation. Changing language or opening a confirmation dialog
+does not execute the case again. When LangSmith accepts the submission, the server prints a random
+run ID. Find that ID in the project's tracing dashboard to verify storage.
+
+Questions, responses, edits, customer identifiers, SQL, error messages and keys stay out of both payloads.
+Investigations and reviews share one limit of one attempt per minute and 50 per UTC day per process. Restarting resets the counter.
 Check provider usage separately. These limits do not enforce a billing cap.
 
 ### Hosted demo
@@ -88,6 +95,19 @@ Keep the owner connection out of the web service. Set these values in the Space 
 | `LEDGERLENS_DATABASE_URL` (secret) | Session pooler URI for `ledgerlens_space.<project-ref>` on port 5432, database `postgres`, with `sslmode=verify-full` and `sslrootcert=/etc/ssl/certs/ledgerlens-supabase.crt`. |
 | `LEDGERLENS_OFFLINE` | `0` on the Space, so a visitor can connect their own OpenAI key. The container image defaults to `1`. |
 | `LEDGERLENS_TRACE_PROJECT` and `LEDGERLENS_TRACE_KEY` (secret key) | Optional operational tracing as described above. |
+
+To enable **Case review**, prepare the [checkpoint tables and synthetic sources](multiagent-investigations.md#set-up-postgresql)
+as the database owner. For the single server process, grant the existing roles after creating `ledgerlens_space`.
+
+```sql
+GRANT ledgerlens_policy_reader, ledgerlens_ledger_reader, ledgerlens_supervisor, ledgerlens_auditor
+    TO ledgerlens_space;
+```
+
+Pass `LEDGERLENS_PUBLIC_REVIEW=1` to the portal process through the host's environment allowlist.
+Open **Case review**. EC-11 pauses for a decision and EC-01 completes automatically. Open a second
+session to check that the first session's decision stays private. To disable review, unset the flag
+and restart the portal. Revoke the four roles from the server login when retiring the feature.
 
 The [startup check](../scripts/check_space_database.py) validates the endpoint, role, recording access and [sample digest](../data/ledger.ref.json).
 A failed check stops startup. See [the deployment boundaries](decisions/ADR-112-demo-providers.md).

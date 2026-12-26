@@ -42,7 +42,7 @@ The root opens Investigations. Open **Case review** or follow `/?view=review-cas
 
 The address carries only `view`, `lang` and `caso`. Choosing another case runs that case in a new conversation. Moving to another view and back keeps the conversation of the open page. Reloading the page starts a fresh run of the selected case. The local launcher requires loopback connections to both the server and database. It sets `LEDGERLENS_LOCAL_REVIEW=1` for Streamlit so Case review uses the synthetic profile while Investigations offers an optional visitor key. The public deployment uses its own review settings.
 
-The public server exposes review only when `LEDGERLENS_PUBLIC_REVIEW=1`. Provision the [investigation database](multiagent-investigations.md) and verify the server role, profile, checkpoint schema and read/write permissions before enabling it. The hosted path requires matching database connections and the Space pooler configuration. Each visitor gets a session-specific identity. Reloading starts another session. Use synthetic data only.
+The [hosted setup](demo.md#hosted-demo) covers database grants and optional [operational traces](demo.md#your-hosted-supabase-and-langsmith). The public server exposes review only when `LEDGERLENS_PUBLIC_REVIEW=1`. Provision the [investigation database](multiagent-investigations.md) and verify the server role, profile, checkpoint schema and read/write permissions before enabling it. The hosted path requires matching database connections and the Space pooler configuration. Each visitor gets a session-specific identity. Reloading starts another session. Use synthetic data only.
 
 ## Connect the API
 
