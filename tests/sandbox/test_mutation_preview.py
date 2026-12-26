@@ -15,7 +15,7 @@ from datetime import timedelta
 import pytest
 
 from ledgerlens.sandbox.branch import BranchLayer, SandboxBranch
-from ledgerlens.sandbox.mutation import MutationCommand, MutationRejected
+from ledgerlens.sandbox.mutation import MutationCommand, MutationRejected, status_for_code
 
 
 def _command(kind: str, payload: dict[str, object], key: str = "cmd-0001") -> MutationCommand:
@@ -69,6 +69,39 @@ def test_the_preview_answers_the_records_the_invariants_and_the_verdict(
 
 
 # --- the rules of the payload ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("scenario_id", "refund_id", "message"),
+    [
+        ("S06", "R-0740", "the refund has no payout to adjust"),
+        ("S09", "R-0750", "the refund has no payout to adjust"),
+        ("S07", "R-0720", "the refund has no FX operation to adjust"),
+    ],
+)
+def test_fx_adjustment_requires_a_payout_and_an_fx_operation(
+    layer: BranchLayer,
+    session_id: str,
+    forked_branch: SandboxBranch,
+    adjustment_payload: dict[str, object],
+    refund_id: str,
+    message: str,
+    event_count,
+) -> None:
+    branch_id = forked_branch.branch_id
+    before = layer.status(session_id, branch_id)
+    command = _command("refund.apply_fx_adjustment", {**adjustment_payload, "refund_id": refund_id})
+
+    for operation in (layer.preview_mutation, layer.commit_mutation):
+        with pytest.raises(MutationRejected) as refusal:
+            operation(session_id, branch_id, command)
+        assert refusal.value.code == "INVALID_STATE"
+        assert refusal.value.message == message
+        assert status_for_code(refusal.value.code) == 422
+        after = layer.status(session_id, branch_id)
+        assert after.revision == before.revision
+        assert after.current_canonical_hash == before.current_canonical_hash
+        assert event_count(branch_id) == 0
 
 
 def test_the_preview_refuses_an_unknown_kind_and_names_the_kinds_that_are_accepted(

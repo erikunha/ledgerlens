@@ -169,10 +169,14 @@ def local_correctness(value):
     return tr(percentage, percentage.replace(".", ","))
 
 
-def _case_label(record):
+def _case_name(record):
     scenario = record["id"]
     name = record["name"].replace("_", " ").capitalize()
-    return f"{scenario} · {tr(name, CASE_NAMES_PT.get(scenario, name))}"
+    return tr(name, CASE_NAMES_PT.get(scenario, name))
+
+
+def _case_label(record):
+    return f"{record['id']} · {_case_name(record)}"
 
 
 def _calculation_currency(tools):
@@ -267,6 +271,57 @@ def _open_recording(catalog, scenario):
     st.session_state["go_to"] = "recordings"
 
 
+def _claim_checks(events):
+    """Use the same recorded verdicts for playback and proof inspection."""
+    for event in events:
+        payload = event["payload"]
+        output = payload.get("outputs")
+        if payload.get("run_type") == "verifier" and isinstance(output, dict) and "claim_id" in output:
+            yield output
+
+
+def _verdict_summary(counts):
+    return " · ".join(_verdict_count(label, count) for label, count in counts.items())
+
+
+def _recorded_status(result, events):
+    """Keep the review decision distinct from the evidence behind individual claims."""
+    counts = Counter(item["label"] for item in _claim_checks(events))
+    review = result.get("requires_human_review")
+    status = []
+    if review is True:
+        status.append(tr("**Human review required**", "**Revisão humana necessária**"))
+    elif review is False:
+        status.append(tr("**No human review required**", "**Revisão humana dispensada**"))
+    if counts:
+        status.append(_verdict_summary(counts))
+    if status:
+        display = st.warning if review is True or counts.keys() - {"supported"} else st.info
+        display(" · ".join(status))
+
+
+def _recorded_answer(result, events):
+    """Separate commentary only when exactly one marker identifies the final answer."""
+    original = result.get("answer") or ""
+    marker = "\n\nFinal answer: "
+    before, _, after = original.partition(marker)
+    split = bool(before.strip() and after.strip() and marker not in after)
+    answer = after if split else original
+    st.write(answer or tr("This recording has no final answer.", "Esta gravação não tem resposta final."))
+    _recorded_status(result, events)
+    return split
+
+
+def _original_details(result, split):
+    if split or result.get("summary"):
+        with st.expander(tr("Original recording details", "Detalhes originais da gravação"), expanded=True):
+            if split:
+                st.caption(tr("Full response with execution notes", "Resposta completa com comentários de execução"))
+                st.text(result["answer"])
+            if result.get("summary"):
+                st.text(result["summary"])
+
+
 def render_replay():
     """Show the recorded answer, its calculation and links to the same recording's proof."""
     st.title(tr("Recordings", "Gravações"))
@@ -306,17 +361,11 @@ def render_replay():
         files, events = _recording(catalog, scenario, record)
         bundle = SITE / catalog / record["bundle_path"]
         result = events[-1]["payload"].get("outputs") or {}
-        answer, evidence = st.columns([1.5, 1], gap="large")
-        with answer:
+        with st.container():
             if is_pt():
                 st.caption("Pergunta, resposta e evidências originais da gravação")
             st.subheader(record["question"])
-            st.write(
-                result.get("answer")
-                or tr("This recording has no final answer.", "Esta gravação não tem resposta final.")
-            )
-            if result.get("summary"):
-                st.caption(result["summary"])
+            split = _recorded_answer(result, events)
 
             tools = list(_tool_results(events))
             for seq, name, output in tools:
@@ -332,7 +381,7 @@ def render_replay():
                 key="open_recording_proof",
                 type="primary",
             )
-        with evidence:
+        with st.container():
             st.subheader(tr("Supporting records", "Registros de apoio"))
             tool_count = len(tools)
             tool_label = (
@@ -360,21 +409,23 @@ def render_replay():
                     st.session_state[trace_key] = first_event
                 else:
                     st.session_state.setdefault(trace_key, history.get(trace_key, first_event))
-                selected = st.selectbox(
+                controls, event = st.columns([1, 2])
+                selected = controls.selectbox(
                     tr("Trace event", "Evento do rastreamento"),
                     by_sequence.keys(),
                     format_func=event_label,
                     key=trace_key,
                 )
                 history[trace_key] = selected
-                st.json(by_sequence[selected])
-                st.download_button(
-                    tr("Download recorded events", "Baixar eventos gravados"),
-                    files[EVENTS_FILE],
-                    file_name=EVENTS_FILE,
-                    mime="application/x-ndjson",
-                    on_click="ignore",
-                )
+                with controls:
+                    st.download_button(
+                        tr("Download recorded events", "Baixar eventos gravados"),
+                        files[EVENTS_FILE],
+                        file_name=EVENTS_FILE,
+                        mime="application/x-ndjson",
+                        on_click="ignore",
+                    )
+                event.json(by_sequence[selected])
         tools_per_row = 2
         for start in range(0, len(tools), tools_per_row):
             row = tools[start : start + tools_per_row]
@@ -388,6 +439,7 @@ def render_replay():
                 ):
                     _tool_summary(name, output)
                     st.json(output, expanded=1)
+        _original_details(result, split)
         ledger_column, provenance_column = st.columns(2)
         with ledger_column:
             with st.expander(tr("Ledger reads", "Consultas ao livro-razão"), expanded=True):
@@ -596,9 +648,9 @@ def render_proof(*, embedded=False):
             st.info(tr("No proof artifacts have been published.", "Nenhum artefato de evidência foi publicado."))
             return
         catalogs = {catalog: _recordings(catalog) for catalog in {key[0] for key in entries}}
-        entry_names = {
-            key: f"{_case_label(catalogs[key[0]][key[1]])} · {_catalog_name(CATALOG_LABELS[key[0]])}" for key in entries
-        }
+        catalog_names = {"replay": tr("Scripted", "Roteirizada"), "replay-real": tr("Real model", "Modelo real")}
+        case_names = {(catalog, scenario): _case_name(catalogs[catalog][scenario]) for catalog, scenario in entries}
+        entry_names = {key: f"{key[1]} · {catalog_names[key[0]]} · {name}" for key, name in case_names.items()}
         with st.container(horizontal=True, vertical_alignment="bottom"):
             selected = st.selectbox(
                 tr("Investigation", "Investigação"),
@@ -613,6 +665,7 @@ def render_proof(*, embedded=False):
                 on_click=_open_recording,
                 args=selected,
             )
+        st.write(case_names[selected])
         row = entries[selected]
         digest = row["artifact_id"]
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
@@ -622,29 +675,22 @@ def render_proof(*, embedded=False):
         catalog, scenario = selected
         _, events = _recording(catalog, scenario, catalogs[catalog][scenario])
         tools = list(_tool_results(events))
-        verifier = [
-            e["payload"]["outputs"]
-            for e in events
-            if e["payload"].get("run_type") == "verifier"
-            and isinstance(e["payload"].get("outputs"), dict)
-            and "claim_id" in e["payload"]["outputs"]
-        ]
+        verifier = list(_claim_checks(events))
         st.subheader(tr("Recorded verdict", "Veredito registrado"))
         counts = Counter(item["label"] for item in verifier)
-        st.write(
-            " · ".join(_verdict_count(label, count) for label, count in counts.items()) or artifact["verdict_summary"]
-        )
+        st.write(_verdict_summary(counts) or artifact["verdict_summary"])
         _download(path, tr("Download proof JSON", "Baixar JSON de evidências"))
         if is_pt():
             st.caption("Afirmação e comprovante no idioma original")
         st.write(row["claim"])
         if verifier:
+            claim_labels = {item["claim_id"]: _verdict_label(item["label"]) for item in verifier}
             check = st.selectbox(
                 tr("Inspect a claim", "Inspecionar uma afirmação"),
                 verifier,
-                format_func=lambda item: item["claim_id"],
-                key=f"proof_claim_{digest}",
-                width=240,
+                format_func=lambda item: f"{item['claim_id']} · {claim_labels[item['claim_id']]}",
+                key=localized_key(f"proof_claim_{digest}"),
+                width=320,
             )
             refs = check["evidence_ids"]
             st.caption(f"{_verdict_label(check['label'])} · {', '.join(refs)}")

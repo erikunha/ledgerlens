@@ -1,10 +1,14 @@
 """Check account translations and scripted question matching."""
 
 import pytest
+from fastapi.testclient import TestClient
 from streamlit.testing.v1 import AppTest
 
 from app import investigation_copy
 from ledgerlens import demo
+from ledgerlens.api.wiring import build_wired_app
+from ledgerlens.sandbox.store import FileBranchStore
+from tests.app.test_interactive_views import _button, _page
 
 
 def test_all_suggested_questions_keep_their_original_case_ids(monkeypatch):
@@ -249,3 +253,120 @@ def test_optional_key_can_be_forgotten_after_switching_to_demo(
         assert not page.exception and len(vault) == 0
         assert "credential" not in page.session_state
         assert "/v1/live-runs" not in requests
+
+
+def test_account_terms_and_refund_reasons_follow_the_language(monkeypatch):
+    translations = {
+        "Wallet": "Carteira digital",
+        "Other": "Outro",
+        "outside_refund_window": "Fora do prazo de reembolso",
+        "Customer asked for a full booking refund": "O cliente pediu o reembolso integral da reserva",
+        "Product returned": "Produto devolvido",
+    }
+    monkeypatch.setattr(investigation_copy, "is_pt", lambda: True)
+    for value, expected in translations.items():
+        assert investigation_copy.display_value(value) == expected
+    monkeypatch.setattr(investigation_copy, "is_pt", lambda: False)
+    assert investigation_copy.display_value("outside_refund_window") == "Outside the refund window"
+    assert investigation_copy.display_value("Wallet") == "Wallet"
+
+
+def test_trace_summary_is_localized_on_replay_without_changing_the_evidence():
+    page = AppTest.from_string("""
+import streamlit as st
+from app.streamlit_app import trace_summary
+from ledgerlens.observability.trace import Span
+summary = "Checked 4 sources in 0.2 s: 1 claim supported, 5 without evidence; goes to human review"
+root = Span("run", None, "investigate", "chain", "", outputs={"summary": summary})
+st.write(trace_summary([root])[0])
+st.write(root.outputs["summary"])
+""")
+    page.query_params["lang"] = "pt-BR"
+    page.run()
+    assert page.markdown[0].value == (
+        "4 fontes consultadas em 0,2 s. 1 afirmação sustentada, 5 sem evidência. Encaminhado para revisão humana."
+    )
+    page.query_params["lang"] = "en"
+    page.run()
+    assert page.markdown[0].value == page.markdown[1].value
+    assert page.markdown[0].value.startswith("Checked 4 sources")
+
+
+def test_missing_id_has_no_read_or_ownership_caption():
+    page = AppTest.from_string("""
+from app.streamlit_app import render_result
+from ledgerlens import demo
+from tests.test_demo import MANIFEST, _result, _evidence
+messages, _ = demo.offline_script(demo.UNKNOWN_ID_QUESTION, MANIFEST)
+evidence = _evidence("sql:1", "sql", '{"rows": []}', "SELECT id FROM transactions WHERE id = 'TX-9999'")
+result = _result(answer=messages[-1].content, evidence=[evidence])
+render_result(result, True, {"TX-2048"})
+""")
+    for lang, expected in (
+        ("en", "TX-9999 was not found in the available data"),
+        ("pt-BR", "TX-9999 não foi encontrada nos dados disponíveis"),
+    ):
+        page.query_params["lang"] = lang
+        page.run()
+        assert not page.exception
+        assert expected in page.markdown[0].value
+        assert not page.caption
+
+
+@pytest.mark.parametrize(
+    "locale, manual, provider",
+    [
+        (
+            "en",
+            "Price recorded manually and verified on 2026-11-08",
+            "Price published by the provider and verified on 2026-12-08",
+        ),
+        (
+            "pt-BR",
+            "Preço registrado manualmente e verificado em 08/11/2026",
+            "Preço publicado pelo provedor e verificado em 08/12/2026",
+        ),
+    ],
+)
+def test_settings_show_price_sources(tmp_path, monkeypatch, locale, manual, provider):
+    monkeypatch.setenv("LEDGERLENS_OFFLINE", "0")
+    api = build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))
+    with TestClient(api, base_url="https://testserver") as client:
+        page = _page("render_live", client)
+        page.query_params["lang"] = locale
+        page.session_state["open_live_settings"] = True
+        page.run()
+        captions = " ".join(item.value for item in page.caption)
+        assert manual in captions
+        assert provider in captions
+
+
+@pytest.mark.parametrize(
+    "locale, connect, warning",
+    [
+        ("en", "Connect key", "Enter your provider API key."),
+        ("pt-BR", "Conectar chave", "Informe a chave de API do provedor."),
+    ],
+)
+@pytest.mark.parametrize("value", ["", "   "])
+def test_settings_reject_blank_keys_after_consent(tmp_path, monkeypatch, locale, connect, warning, value):
+    monkeypatch.setenv("LEDGERLENS_OFFLINE", "0")
+    api = build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))
+    with TestClient(api, base_url="https://testserver") as client:
+        page = _page("render_live", client)
+        page.query_params["lang"] = locale
+        page.session_state["open_live_settings"] = True
+        page.run()
+        page.checkbox[0].check().run()
+        requests = []
+        client.event_hooks["request"].append(requests.append)
+        key_labels = ("Provider API key", "Chave de API do provedor")
+        next(field for field in page.text_input if field.label in key_labels).set_value(value)
+        _button(page, connect).click().run()
+        assert not any(request.url.path == "/v1/credentials" for request in requests)
+        assert [item.value for item in page.warning] == [warning]
+        controls = list(page)
+        key_field = next(field for field in page.text_input if field.label in key_labels)
+        assert controls.index(page.checkbox[0]) < controls.index(page.warning[0]) < controls.index(key_field)
+        assert page.checkbox[0].value
+        assert "credential" not in page.session_state

@@ -123,7 +123,7 @@ ol.ll-sources {margin:0;padding:0;list-style:none}
 .st-key-review-body [data-testid=stHorizontalBlock]:has(.st-key-review-rail) {flex-wrap:wrap;gap:.7rem}
 .st-key-review-body [data-testid=stColumn]:has(.st-key-review-rail),
 .st-key-review-body [data-testid=stColumn]:has(.st-key-review-verdict) {width:100%!important;flex:1 1 100%!important}
-.st-key-review-body [data-testid=stColumn]:has(.st-key-review-rail) {position:sticky;top:0;z-index:9;background:white}
+.st-key-review-body [data-testid=stColumn]:has(.st-key-review-rail) {position:static}
 .ll-flow {padding:.5rem 0;border-bottom:1px solid #dde4eb}
 .ll-flow ol {display:grid;grid-template-columns:1fr 1fr;gap:.4rem;margin:.35rem 0 0}
 .ll-flow li {gap:.35rem;padding:0}
@@ -136,7 +136,11 @@ ol.ll-sources {margin:0;padding:0;list-style:none}
 .ll-case td,.ll-case th {padding:.4rem .1rem}
 .ll-case h2 {font-size:1.23rem}
 .ll-case tfoot td,.ll-case tfoot td:last-child {font-size:1rem}
-.st-key-review-body button,.st-key-review-body textarea {scroll-margin-top:165px}
+.ll-case table {table-layout:fixed}
+.ll-case th,.ll-case td {overflow-wrap:normal;word-break:normal}
+.ll-case th:first-child {width:26%}
+.ll-case th:last-child {width:28%}
+.ll-case td {overflow-wrap:anywhere}
 }
 </style>
 """
@@ -323,8 +327,8 @@ def _source_name(ref, labels):
 
 def source_list(refs, *, labels=LABELS):
     rows = "".join(
-        f'<li><span>{index}</span><div><strong>{escape(_source_name(ref, labels))}</strong>'
-        f'<code>{escape(ref)}</code></div></li>'
+        f"<li><span>{index}</span><div><strong>{escape(_source_name(ref, labels))}</strong>"
+        f"<code>{escape(ref)}</code></div></li>"
         for index, ref in enumerate(refs, 1)
     )
     return f'<ol class="ll-sources">{rows}</ol>'
@@ -355,6 +359,7 @@ def _claim_groups(answer, refs):
 def review_record(answer, refs, *, labels=LABELS):
     numbers = {ref: index for index, ref in enumerate(refs, 1)}
     sections = []
+    original = ' lang="pt-BR"' if labels is CATALOGS[EN] else ""
     groups = _claim_groups(answer, numbers)
     for index, (ids, lines) in enumerate(groups):
         if ids is None:
@@ -363,24 +368,26 @@ def review_record(answer, refs, *, labels=LABELS):
             title = _source_name(ids[0], labels)
         else:
             title = ""
-        badges = "".join(
-            f'<span class="ll-reference">{labels["reference"]} {numbers[ref]}</span>' for ref in ids or ()
-        )
-        heading = f'<header><strong>{escape(title)}</strong>{badges}</header>' if title else ""
+        badges = "".join(f'<span class="ll-reference">{labels["reference"]} {numbers[ref]}</span>' for ref in ids or ())
+        heading = f"<header><strong>{escape(title)}</strong>{badges}</header>" if title else ""
         content = []
         next_ids = groups[index + 1][0] if index + 1 < len(groups) else ()
         if ids == () and next_ids and next_ids[0].startswith("policy:") and len(lines) == 1:
-            sections.append(f"<h4>{escape(lines[0])}</h4>")
+            sections.append(f"<h4{original}>{escape(lines[0])}</h4>")
             continue
         for line in lines:
-            if ids is None:
-                line = labels["pending_explanations"].get(line, line)
+            language = original
+            if ids is None and line in labels["pending_explanations"]:
+                language = ""
+                line = labels["pending_explanations"][line]
             key, sep, value = line.partition(": ")
             if ids and sep and len(key) <= MAX_FIELD_LABEL:
-                content.append(f'<div class="ll-field"><span>{escape(key)}</span><b>{escape(value)}</b></div>')
+                content.append(
+                    f'<div class="ll-field"{language}><span>{escape(key)}</span><b>{escape(value)}</b></div>'
+                )
             else:
-                content.append(f"<p>{escape(line)}</p>")
-        sections.append(f'<section>{heading}{"".join(content)}</section>')
+                content.append(f"<p{language}>{escape(line)}</p>")
+        sections.append(f"<section>{heading}{''.join(content)}</section>")
     return f'<div class="ll-record">{"".join(sections)}</div>'
 
 

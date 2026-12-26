@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import streamlit as st
 
 from app.language import is_pt, localized_key, tr
@@ -57,14 +58,18 @@ DISPLAY_NAME = "display_name"
 NAME = "name"
 ID_SUFFIX = "_id"
 
+ACCOUNT_RECORDS = (TRANSACTIONS, REFUNDS, CHARGEBACKS, FX, SETTLEMENTS)
 DATASET_LABELS = {
     TRANSACTIONS: "Transactions",
     REFUNDS: "Refunds",
     CHARGEBACKS: "Disputes",
     FX: "FX applications",
     SETTLEMENTS: "Settlements",
+    CUSTOMERS: "Customers",
+    MERCHANTS: "Merchants",
+    PROJECTOR_STATE: "Projector state",
 }
-SAMPLE_RECORDS = (*DATASET_LABELS, CUSTOMERS, MERCHANTS, PROJECTOR_STATE)
+SAMPLE_RECORDS = tuple(DATASET_LABELS)
 NAME_FIELDS = {CUSTOMERS: DISPLAY_NAME, MERCHANTS: NAME, PROJECTOR_STATE: NAME}
 RECORD_NAMES = {TRANSACTIONS: "payment", REFUNDS: "refund", CHARGEBACKS: "dispute", SETTLEMENTS: "settlement"}
 AGGREGATE_DATASETS = {
@@ -159,6 +164,21 @@ COLUMN_LABELS = {
     EVENT_TYPE: "Event type",
     "fx_applied_id": "FX ID",
 }
+MIN_COLUMN_WIDTH = 120
+NAME_COLUMN_WIDTH = 260
+DATE_COLUMN_WIDTH = 230
+DATE_COLUMNS = {
+    *DATE_FIELDS.values(),
+    "captured_at",
+    "resolved_at",
+    "deadline",
+    "period_end",
+    "expected_payout_date",
+    "paid_at",
+    "ingested_at",
+}
+HEADER_CHAR_WIDTH = 9
+HEADER_PADDING = 48
 
 DATASET_LABELS_PT = {
     TRANSACTIONS: "Transações",
@@ -312,11 +332,6 @@ VALUE_LABELS_PT = {
     },
     "fx_plan": {"standard": "Padrão", "markup": "Com margem"},
 }
-
-
-def dataset_label(dataset: str, *, full_sample: bool = False) -> str:
-    """Return a display label without changing the dataset key."""
-    return tr(dataset if full_sample else DATASET_LABELS.get(dataset, dataset), DATASET_LABELS_PT.get(dataset, dataset))
 
 
 def _display_value(field: str, value: Any) -> Any:
@@ -477,15 +492,37 @@ def _show_rows(rows: list[Row], dataset: str, key: str, full_sample: bool) -> li
             f"{total} registros encontrados · Exibindo {start} a {end} · Página {page} de {page_count}",
         )
     )
+    placeholder = tr("No value", "Sem valor")
+    fields = visible[0] if full_sample else COLUMNS[dataset]
+    labels = {field: _column_label(dataset, field) for field in fields}
+    columns = {}
+    for field, label in labels.items():
+        # Use the bounded label vocabulary so filtering never resizes a column.
+        header = field if full_sample and not is_pt() else label
+        vocabulary = VALUE_LABELS_PT.get(field, {})
+        values = vocabulary.values() if is_pt() else vocabulary.keys()
+        longest = max(len(header), max(map(len, values), default=0))
+        width = max(MIN_COLUMN_WIDTH, HEADER_PADDING + HEADER_CHAR_WIDTH * longest)
+        if field == NAME_FIELDS.get(dataset):
+            width = max(width, NAME_COLUMN_WIDTH)
+        if field in DATE_COLUMNS:
+            width = max(width, DATE_COLUMN_WIDTH)
+        columns[field if full_sample else label] = st.column_config.Column(header, width=width)
     if not full_sample:
-        frame = [
-            {_column_label(dataset, field): _display_value(field, row[field]) for field in COLUMNS[dataset]}
-            for row in visible
-        ]
+        frame = [{labels[field]: _display_value(field, row[field]) for field in fields} for row in visible]
+    elif is_pt():
+        # Keep raw values for export and localize the display layer only.
+        frame = pd.DataFrame(visible).style.format(
+            {
+                field: lambda value, field=field: _display_value(field, value)
+                for field in fields
+                if field in VALUE_LABELS_PT
+            },
+            na_rep=placeholder,
+        )
     else:
         frame = visible
-    labels = {field: _column_label(dataset, field) for field in visible[0]} if full_sample and is_pt() else None
-    st.dataframe(frame, hide_index=True, column_config=labels, placeholder=tr("No value", "Sem valor"))
+    st.dataframe(frame, hide_index=True, column_config=columns, placeholder=placeholder)
     return visible
 
 
@@ -610,6 +647,10 @@ def render_explorer(
     scope_column, results = st.columns([1, 2.7], gap="large")
     scope_column.subheader(tr("Filters", "Filtros"))
     dataset_column = scope_column
+    key = localized_key(f"explorer-payment-{account_id}-{payment_id}")
+    payment_index = 0
+    if key not in st.session_state and payment_id in payments:
+        payment_index = payments.index(payment_id) + 1
     selected_payment = scope_column.selectbox(
         tr("Payment scope", "Escopo de pagamento"),
         [all_data, *payments],
@@ -617,8 +658,8 @@ def render_explorer(
             all_data: tr(all_data, "Todos os dados da amostra" if full_sample else "Todos os dados da conta"),
             **{value: value for value in payments},
         }.__getitem__,
-        index=payments.index(payment_id) + 1 if payment_id in payments else 0,
-        key=localized_key(f"explorer-payment-{account_id}-{payment_id}"),
+        index=payment_index,
+        key=key,
     )
     scope = None if selected_payment == all_data else selected_payment
     context = f"explorer-{account_id}-{scope}"
@@ -637,20 +678,13 @@ def render_explorer(
     )
     if records.open:
         with records:
-            if full_sample:
-                dataset = dataset_column.selectbox(
-                    tr("Record type", "Tipo de registro"),
-                    SAMPLE_RECORDS,
-                    format_func={value: dataset_label(value, full_sample=True) for value in SAMPLE_RECORDS}.__getitem__,
-                    key=localized_key(f"{context}-dataset"),
-                )
-            else:
-                dataset = dataset_column.selectbox(
-                    tr("Record type", "Tipo de registro"),
-                    list(DATASET_LABELS),
-                    format_func={value: dataset_label(value) for value in DATASET_LABELS}.__getitem__,
-                    key=localized_key(f"{context}-dataset"),
-                )
+            labels = DATASET_LABELS_PT if is_pt() else DATASET_LABELS
+            dataset = dataset_column.selectbox(
+                tr("Record type", "Tipo de registro"),
+                SAMPLE_RECORDS if full_sample else ACCOUNT_RECORDS,
+                format_func=labels.__getitem__,
+                key=localized_key(f"{context}-dataset"),
+            )
             rows = (
                 transactions
                 if dataset == TRANSACTIONS and scope is None

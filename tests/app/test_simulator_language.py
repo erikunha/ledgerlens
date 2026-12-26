@@ -376,13 +376,13 @@ st.caption(_display_time("2026-12-21T14:00:00.788030-03:00"))
             "en",
             "Preview change",
             "BRANCH_EXPIRED",
-            "The branch expired. Return to the published case and preview the change again.",
+            "The private copy expired. Return to the published case and preview the change again.",
         ),
         (
             "pt-BR",
             "Pré-visualizar alteração",
             "BRANCH_EXPIRED",
-            "A ramificação expirou. Volte ao caso publicado e pré-visualize a alteração novamente.",
+            "A cópia privada expirou. Volte ao caso publicado e pré-visualize a alteração novamente.",
         ),
     ],
 )
@@ -468,3 +468,243 @@ def test_historical_live_result_preserves_provider_content_and_status(result, ex
     assert not page.exception
     assert any(expected in message.value for message in page.markdown)
     assert page.session_state.result == result
+
+
+@pytest.mark.parametrize(
+    "locale, ledger, account, title, error",
+    [
+        (
+            "en",
+            "Show ledger",
+            "Ledger account",
+            "Inspect this copy",
+            "Could not show the ledger. Check the account ID or use the case account C-0412.",
+        ),
+        (
+            "pt-BR",
+            "Mostrar razão",
+            "Conta no razão",
+            "Inspecionar esta cópia",
+            "Não foi possível mostrar o razão. Confira o identificador da conta ou use a conta do caso C-0412.",
+        ),
+    ],
+)
+def test_ledger_error_clears_previous_result_and_allows_retry(tmp_path, locale, ledger, account, title, error):
+    with TestClient(build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))) as client:
+        page = _page("render_sandbox", client)
+        _button(page, "Preview change").click().run()
+        _button(page, "Commit change").click().run()
+        page.query_params["lang"] = locale
+        page.run()
+        _button(page, ledger).click().run()
+        assert page.dataframe
+        next(item for item in page.text_input if item.label == account).input("C-9999999")
+        _button(page, ledger).click().run()
+        assert [item.value for item in page.error] == [error]
+        assert "branch_read" not in page.session_state
+        assert page.success
+        assert any(item.value == title for item in page.subheader)
+        assert any("private copy" in item.value or "cópia privada" in item.value for item in page.markdown)
+        next(item for item in page.text_input if item.label == account).input("C-0412")
+        _button(page, ledger).click().run()
+        assert not page.error and page.dataframe
+
+
+@pytest.mark.parametrize(
+    "locale, rate, preview, commit, negative, precision",
+    [
+        (
+            "en",
+            "Exchange rate",
+            "Preview change",
+            "Commit change",
+            "Enter an exchange rate greater than zero.",
+            "Use at most eight decimal places for the exchange rate.",
+        ),
+        (
+            "pt-BR",
+            "Taxa de câmbio",
+            "Pré-visualizar alteração",
+            "Confirmar alteração",
+            "Informe uma taxa de câmbio maior que zero.",
+            "Use até oito casas decimais na taxa de câmbio.",
+        ),
+    ],
+)
+def test_rate_errors_distinguish_sign_and_precision(tmp_path, locale, rate, preview, commit, negative, precision):
+    with TestClient(build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))) as client:
+        page = _page("render_sandbox", client)
+        page.query_params["lang"] = locale
+        page.run()
+        for value, message in (("-1", negative), ("5.412500001", precision)):
+            next(item for item in page.text_input if item.label == rate).input(value)
+            _button(page, preview).click().run()
+            assert [item.value for item in page.error] == [message]
+            assert not any(button.label == commit for button in page.button)
+        next(item for item in page.text_input if item.label == rate).input("5.41250000")
+        _button(page, preview).click().run()
+        assert not page.error and not _button(page, commit).disabled
+
+
+@pytest.mark.parametrize(
+    "case, kind, record",
+    [
+        ("S01", KIND_FX_ADJUSTMENT, "R-0731"),
+        ("S02", KIND_DUPLICATE, "TX-2051"),
+        ("S03", KIND_DEADLINE, "CB-0310"),
+    ],
+)
+@pytest.mark.parametrize("locale", ["en", "pt-BR"])
+def test_default_change_uses_a_case_record(tmp_path, locale, case, kind, record):
+    with TestClient(build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))) as client:
+        page = _page("render_sandbox", client, case=case)
+        page.query_params["lang"] = locale
+        page.run()
+        assert page.selectbox[1].value == kind
+        assert page.text_input[0].value == record
+
+
+@pytest.mark.parametrize(
+    "locale, preview, commit, undo, reset, reason",
+    [
+        ("en", "Preview change", "Commit change", "Undo last change", "Reset to published case", "Reason (optional)"),
+        (
+            "pt-BR",
+            "Pré-visualizar alteração",
+            "Confirmar alteração",
+            "Desfazer última alteração",
+            "Restaurar caso publicado",
+            "Motivo (opcional)",
+        ),
+    ],
+)
+def test_reset_restores_defaults_but_undo_keeps_manual_choice(tmp_path, locale, preview, commit, undo, reset, reason):
+    with TestClient(build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))) as client:
+        page = _page("render_sandbox", client, case="S03")
+        page.query_params["lang"] = locale
+        page.run()
+        page.selectbox[1].select(KIND_NOTE).run()
+        page.text_area[0].input("Example note")
+        next(field for field in page.text_input if field.label == reason).input("Example reason")
+        _button(page, preview).click().run()
+        _button(page, commit).click().run()
+        _button(page, undo).click().run()
+        assert page.selectbox[1].value == KIND_NOTE
+        assert page.text_area[0].value == "Example note"
+        _button(page, preview).click().run()
+        _button(page, commit).click().run()
+        _button(page, reset).click().run()
+        assert _button(page, reset).disabled
+        assert page.selectbox[1].value == KIND_DEADLINE
+        assert page.text_input[0].value == "CB-0310"
+        assert next(field for field in page.text_input if field.label == reason).value == ""
+        page.selectbox[1].select(KIND_NOTE).run()
+        assert page.text_area[0].value == ""
+
+
+@pytest.mark.parametrize(
+    "locale, retry_after, expected",
+    [
+        ("en", "1", "Too many requests. Wait 1 second and try again."),
+        ("en", "3", "Too many requests. Wait 3 seconds and try again."),
+        ("pt-BR", "1", "Muitas solicitações. Aguarde 1 segundo e tente novamente."),
+        ("pt-BR", "3", "Muitas solicitações. Aguarde 3 segundos e tente novamente."),
+        ("en", None, "the session holds 1 live branches and the cap is 1"),
+        ("pt-BR", None, "O limite de recursos foi atingido. Encerre a sessão para iniciar outra."),
+    ],
+)
+def test_preview_distinguishes_request_limit_from_copy_limit(locale, retry_after, expected):
+    import httpx
+
+    def backend(request):
+        if request.url.path == "/v1/sessions":
+            return httpx.Response(201, json={"id": "visitor"})
+        assert request.url.path == "/v1/sandboxes"
+        detail = (
+            "the session made more than 120 requests in 60 seconds"
+            if retry_after
+            else "the session holds 1 live branches and the cap is 1"
+        )
+        return httpx.Response(
+            429,
+            json={"code": "RESOURCE_LIMIT_EXCEEDED", "message": detail},
+            headers={"Retry-After": retry_after} if retry_after else {},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(backend), base_url="https://demo.test") as client:
+        page = _page("render_sandbox", client)
+        page.query_params["lang"] = locale
+        page.run()
+        _button(page, "Preview change" if locale == "en" else "Pré-visualizar alteração").click().run()
+        assert [item.value for item in page.error] == [expected]
+        assert any("RESOURCE_LIMIT_EXCEEDED" in item.value for item in page.caption)
+
+
+@pytest.mark.parametrize(
+    "case, transaction, en, pt",
+    [
+        ("S06", "TX-2090", "This refund has no payout yet.", "Este reembolso ainda não foi pago."),
+        ("S09", "TX-2095", "This refund has no payout yet.", "Este reembolso ainda não foi pago."),
+        (
+            "S07",
+            "TX-2030",
+            "The payment and refund use the same currency.",
+            "O pagamento e o reembolso usam a mesma moeda.",
+        ),
+    ],
+)
+@pytest.mark.parametrize("locale", ["en", "pt-BR"])
+def test_refund_without_conversion_offers_a_usable_preview(tmp_path, locale, case, transaction, en, pt):
+    with TestClient(build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))) as client:
+        page = _page("render_sandbox", client, case=case)
+        page.query_params["lang"] = locale
+        page.run()
+        assert page.selectbox[1].value == KIND_DUPLICATE
+        assert page.text_input[0].value == transaction
+        assert not any("exchange rate" in name or "taxa de câmbio" in name for name in page.selectbox[1].options)
+        assert any((en if locale == "en" else pt) in item.value for item in page.info)
+        _button(page, "Preview change" if locale == "en" else "Pré-visualizar alteração").click().run()
+        assert not page.error and not page.exception
+        assert not _button(page, "Commit change" if locale == "en" else "Confirmar alteração").disabled
+
+
+@pytest.mark.parametrize(
+    "locale, preview, expected",
+    [
+        ("en", "Preview change", "Check that the refund was paid before adjusting its exchange rate."),
+        ("pt-BR", "Pré-visualizar alteração", "Confira se o reembolso foi pago antes de ajustar a taxa de câmbio."),
+    ],
+)
+def test_fx_preview_explains_invalid_refund_state(locale, preview, expected):
+    import httpx
+
+    def backend(request):
+        if request.url.path == "/v1/sessions":
+            return httpx.Response(201, json={"id": "visitor"})
+        if request.url.path == "/v1/sandboxes":
+            return httpx.Response(201, json={"id": "copy", "revision": 0})
+        assert request.url.path == "/v1/sandboxes/copy/mutations/preview"
+        return httpx.Response(422, json={"code": "INVALID_STATE", "message": "the refund was not paid"})
+
+    with httpx.Client(transport=httpx.MockTransport(backend), base_url="https://demo.test") as client:
+        page = _page("render_sandbox", client)
+        page.query_params["lang"] = locale
+        page.run()
+        _button(page, preview).click().run()
+        assert [item.value for item in page.error] == [expected]
+        assert any("INVALID_STATE" in item.value for item in page.caption)
+
+
+def test_s03_language_switch_keeps_change_without_conflicting_default(tmp_path, caplog):
+    with TestClient(build_wired_app(runtime_dir=tmp_path, store=FileBranchStore(tmp_path / "sandbox"))) as client:
+        page = _page("render_sandbox", client, case="S03")
+        assert page.selectbox[1].value == KIND_DEADLINE
+        page.selectbox[1].select(KIND_NOTE).run()
+        page.query_params["lang"] = "pt-BR"
+        page.run()
+        assert not page.exception
+        change = page.selectbox[1]
+        assert change.label == "Alteração"
+        assert change.value == KIND_NOTE
+        assert change.proto.default == 0
+        assert "set via the Session State API" not in caplog.text

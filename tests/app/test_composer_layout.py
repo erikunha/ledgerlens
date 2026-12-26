@@ -10,6 +10,31 @@ from tests.app.test_streamlit import ask_button
 APP = Path(__file__).resolve().parents[2] / "app" / "streamlit_app.py"
 
 
+def test_narrow_dropdown_wraps_labels_without_resizing_virtual_rows():
+    page = AppTest.from_file(str(APP), default_timeout=60).run()
+    style = next(item.proto.body for item in page.get("html") if "<style>" in item.proto.body)
+    mobile = " ".join(style.split()).split("@media (max-width: 640px) {", 1)[1].split("@media", 1)[0]
+    row = '[data-testid="stSelectboxVirtualDropdown"] [role="option"]:not([aria-setsize])'
+    assert f"{row} {{ height: auto; min-height: 2.5rem; }}" in mobile
+    assert f"{row} [data-item-hl] {{ height: auto; white-space: normal; overflow-wrap: anywhere;" in mobile
+
+
+def test_rerun_hides_only_stale_outputs_and_actions():
+    page = AppTest.from_file(str(APP), default_timeout=60).run()
+    style = next(item.proto.body for item in page.get("html") if "<style>" in item.proto.body)
+    selector = (
+        '.block-container:has(.st-key-review-top, .st-key-brand) .stElementContainer[data-stale="true"]'
+        ":not( [data-retained], .st-key-demo-navigation *, "
+        ":has(input, textarea, select, .stSpinner, .stCacheSpinner, .stProgress))"
+    )
+    compact = " ".join(style.split())
+    assert f"{selector} {{ display: none; }}" in compact
+    stale_chat = '.st-key-chat .stChatMessage:has(.stElementContainer[data-stale="true"]:not([data-retained]))'
+    assert f"{stale_chat} {{ display: none; }}" in compact
+    stale_preview = '.st-key-simulator-decision .stElementContainer[data-stale="true"]:not([data-retained])'
+    assert f"{stale_preview} {{ display: none; }}" in compact
+
+
 def test_featured_draft_and_composer_precede_more_questions():
     page = AppTest.from_file(str(APP), default_timeout=60).run()
     featured = page.button(key="featured")
@@ -181,6 +206,8 @@ def test_statement_and_active_account_sections(locale):
     identities = [markdown for markdown in page.markdown if f", {account_id}]" in markdown.value]
     assert len(identities) == 1
     picker = page.selectbox(key="account")
+    if locale == "pt-BR":
+        assert page.get("popover")[0].proto.popover.label == "Trocar conta"
     picker_section = next(section for section in sections if picker in section)
     assert identities[0] in picker_section, "The active account belongs beside the account switcher"
     ask_button(page, "TX-2048").click().run()

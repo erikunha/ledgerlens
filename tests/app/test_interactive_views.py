@@ -500,3 +500,23 @@ def test_a_reload_drops_the_key_of_the_old_page(tmp_path, monkeypatch):
         # The old page that comes back, a tab that slept for example, learns that its key is gone.
         page.run()
         assert "credential" not in page.session_state
+
+
+@pytest.mark.parametrize(
+    "pricing, note",
+    [
+        ({"source": "manual"}, "Verification date unavailable"),
+        (
+            {"source": "provider", "last_verified": "invalid"},
+            "the price was verified on invalid and comes from provider",
+        ),
+        ({"source": "stale", "last_verified": "2026-12-01"}, "Price may be outdated"),
+        ({"source": "manual", "last_verified": "2026-12-01"}, "Price may be outdated"),
+        ({"source": "unknown", "input_per_1m_usd": None, "output_per_1m_usd": None}, "Price unavailable"),
+    ],
+)
+def test_price_note_preserves_api_warnings(pricing, note):
+    from app.interactive_views import _price_note
+
+    model = {"pricing": {"input_per_1m_usd": "1", "output_per_1m_usd": "2", **pricing}, "price_note": note}
+    assert _price_note(model) == note

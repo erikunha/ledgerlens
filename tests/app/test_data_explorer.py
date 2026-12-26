@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from app.data_explorer import SAMPLE_RECORDS
 from ledgerlens.api.accounts import scoped_ledger
 from ledgerlens.classic_store import open_projection
 from ledgerlens.eval.dataset import build_sample_ledger
@@ -122,6 +123,44 @@ def test_refund_event_opens_its_record_without_leaving_the_payment(explorer_page
     assert page.session_state["prepared"][1] == ["R-0731", "TX-2048"]
 
 
+def test_portuguese_headers_fit_all_sample_tables(sample_db: Path) -> None:
+    page = AppTest.from_string(f"""
+from pathlib import Path
+from app.data_explorer import EVENTS, SAMPLE_RECORDS, _show_rows, explore_rows
+for dataset in (*SAMPLE_RECORDS, EVENTS):
+    rows = explore_rows(Path({str(sample_db)!r}), dataset, full_sample=True)
+    _show_rows(rows[:1], dataset, dataset, True)
+""")
+    page.query_params["lang"] = "pt-BR"
+    page.run()
+    assert not page.exception
+    assert len(page.dataframe) == len(SAMPLE_RECORDS) + 1
+    for table in page.dataframe:
+        columns = json.loads(table.proto.columns)
+        for field in table.value.columns:
+            label = columns[field]["label"]
+            assert columns[field].get("width", 0) >= 40 + 8 * len(label), label
+
+
+@pytest.mark.parametrize("locale", ["en", "pt-BR"])
+def test_names_and_dates_fit_in_both_languages(sample_db: Path, locale: str) -> None:
+    page = AppTest.from_string(f"""
+from pathlib import Path
+from app.data_explorer import MERCHANTS, TRANSACTIONS, _show_rows, explore_rows
+merchants = explore_rows(Path({str(sample_db)!r}), MERCHANTS, full_sample=True)
+_show_rows(merchants, MERCHANTS, "merchants", True)
+_show_rows([{{"created_at": "2026-10-15T09:12:00Z"}}], TRANSACTIONS, "payments", True)
+""")
+    page.query_params["lang"] = locale
+    page.run()
+    assert not page.exception
+    merchants, payments = page.dataframe
+    name = merchants.value.set_index("id").loc["M-02", "name"]
+    timestamp = payments.value["created_at"].item()
+    assert json.loads(merchants.proto.columns)["name"]["width"] >= 40 + 8 * len(name)
+    assert json.loads(payments.proto.columns)["created_at"]["width"] >= 40 + 8 * len(timestamp)
+
+
 def test_full_sample_pages_native_rows_and_filters_tables_without_dates(sample_db: Path) -> None:
     page = AppTest.from_string(f"""
 from pathlib import Path
@@ -130,7 +169,6 @@ from app.data_explorer import render_explorer
 render_explorer(Path({str(sample_db)!r}), "sample", None, None, full_sample=True)
 """).run()
     assert not page.exception
-    dataset = _element(page.selectbox, "Record type")
     with closing(open_projection(sample_db)) as conn:
         table_names = {
             name
@@ -139,7 +177,7 @@ render_explorer(Path({str(sample_db)!r}), "sample", None, None, full_sample=True
             )
         }
         identifiers = [row[0] for row in conn.execute("SELECT id FROM transactions ORDER BY created_at DESC, id")]
-    assert set(dataset.options) == table_names - {"events"}
+    assert set(SAMPLE_RECORDS) == table_names - {"events"}
     assert any(f"{len(identifiers):,} matching rows" in item.value for item in page.caption)
     assert not any(element.label == "Ask about this record" for element in page.button)
     assert "card_fingerprint" in page.dataframe[0].value.columns

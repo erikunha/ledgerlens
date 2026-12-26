@@ -1,10 +1,18 @@
-"""Resolve language for each Streamlit session without sharing preferences between visitors."""
+"""Resolve language per session and localize native Streamlit controls."""
+
+from pathlib import Path
 
 EN = "en"
 PT = "pt-BR"
 LANGUAGE = "lang"
 SELECTOR = "portal_language"
 OPTIONS = {EN: "EN", PT: "PT"}
+
+
+# Only the trusted local script and a fixed locale flag enter the HTML.
+_NATIVE_CONTROLS = Path(__file__).with_name("native_controls.js").read_text(encoding="utf-8")
+_CONTROL_LABELS = "<script>" + _NATIVE_CONTROLS + "\nlocalizeControls(true);</script>"
+_RESET_LABELS = "<script>" + _NATIVE_CONTROLS + "\nlocalizeControls(false);</script>"
 
 
 def language() -> str:
@@ -36,6 +44,7 @@ def language_selector():
     current = language()
     if st.session_state.get(SELECTOR) != current:
         st.session_state[SELECTOR] = current
+    st.html(_CONTROL_LABELS if current == PT else _RESET_LABELS, unsafe_allow_javascript=True)
     st.segmented_control(
         "Language / Idioma",
         options=list(OPTIONS),

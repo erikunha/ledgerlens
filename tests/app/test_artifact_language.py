@@ -40,7 +40,102 @@ def test_project_language_keeps_research_quotes_and_scores(monkeypatch):
     assert page.tabs[3].selectbox[0].proto.set_value
     assert page.tabs[3].selectbox[0].proto.raw_value == "Proteção de consultas"
     assert any("Valida" in item.value for item in page.tabs[3].markdown)
-    assert "S01 · Margem cambial do reembolso" in page.tabs[2].selectbox[0].options[0]
+    assert page.tabs[2].selectbox[0].options[0] == "S01 · Roteirizada · Margem cambial do reembolso"
+    assert "Margem cambial do reembolso" in [item.value for item in page.tabs[2].markdown]
+    assert page.tabs[0].metric[2].label == "Perguntas sobre políticas resolvidas na reavaliação"
+    assert any(
+        "Dois modelos atribuíram os rótulos em uma avaliação cega" in item.value for item in page.tabs[0].caption
+    )
+
+
+def test_proof_selector_distinguishes_catalogs_before_case_name_in_both_languages(monkeypatch):
+    monkeypatch.setattr(artifact_views, "_recording", fixture_recording)
+    page = AppTest.from_string("from app.artifact_views import render_proof\nrender_proof()").run()
+    page.selectbox[0].select(("replay-real", "S02")).run()
+    for locale, scripted, real, name in (
+        ("en", "Scripted", "Real model", "Duplicate charge"),
+        ("pt-BR", "Roteirizada", "Modelo real", "Cobrança duplicada"),
+    ):
+        page.query_params["lang"] = locale
+        page.run()
+        selector = page.selectbox(key="proof_recording")
+        assert selector.value == ("replay-real", "S02")
+        assert f"S02 · {scripted} · {name}" in selector.options
+        assert f"S02 · {real} · {name}" in selector.options
+        assert selector.options[selector.index] == f"S02 · {real} · {name}"
+        if locale == "pt-BR":
+            assert selector.proto.raw_value == f"S02 · {real} · {name}"
+        assert name in [item.value for item in page.markdown]
+
+
+def test_proof_claim_verdicts_follow_language_and_keep_selection(monkeypatch):
+    monkeypatch.setattr(artifact_views, "_recording", fixture_recording)
+    page = AppTest.from_string("from app.artifact_views import render_proof\nrender_proof()").run()
+    page.selectbox[0].select(("replay", "S03")).run()
+    assert page.selectbox[1].options == [
+        "CL1 · Insufficient evidence",
+        "CL2 · Supported",
+        "CL3 · Insufficient evidence",
+    ]
+    page.selectbox[1].select_index(1).run()
+    page.query_params["lang"] = "pt-BR"
+    page.run()
+    assert page.selectbox[1].options == [
+        "CL1 · Evidência insuficiente",
+        "CL2 · Sustentado",
+        "CL3 · Evidência insuficiente",
+    ]
+    assert page.selectbox[1].value["claim_id"] == "CL2"
+    assert page.selectbox[1].proto.raw_value == "CL2 · Sustentado"
+
+
+@pytest.mark.parametrize("scenario", ["S07", "S11"])
+def test_real_model_commentary_stays_with_original_record(monkeypatch, scenario):
+    monkeypatch.setattr(artifact_views, "_recording", fixture_recording)
+    catalog = "replay-real"
+    record = artifact_views._recordings(catalog)[scenario]
+    _, events = fixture_recording(catalog, scenario, record)
+    result = events[-1]["payload"]["outputs"]
+    original = result["answer"]
+    final = original.split("\n\nFinal answer: ")[1]
+    page = AppTest.from_string("from app.artifact_views import render_replay\nrender_replay()")
+    page.query_params["lang"] = "pt-BR"
+    page.run()
+    page.radio[0].set_value("Real-model recording").run()
+    page.selectbox[0].select(scenario).run()
+    assert final in [item.value for item in page.markdown]
+    assert len(page.warning) == 1
+    assert "**Revisão humana necessária**" in page.warning[0].value
+    assert "evidência insuficiente" in page.warning[0].value
+    details = next(box for box in page.expander if box.label == "Detalhes originais da gravação")
+    assert not any(details in col.expander for col in page.columns)
+    assert original in [item.value for item in details.text]
+    assert result["summary"] in [item.value for item in details.text]
+
+
+def test_review_outcome_uses_recorded_flag_even_when_all_claims_supported(monkeypatch):
+    monkeypatch.setattr(artifact_views, "_recording", fixture_recording)
+    page = AppTest.from_string("from app.artifact_views import render_replay\nrender_replay()").run()
+    page.selectbox[0].select("S13").run()
+    assert page.warning[0].value == "**Human review required** · 6 supported claims"
+    page.selectbox[0].select("S02").run()
+    assert page.warning[0].value == "**No human review required** · 2 supported claims · 1 insufficient evidence claim"
+    page.selectbox[0].select("S01").run()
+    assert page.info[0].value == "**No human review required** · 6 supported claims"
+
+
+def test_recording_keeps_ambiguous_answer_intact_without_inventing_review(monkeypatch):
+    original = "First paragraph.\n\nFinal answer: one.\n\nFinal answer: two."
+
+    def recording(*args):
+        files, events = fixture_recording(*args)
+        events[-1]["payload"]["outputs"] = {"answer": original}
+        return files, events
+
+    monkeypatch.setattr(artifact_views, "_recording", recording)
+    page = AppTest.from_string("from app.artifact_views import render_replay\nrender_replay()").run()
+    assert original in [item.value for item in page.markdown]
+    assert not any("human review" in item.value.lower() for item in (*page.warning, *page.info))
 
 
 def test_recording_language_keeps_selected_artifact_and_trace(monkeypatch):
@@ -119,8 +214,15 @@ def test_recording_separates_evidence_from_answer_in_both_languages(monkeypatch)
         page.query_params["lang"] = locale
         page.run()
         assert not page.exception
-        assert any(col.selectbox and any(h.value == title for h in col.subheader) for col in page.columns)
-        assert any(any(b.key == "open_recording_proof" for b in col.button) for col in page.columns)
+        assert title in [h.value for h in page.subheader]
+        assert page.button(key="open_recording_proof")
+        assert not any(col.button for col in page.columns)
+        timeline = next(box for box in page.expander if box.json)
+        assert not any(timeline in col.expander for col in page.columns)
+        controls, event = timeline.get("column")
+        assert controls.selectbox[0].value == page.selectbox[1].value
+        assert controls.get("download_button")
+        assert len(event.json) == 1
 
 
 @pytest.mark.parametrize("locale", ["en", "pt-BR"])
@@ -130,8 +232,8 @@ def test_recording_tools_use_independent_rows_below_timeline(monkeypatch, locale
     page.query_params["lang"] = locale
     page.run()
     assert not page.exception and not page.error
-    timeline = next(col for col in page.columns if col.selectbox and col.json)
-    assert len(timeline.expander) == 1
+    timeline = next(box for box in page.expander if box.selectbox and box.json)
+    assert len(timeline.selectbox) == 1
     assert len(timeline.json) == 1
     tool_columns = [col for col in page.columns if any(" · " in box.label for box in col.expander)]
     assert len(tool_columns) == 4

@@ -445,9 +445,7 @@ def format_minor(amount_minor: int, currency: str) -> str:
     Why the text and never a float: a float carries a rounding error that a money value must not have.
     """
     exponent = currency_exponent(currency)
-    amount = (Decimal(amount_minor) / (Decimal(10) ** exponent)).quantize(
-        Decimal(1).scaleb(-exponent), ROUND_HALF_EVEN
-    )
+    amount = (Decimal(amount_minor) / (Decimal(10) ** exponent)).quantize(Decimal(1).scaleb(-exponent), ROUND_HALF_EVEN)
     return format(amount, "f")
 
 
@@ -589,6 +587,10 @@ def _validate_fx_adjustment(
                 "the applied rate is not a decimal number with at most eight decimals",
             ) from None
     if record is not None:
+        if record.get("payout_amount_minor") is None:
+            raise MutationRejected(CODE_INVALID_STATE, "the refund has no payout to adjust")
+        if record.get("fx_applied_id") is None:
+            raise MutationRejected(CODE_INVALID_STATE, "the refund has no FX operation to adjust")
         _assert_currency_of_the_record(payload, str(record.get("payout_currency")))
     effective_at = None
     if "effective_at" in payload:
@@ -616,9 +618,7 @@ def _assert_currency_of_the_record(payload: dict[str, Any], expected: str) -> No
         )
 
 
-def _validate_duplicate(
-    kind: MutationKind, command: MutationCommand, state: ProjectedState
-) -> ValidatedCommand:
+def _validate_duplicate(kind: MutationKind, command: MutationCommand, state: ProjectedState) -> ValidatedCommand:
     """The rules of the duplicate of a payment.
 
     The record the command names has to be in the branch, a payment that failed is not charged twice, and the branch
@@ -656,9 +656,7 @@ def _validate_duplicate(
     return ValidatedCommand(kind=kind.name, record_id=transaction_id, elapsed_seconds=elapsed)
 
 
-def _validate_deadline(
-    kind: MutationKind, command: MutationCommand, state: ProjectedState
-) -> ValidatedCommand:
+def _validate_deadline(kind: MutationKind, command: MutationCommand, state: ProjectedState) -> ValidatedCommand:
     """The rules of the change of the deadline of a chargeback.
 
     The record the command names has to be in the branch, a chargeback that was won or lost is a closed case, and the
@@ -872,8 +870,7 @@ def build_events(
     occurred_at = now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     event_type, payload = _event_of(validated)
     event_uid = hashlib.sha256(
-        canonical_json([branch_id, event_type, validated.record_id, occurred_at, payload, command_id])
-        .encode("utf-8")
+        canonical_json([branch_id, event_type, validated.record_id, occurred_at, payload, command_id]).encode("utf-8")
     ).hexdigest()
     event = SandboxEventRow(
         event_uid=event_uid,
@@ -1091,9 +1088,7 @@ def plan_undo(
     )
 
 
-def build_undo_event(
-    branch_id: str, target: SandboxEventRow, command_id: str, now: datetime
-) -> SandboxEventRow:
+def build_undo_event(branch_id: str, target: SandboxEventRow, command_id: str, now: datetime) -> SandboxEventRow:
     """The marker of the undo: it names the event it undoes and the request that produced it.
 
     Why the marker names the command id of the request that produced the undone event: the answers the branch
@@ -1106,9 +1101,9 @@ def build_undo_event(
         UNDO_COMMAND_ID: target.command_id or "",
     }
     event_uid = hashlib.sha256(
-        canonical_json(
-            [branch_id, EVENT_BRANCH_UNDONE, target.event_uid, occurred_at, payload, command_id]
-        ).encode("utf-8")
+        canonical_json([branch_id, EVENT_BRANCH_UNDONE, target.event_uid, occurred_at, payload, command_id]).encode(
+            "utf-8"
+        )
     ).hexdigest()
     return SandboxEventRow(
         event_uid=event_uid,
