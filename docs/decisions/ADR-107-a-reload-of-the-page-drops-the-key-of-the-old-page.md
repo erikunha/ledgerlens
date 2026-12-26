@@ -37,12 +37,12 @@ sequenceDiagram
     S->>A: POST /v1/sessions (cookie 1, held by S)
     S->>A: POST /v1/credentials (key, cookie 1)
     A-->>S: handle 1
-    loop every minute while the page is open
-        S->>A: POST /v1/credentials/heartbeat (handle 1)
+    loop every minute, any view
+        S->>A: POST /v1/credentials/heartbeat
     end
-    B->>S: reload (Streamlit session 2, empty state)
+    B->>S: reload (new session, empty state)
     S->>A: POST /v1/sessions (cookie 2)
-    Note over A: no beat for handle 1, so the vault drops it at the end of the idle time
+    Note over S,A: Idle timeout, key expiry or session end<br/>invalidates handle 1, whichever comes first.
 ```
 
 ## Options weighed
@@ -61,7 +61,7 @@ own it would also drop the key of a visitor who reads an answer for longer than 
 
 **The chosen shape: an idle time refreshed by a use and by a heartbeat of the open page.** The vault gives every
 credential an idle deadline of five minutes (`DEFAULT_IDLE_SECONDS`), never later than its time to live. A run that
-reads the key moves the deadline, and so does the new route `POST /v1/credentials/heartbeat`. The live view of the
+reads the key moves the deadline, and so does the new route `POST /v1/credentials/heartbeat`. Every view of the
 workspace calls that route from a fragment that reruns every minute. The browser drives the timer of a fragment, so
 the beats stop the moment the page is reloaded or closed.
 
@@ -85,7 +85,7 @@ from one hour to five minutes.
 ## Consequences
 
 - A visitor who reloads or closes the page connects the key again. The disclosure next to the key field says so.
-- A visitor who leaves the payments page for more than five minutes loses the key, because only that page beats.
+- Switching views keeps the key connected. Heartbeats never extend the absolute expiry or the API session.
 - A client of the API that is not the workspace keeps its key alive by using it or by calling the heartbeat route.
 - The heartbeat costs one small request per minute for each open page that holds a key.
 - An active run keeps its own copy of the key until it ends, as before, so an idle expiry never stops a run.

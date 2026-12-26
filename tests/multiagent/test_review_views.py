@@ -77,6 +77,36 @@ def test_navigation_names_the_task_in_each_language():
 
 
 @pytest.mark.parametrize("locale", ["en", "pt-BR"])
+def test_open_reasons_keep_other_gaps_and_explain_missing_rate_once(locale):
+    from app.review_views import CATALOGS, left_open
+
+    labels = CATALOGS[locale]
+    pending = [Reason.MISSING, Reason.SOURCE_GAP, Reason.SOURCE_GAP, Reason.INTENT]
+    html = left_open(pending, labels=labels, missing_date="2026-10-20")
+    assert html.count(labels["missing_body"].format(date="2026-10-20")) == 1
+    assert html.count(labels["reasons"][Reason.MISSING]) == 1
+    assert html.count(labels["reasons"][Reason.SOURCE_GAP]) == 1
+    assert labels["reasons"][Reason.INTENT] in html
+    assert labels["reasons"][Reason.MISSING] in left_open(pending, labels=labels)
+
+
+@pytest.mark.parametrize(
+    ("locale", "title", "language", "publication"),
+    [
+        ("en", "Investigation incomplete", "Portuguese", "Only verified findings are published."),
+        ("pt-BR", "Investigação incompleta", "português", "Só os achados verificados são publicados."),
+    ],
+)
+def test_incomplete_investigation_and_original_record_copy(locale, title, language, publication):
+    from app.review_views import CATALOGS, published
+
+    labels = CATALOGS[locale]
+    assert labels["interrupted"] == title
+    html = published("Reembolso confirmado.", [], labels=labels)
+    assert language in html and publication in html and "Reembolso confirmado." in html
+
+
+@pytest.mark.parametrize("locale", ["en", "pt-BR"])
 def test_readable_findings_keep_citations_and_escape_free_text(locale):
     from app.review_views import CATALOGS, review_record, source_list
 

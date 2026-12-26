@@ -183,13 +183,12 @@ def _review_content(view, events, facts, *, heading=st):
         st.caption(labels["edited_notice"].format(revision=view["revision"]))
         st.html(f'<div class="ll-case"><p style="white-space:pre-wrap">{escape(answer)}</p></div>')
     pending = view.get("pending", [])
-    if facts and facts["missing_rate"] and view["revision"] == 1:
-        # The comparison already explains the unavailable reference rate.
-        pending = [code for code in pending if code != Reason.MISSING]
     if settled:
         if pending:
-            st.html(left_open(pending, labels=labels))
-    elif view.get("proposal") and view["revision"] > 1:
+            missing_date = facts["refunded_on"] if facts and facts["missing_rate"] else None
+            st.html(left_open(pending, labels=labels, missing_date=missing_date))
+        return
+    if view.get("proposal") and view["revision"] > 1:
         messages = " ".join(labels["reasons"].get(code, code) for code in pending)
         if pending:
             st.html(note(labels["reaudit"], messages))

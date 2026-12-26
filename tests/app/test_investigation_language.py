@@ -155,7 +155,7 @@ def test_customer_can_reset_period_status_and_id_together():
 
 
 @pytest.mark.parametrize(
-    ("locale", "use", "field", "connect", "send", "back", "forget"),
+    ("locale", "use", "field", "connect", "send", "back", "forget", "notice", "consent"),
     [
         (
             "en",
@@ -165,6 +165,15 @@ def test_customer_can_reset_period_status_and_id_together():
             "Send to OpenAI",
             "Switch to demo",
             "Forget key",
+            (
+                "all views, including demo mode, until you select Forget key or the key expires",
+                "Closing or reloading the page stops signals from this tab",
+                "Reloading starts a session without the key",
+                "within {minutes} minutes of the last use or signal from this tab",
+                "sooner if the key or session expires",
+            ),
+            "I agree to send my key to the investigation API and pay for each investigation I send to OpenAI "
+            "with this key.",
         ),
         (
             "pt-BR",
@@ -174,6 +183,16 @@ def test_customer_can_reset_period_status_and_id_together():
             "Enviar para OpenAI",
             "Voltar à demonstração",
             "Esquecer chave",
+            (
+                "todas as telas, inclusive no modo de demonstração, até você selecionar Esquecer chave "
+                "ou a chave expirar",
+                "Fechar ou recarregar a página interrompe os sinais de atividade desta aba",
+                "Ao recarregar, você inicia uma sessão sem a chave",
+                "em até {minutes} minutos após o último uso ou sinal de atividade desta aba",
+                "antes disso se a chave ou a sessão expirar",
+            ),
+            "Concordo em enviar minha chave à API de investigação e pagar por cada investigação que eu enviar "
+            "à OpenAI com essa chave.",
         ),
     ],
 )
@@ -189,13 +208,15 @@ def test_optional_key_can_be_forgotten_after_switching_to_demo(
     send,
     back,
     forget,
+    notice,
+    consent,
 ):
     from pathlib import Path
 
     from fastapi.testclient import TestClient
 
     from ledgerlens.api.wiring import build_wired_app
-    from ledgerlens.byok.vault import CredentialVault
+    from ledgerlens.byok.vault import DEFAULT_IDLE_SECONDS, CredentialVault
     from ledgerlens.sandbox.store import FileBranchStore
 
     monkeypatch.setenv("LEDGERLENS_OFFLINE", "0")
@@ -211,6 +232,10 @@ def test_optional_key_can_be_forgotten_after_switching_to_demo(
         assert not page.exception and not requests
         assert page.button(key="use-openai").label == use
         page.button(key="use-openai").click().run()
+        rendered = " ".join(item.value for item in page.markdown)
+        for phrase in notice:
+            assert phrase.format(minutes=DEFAULT_IDLE_SECONDS // 60) in rendered
+        assert page.checkbox(key="live_consent").label == consent
         assert next(item for item in page.text_input if item.label == field).disabled
         assert next(item for item in page.button if item.label == connect).disabled
         page.checkbox(key="live_consent").check().run()

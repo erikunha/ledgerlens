@@ -56,11 +56,40 @@ def api(tmp_path, monkeypatch):
     return app, vault, now
 
 
+def test_each_portal_view_renews_the_connected_key_once_per_run(api):
+    """The portal and the investigation settings share one heartbeat."""
+    app, vault, now = api
+    with TestClient(app, base_url="https://testserver") as browser:
+        page = _connected_page(browser)
+        heartbeats = []
+        heartbeat_path = f"{interactive_views.CREDENTIALS}/heartbeat"
+
+        def record_heartbeat(request):
+            if request.url.path == heartbeat_path:
+                heartbeats.append(request.url.path)
+
+        browser.event_hooks["request"].append(record_heartbeat)
+        counts = {}
+        for view in ("explore-data", "case-simulator", "recordings", "project-details", "investigations"):
+            heartbeats.clear()
+            now[0] += timedelta(seconds=DEFAULT_IDLE_SECONDS - 1)
+            page.button(key=f"nav-{view}").click().run()
+            assert not page.exception
+            assert page.query_params["view"] == view
+            counts[view] = len(heartbeats)
+        assert all(count == 1 for count in counts.values()), counts
+
+        now[0] += timedelta(seconds=DEFAULT_IDLE_SECONDS)
+        page.run()
+        assert not page.exception
+        assert "credential" not in page.session_state
+        assert len(vault) == 0
+
+
 def test_the_key_survives_views_language_and_case_and_outlives_the_idle_time_away_from_the_composer(api):
     """Reading Recordings or Project details for longer than the idle time must not drop the key.
 
-    The page beats for its key from one view only, so a visitor who reads elsewhere stops the beats and the vault
-    drops the key at the end of the idle time. The page re-runs after each click, which stands for the browser timer.
+    Every view renews the key. The page re-runs after each click to simulate the browser timer.
     """
     app, vault, now = api
     with TestClient(app, base_url="https://testserver") as browser:

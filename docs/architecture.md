@@ -340,7 +340,7 @@ The repository serves the demo with the wired application of the demo (`ledgerle
 | The key arrives | The visitor posts the provider and the key. The key lives in the memory of the process and nowhere else: no file, no database, no log, no trace, no URL, and it never travels back to the client | `accept_credential` in `ledgerlens/api/byok.py`; `CredentialVault.accept` in `ledgerlens/byok/vault.py` |
 | The handle | The vault answers with a handle that is opaque and random, never derived from the secret, and bound to the session of the visitor. It carries the provider, the creation and the expiry, and never the secret | `CredentialVault._new_handle` and `CredentialHandle.to_public_dict` in `ledgerlens/byok/vault.py` |
 | A handle of another session | It is refused with the same message as a handle that never existed, so a visitor cannot learn that the handle of another session exists | `CredentialVault.resolve`; `CredentialUnknown` in `ledgerlens/byok/errors.py` |
-| The death of the credential | The visitor forgets it, the session ends, the time to live passes, the vault is full, the server restarts, or the provider refuses the key too many times | `CredentialVault.forget`, `forget_session`, `_sweep_locked`, `_make_room_locked` and `record_failure` in `ledgerlens/byok/vault.py` |
+| The death of the credential | The visitor forgets it, the session ends, the idle or absolute deadline passes, the vault is full, the server restarts, or the provider refuses the key too many times | `CredentialVault.forget`, `forget_session`, `_sweep_locked`, `_make_room_locked` and `record_failure` in `ledgerlens/byok/vault.py` |
 | The time to live | It is the smaller of the life of the vault and the life the session has left, and never less than a second, so a credential never outlives the session that holds it | `_the_time_to_live_of_a_credential` in `ledgerlens/api/byok.py` |
 | The secret of a credential that is gone | The vault does not keep it. While a run lives, the coordinator holds the secret of that run in the memory of the process, scrubs everything it writes with it at every depth of a payload, and releases it when the run ends | `LiveRunCoordinator._run_the_case` and `_RunSecret` in `ledgerlens/api/live_run.py` |
 | The endpoint of the provider | It is an allowlist of published endpoints, and a link-local or a loopback address is refused in public mode | `ALLOWED_ENDPOINTS` and `endpoint_verdict` in `ledgerlens/byok/adapter.py` |
@@ -355,7 +355,7 @@ stateDiagram-v2
   RunSecretReleased --> [*]
   HandleActive --> Gone: the visitor forgets it
   HandleActive --> Gone: the session ends
-  HandleActive --> Gone: the time to live passes
+  HandleActive --> Gone: idle or absolute expiry
   HandleActive --> Gone: the vault is full
   HandleActive --> Gone: the provider refuses the key too many times
   HandleActive --> Gone: the server restarts

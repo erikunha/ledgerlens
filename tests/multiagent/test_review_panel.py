@@ -367,21 +367,29 @@ def test_optional_local_review_does_not_enable_public_review(local_review, monke
     assert not REVIEW_CONTROLS.intersection(button.label for button in page.button)
 
 
-def test_panel_resumes_interrupted_running_case(pg_store, panel):
+@pytest.mark.parametrize("locale", ["en", "pt-BR"])
+@pytest.mark.parametrize("stop_at", [Notice.START, Notice.DELEGATED])
+def test_panel_resumes_interrupted_running_case(pg_store, panel, locale, stop_at):
     service = InvestigationService(pg_store, partial(open_workbench, load_profile()))
 
     def disconnect(event):
-        if event["event"] == Notice.DELEGATED:
-            raise ConnectionError("interrupted after delegation")
+        if event["event"] == stop_at:
+            raise ConnectionError("interrupted")
 
-    with pytest.raises(ConnectionError, match="interrupted after delegation"):
+    with pytest.raises(ConnectionError, match="interrupted"):
         service.start(ACTOR, THREAD, case_id=PENDING_CASE, request_id="another-client", on_event=disconnect)
     running = service.inspect(ACTOR, THREAD)
     assert running["status"] == ACTIVE
     with connect_runtime(pg_store) as db:
-        assert db.execute("SELECT 1 FROM checkpoints WHERE thread_id=%s", (running["run_id"],)).fetchone()
+        checkpoint = db.execute("SELECT 1 FROM checkpoints WHERE thread_id=%s", (running["run_id"],)).fetchone()
+        assert bool(checkpoint) == (stop_at == Notice.DELEGATED)
 
-    page = panel(caso=PENDING_CASE, thread=THREAD)
+    page = panel(caso=PENDING_CASE, thread=THREAD, lang=locale)
+    if stop_at == Notice.START:
+        message = _right_column(page)
+        assert "checkpoint" not in message and "ponto salvo" not in message
+        assert page.button(key="resume").label in message
+        assert page.button(key="refresh").label in message
     page.button(key="resume").click().run()
 
     assert not page.exception and not page.warning and not page.error
@@ -561,6 +569,7 @@ def test_panel_decision_cannot_confirm_a_newer_revision(pg_store, panel, locale)
     assert edited["revision"] == pending["revision"] + 1
     events = service.events(ACTOR, THREAD)
     page.button(key="confirm_approve").click().run()
+    assert page.button(key="refresh").label in page.warning[-1].value
     assert not page.exception and not page.error
     assert service.inspect(ACTOR, THREAD) == edited
     assert service.events(ACTOR, THREAD) == events
@@ -799,12 +808,19 @@ def _right_column(page):
 
 
 @pytest.mark.parametrize("locale", ["en", "pt-BR"])
-def test_right_column_after_approval_shows_the_published_answer_and_a_neutral_open_part(pg_store, panel, locale):
+@pytest.mark.parametrize("edit", [False, True])
+def test_right_column_after_approval_shows_the_published_answer_and_a_neutral_open_part(pg_store, panel, locale, edit):
     labels = CATALOGS[locale]
     service, page, pending = _pending_review(pg_store, panel, locale)
     before = _right_column(page)
     assert labels["missing_title"] in before and labels["pending"] in before
     assert labels["published"] not in before
+
+    if edit:
+        page.button(key="edit").click().run()
+        page.text_area(key="edited_text").set_value(pending["proposal"] + "\nEfetuei o estorno.").run()
+        page.button(key="confirm_edit").click().run()
+        assert service.inspect(ACTOR, THREAD)["revision"] == pending["revision"] + 1
 
     page.button(key="approve").click().run()
     page.button(key="confirm_approve").click().run()
@@ -815,12 +831,21 @@ def test_right_column_after_approval_shows_the_published_answer_and_a_neutral_op
     blocks = [element.proto.body for element in page.get("html")]
     published = next(body for body in blocks if labels["published"] in body)
     assert final["status"] == WITH_PENDING and "reembolsado" in published
+    if edit:
+        assert "Efetuei o estorno." not in published
+        assert "as submitted" not in published and "como foram enviadas" not in published, published
     answer_lines = final["result"]["answer"].splitlines()
     unproven = [line for line in answer_lines if line.startswith(("Informação pendente: ", "Missing information: "))]
     assert unproven and all(line.partition(": ")[2] not in published for line in unproven)
     # Only validated content is published: the unproven part is not copied into the block.
     assert labels["missing_title"] not in after
     open_part = next(body for body in blocks if labels["left_pending"] in body)
+    date = "2026-10-20" if locale == "en" else "20/10/2026"
+    explanation = labels["missing_body"].format(date=date)
+    assert explanation in open_part and after.count(explanation) == 1
+    assert explanation not in published
+    if locale == "en":
+        assert "Portuguese" in published
     assert labels["reasons"][Reason.SOURCE_GAP] in open_part
     # The open part is information, not a review alert: it does not use the alert style of the pending state.
     assert "ll-note" not in open_part and "ll-note" not in published
