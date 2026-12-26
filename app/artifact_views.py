@@ -322,6 +322,29 @@ def _original_details(result, split):
                 st.text(result["summary"])
 
 
+def _hide_previous_result(key, scenario, result_key, *, catalog_label=None, catalog_index=None):
+    """Hide the old result when the browser commits a new selection."""
+    if not re.fullmatch(r"S[0-9]+", scenario):
+        return
+    # Keep case names from the dataset out of CSS. Only the validated ID and fixed catalog label are needed.
+    prefix = f"{scenario} ·"
+    if catalog_label:
+        prefix += f" {catalog_label} ·"
+    condition = (
+        f'.block-container:has(.st-key-{key} input[role="combobox"][aria-expanded="false"]'
+        f'[value]:not([value^="{prefix}"]))'
+    )
+    targets = [f"{condition} .st-key-{result_key}"]
+    if catalog_label:
+        targets.append(f"{condition} .st-key-open_proof_recording")
+    if catalog_index is not None:
+        targets.append(
+            f'.block-container:has(.st-key-recording_kind input[type="radio"]'
+            f':checked:not([value="{catalog_index}"])) .st-key-{result_key}'
+        )
+    st.html(f"<style>{', '.join(targets)} {{ display: none; }}</style>")
+
+
 def render_replay():
     """Show the recorded answer, its calculation and links to the same recording's proof."""
     st.title(tr("Recordings", "Gravações"))
@@ -359,6 +382,14 @@ def render_replay():
         st.session_state["last_recording"] = (catalog, scenario)
         record = records[scenario]
         files, events = _recording(catalog, scenario, record)
+        _render_recording_result(catalog, scenario, record, files, events, target)
+
+
+def _render_recording_result(catalog, scenario, record, files, events, target):
+    """Group the answer, events and downloads for the selected recording."""
+    catalog_index = list(CATALOGS.values()).index(catalog)
+    _hide_previous_result("recording_scenario", scenario, "replay_result", catalog_index=catalog_index)
+    with st.container(key="replay_result"):
         bundle = SITE / catalog / record["bundle_path"]
         result = events[-1]["payload"].get("outputs") or {}
         with st.container():
@@ -665,7 +696,6 @@ def render_proof(*, embedded=False):
                 on_click=_open_recording,
                 args=selected,
             )
-        st.write(case_names[selected])
         row = entries[selected]
         digest = row["artifact_id"]
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
@@ -674,6 +704,14 @@ def render_proof(*, embedded=False):
         artifact = _read(path)
         catalog, scenario = selected
         _, events = _recording(catalog, scenario, catalogs[catalog][scenario])
+        _hide_previous_result("proof_recording", scenario, "proof_result", catalog_label=catalog_names[catalog])
+        _render_proof_result(case_names[selected], row, digest, path, artifact, events)
+
+
+def _render_proof_result(case_name, row, digest, path, artifact, events):
+    """Keep the verdict, evidence and receipt together for the selected case."""
+    with st.container(key="proof_result"):
+        st.write(case_name)
         tools = list(_tool_results(events))
         verifier = list(_claim_checks(events))
         st.subheader(tr("Recorded verdict", "Veredito registrado"))

@@ -179,6 +179,7 @@ DATE_COLUMNS = {
 }
 HEADER_CHAR_WIDTH = 9
 HEADER_PADDING = 48
+EVENT_UID_LENGTH = 64
 
 DATASET_LABELS_PT = {
     TRANSACTIONS: "Transações",
@@ -502,6 +503,8 @@ def _show_rows(rows: list[Row], dataset: str, key: str, full_sample: bool) -> li
         vocabulary = VALUE_LABELS_PT.get(field, {})
         values = vocabulary.values() if is_pt() else vocabulary.keys()
         longest = max(len(header), max(map(len, values), default=0))
+        if field == EVENT_UID:
+            longest = max(longest, EVENT_UID_LENGTH)
         width = max(MIN_COLUMN_WIDTH, HEADER_PADDING + HEADER_CHAR_WIDTH * longest)
         if field == NAME_FIELDS.get(dataset):
             width = max(width, NAME_COLUMN_WIDTH)
@@ -522,6 +525,9 @@ def _show_rows(rows: list[Row], dataset: str, key: str, full_sample: bool) -> li
         )
     else:
         frame = visible
+    if page_count > 1:
+        # Leave room for the floating table toolbar below the page controls.
+        st.space("small")
     st.dataframe(frame, hide_index=True, column_config=columns, placeholder=placeholder)
     return visible
 

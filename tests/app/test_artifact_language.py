@@ -48,6 +48,54 @@ def test_project_language_keeps_research_quotes_and_scores(monkeypatch):
     )
 
 
+@pytest.mark.parametrize("locale, catalog", [("en", "Real model"), ("pt-BR", "Modelo real")])
+@pytest.mark.parametrize("view", ["replay", "proof"])
+def test_closed_selector_hides_only_the_previous_result(monkeypatch, locale, catalog, view):
+    monkeypatch.setattr(artifact_views, "_recording", fixture_recording)
+    page = AppTest.from_string(f"from app.artifact_views import render_{view}\nrender_{view}()")
+    page.query_params["lang"] = locale
+    page.run()
+    proof = view == "proof"
+    key = "proof_recording" if proof else "recording_scenario"
+    prefix = f"S02 · {catalog} ·" if proof else "S02 ·"
+    if not proof:
+        page.radio[0].set_value("Real-model recording").run()
+    page.selectbox(key=key).select(("replay-real", "S02") if proof else "S02").run()
+    assert not page.exception
+    selector = page.selectbox(key=key)
+    label = selector.options[selector.index]
+    assert label.startswith(prefix)
+    condition = (
+        f'.block-container:has(.st-key-{key} input[role="combobox"][aria-expanded="false"]'
+        f'[value]:not([value^="{prefix}"]))'
+    )
+    targets = [f".st-key-{view}_result"]
+    if proof:
+        targets.append(".st-key-open_proof_recording")
+    styles = [element.proto.body for element in page.get("html") if condition in element.proto.body]
+    assert len(styles) == 1
+    style = styles[0]
+    for target in targets:
+        assert f"{condition} {target}" in style
+    assert "display: none" in style
+    assert label not in style
+    if not proof:
+        radio = '.block-container:has(.st-key-recording_kind input[type="radio"]:checked:not([value="1"]))'
+        assert f"{radio} .st-key-replay_result" in style
+
+
+def test_recording_selector_rejects_unsafe_css_prefix(monkeypatch):
+    records = artifact_views._recordings("replay")
+    invalid = 'S01"]</style>'
+    record = {**records["S01"], "id": invalid}
+    monkeypatch.setattr(artifact_views, "_recordings", lambda catalog: {invalid: record})
+    monkeypatch.setattr(artifact_views, "_recording", fixture_recording)
+    page = AppTest.from_string("from app.artifact_views import render_replay\nrender_replay()").run()
+    assert not page.exception
+    assert page.button(key="open_recording_proof")
+    assert not any(invalid in element.proto.body for element in page.get("html"))
+
+
 def test_proof_selector_distinguishes_catalogs_before_case_name_in_both_languages(monkeypatch):
     monkeypatch.setattr(artifact_views, "_recording", fixture_recording)
     page = AppTest.from_string("from app.artifact_views import render_proof\nrender_proof()").run()

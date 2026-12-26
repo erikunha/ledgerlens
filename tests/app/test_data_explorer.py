@@ -161,6 +161,38 @@ _show_rows([{{"created_at": "2026-10-15T09:12:00Z"}}], TRANSACTIONS, "payments",
     assert json.loads(payments.proto.columns)["created_at"]["width"] >= 40 + 8 * len(timestamp)
 
 
+@pytest.mark.parametrize("locale", ["en", "pt-BR"])
+def test_event_uid_column_width_fits_generated_identifier(locale: str) -> None:
+    page = AppTest.from_string("""
+from app.data_explorer import EVENTS, _show_rows
+from ledgerlens.sim.events import Event
+
+event = Event("payment.failed", "transaction", "TX-2048", "2026-10-15T09:12:00Z", {"reason": "declined"}, "synthetic")
+_show_rows([{"event_uid": event.event_uid, "occurred_at": event.occurred_at}], EVENTS, "events", True)
+""")
+    page.query_params["lang"] = locale
+    page.run()
+    assert not page.exception
+    table = page.dataframe[0]
+    uid = table.value["event_uid"].item()
+    assert json.loads(table.proto.columns)["event_uid"]["width"] >= 40 + 8 * len(uid)
+
+
+def test_toolbar_clearance_only_between_pagination_and_table() -> None:
+    page = AppTest.from_string("""
+from app.data_explorer import EVENTS, ROWS_PER_PAGE, _show_rows
+
+rows = [{"event_id": index} for index in range(ROWS_PER_PAGE + 1)]
+_show_rows(rows, EVENTS, "events", True)
+_show_rows(rows[:-1], EVENTS, "single", True)
+""").run()
+    assert not page.exception
+    assert page.number_input[0].key == "events-page"
+    layout = [item.type for item in page.main if item.type in ("number_input", "space", "dataframe")]
+    assert layout == ["number_input", "space", "dataframe", "dataframe"]
+    assert page.get("space")[0].size == "small"
+
+
 def test_full_sample_pages_native_rows_and_filters_tables_without_dates(sample_db: Path) -> None:
     page = AppTest.from_string(f"""
 from pathlib import Path
