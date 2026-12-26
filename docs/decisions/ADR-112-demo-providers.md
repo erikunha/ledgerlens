@@ -16,7 +16,7 @@ The [runtime login](../../scripts/space_access.sql) reads recordings, creates ac
 
 The Space runs one API process with one shared store. Its [simulator pool](ADR-026-the-store-serialises-the-writes-of-a-branch.md) uses up to four of the login's twelve database connections. Ledger queries, recording reads and other operations share the remaining capacity.
 
-The public investigation worker disables automatic tracing. An independent sender can report operational counts to one LangSmith project. It drops overlapping reports so tracing outages cannot delay answers. The [demo guide](../demo.md) describes setup and verification.
+Public investigations and case reviews disable automatic tracing. Both share a sender that reports operational counts to one LangSmith project. A review sends its duration, event count, success flag and whether a human decision is pending. The server logs the random trace ID after acceptance. It drops overlapping reports so tracing outages cannot delay answers. The [demo guide](../demo.md) describes setup and verification.
 
 ## Consequences
 

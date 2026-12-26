@@ -3,10 +3,12 @@
 import os
 from functools import partial
 from html import escape
+from time import monotonic_ns
 from uuid import uuid4
 
 import psycopg
 import streamlit as st
+from langsmith import tracing_context
 from psycopg.conninfo import conninfo_to_dict
 
 from app.language import EN, PT, language, tr
@@ -49,6 +51,7 @@ from ledgerlens.multiagent.service import (
 )
 from ledgerlens.multiagent.state import Notice, Reason
 from ledgerlens.multiagent.workbench import WorkbenchError, evidence_version, open_workbench
+from ledgerlens.observability import public_trace
 
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 DEFAULT_CASE = "EC-11"
@@ -262,7 +265,7 @@ def _case_header(profile):
     return case_id, thread
 
 
-def _investigation(profile, case_id, thread, rail, subject, heading):
+def _investigation(profile, case_id, thread, rail, subject, heading, *, public=False):
     labels = CATALOGS[language()]
     service = InvestigationService(None, partial(open_workbench, profile), locale=profile.language)
     actor = Principal(subject, profile.cases[case_id].account_id, REVIEWER)
@@ -283,6 +286,23 @@ def _investigation(profile, case_id, thread, rail, subject, heading):
         rail.html(timeline(view, events, running=True, labels=labels))
         heading.html(progress(events, labels=labels))
 
+    def execute(operation, *args, **kwargs):
+        if not public:
+            return operation(*args, **kwargs, on_event=update)
+        initial_count = len(events)
+        started_at = monotonic_ns()
+        result = None
+        try:
+            with tracing_context(enabled=False, parent=False):
+                result = operation(*args, **kwargs, on_event=update)
+        finally:
+            public_trace.queue_review(
+                succeeded=result is not None,
+                duration_ms=(monotonic_ns() - started_at) // 1_000_000,
+                event_count=len(events) - initial_count,
+                waiting_for_review=result is not None and result.get("status") == Notice.WAITING,
+            )
+
     status = view.get("status")
     if not view:
         _review_content(view, events, None, heading=heading)
@@ -294,7 +314,7 @@ def _investigation(profile, case_id, thread, rail, subject, heading):
             heading.html(summary(labels["running"]))
             rail.html(timeline(view, events, running=True, labels=labels))
             with st.spinner(labels["consulting"]):
-                service.start(actor, thread, case_id=case_id, case_bound=True, on_event=update)
+                execute(service.start, actor, thread, case_id=case_id, case_bound=True)
             st.rerun()
         return
     if status == ACTIVE:
@@ -304,7 +324,7 @@ def _investigation(profile, case_id, thread, rail, subject, heading):
             heading.html(summary(labels["running"]))
             rail.html(timeline(view, events, running=True, labels=labels))
             with st.spinner(labels["consulting"]):
-                service.start(actor, thread, case_id=case_id, case_bound=True, on_event=update)
+                execute(service.start, actor, thread, case_id=case_id, case_bound=True)
             st.rerun()
         _details(view, events, thread, [])
         return
@@ -335,7 +355,7 @@ def _investigation(profile, case_id, thread, rail, subject, heading):
         receipts[thread] = _identity(view), action
         heading.html(summary(labels["review_again" if action[0] == REVIEW_EDIT else "saving"]))
         with st.spinner(labels["review_again" if action[0] == REVIEW_EDIT else "saving"]):
-            service.review(actor, thread, view["interrupt_id"], view["revision"], *action, on_event=update)
+            execute(service.review, actor, thread, view["interrupt_id"], view["revision"], *action)
         receipts.pop(thread, None)
         st.rerun()
     _details(view, events, thread, refs, record=outcome(view, events) not in SETTLED)
@@ -409,7 +429,7 @@ def render_review(*, public=False) -> None:
                 _failure(thread, failure[1])
                 return
             try:
-                _investigation(profile, case_id, thread, rail, subject, heading)
+                _investigation(profile, case_id, thread, rail, subject, heading, public=public)
             except (
                 CaseMismatch,
                 Conflict,
