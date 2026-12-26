@@ -14,7 +14,7 @@ bash scripts/run_local.sh
 
 Open the printed portal URL. The launcher installs the locked Python dependencies, starts local Supabase PostgreSQL, and loads the ledger, policies and recordings. **Investigations** accepts a payment question. **Explore data** shows the underlying payments. **Recordings** replays stored events. **Case simulator** uses the local API to create a branch of the ledger.
 
-Choose **EN** in the header and open **Case review** to follow a case through the supervisor, investigation, audit and human decision. The [workspace guide](frontend.md#review-a-local-langgraph-investigation) covers decisions and recovery.
+Choose **EN** in the header and open **Case review**. The default case (EC-11) starts running at once, and choosing another case runs it. Follow the case through the supervisor, investigation, audit and human decision. The [workspace guide](frontend.md#review-a-local-langgraph-investigation) covers decisions and recovery.
 
 Use `bash scripts/run_local.sh --check` to start the services, check both HTTP endpoints, and stop the application processes. Use `bash scripts/run_local.sh --help` for port options. Ctrl+C stops the foreground demo. Its database keeps your local history between runs.
 
@@ -86,6 +86,7 @@ Keep the owner connection out of the web service. Set these values in the Space 
 | --- | --- |
 | `LEDGERLENS_SUPABASE_PROJECT_REF` | The public demo's project reference. |
 | `LEDGERLENS_DATABASE_URL` (secret) | Session pooler URI for `ledgerlens_space.<project-ref>` on port 5432, database `postgres`, with `sslmode=verify-full` and `sslrootcert=/etc/ssl/certs/ledgerlens-supabase.crt`. |
+| `LEDGERLENS_OFFLINE` | `0` on the Space, so a visitor can connect their own OpenAI key. The container image defaults to `1`. |
 | `LEDGERLENS_TRACE_PROJECT` and `LEDGERLENS_TRACE_KEY` (secret key) | Optional operational tracing as described above. |
 
 The [startup check](../scripts/check_space_database.py) validates the endpoint, role, recording access and [sample digest](../data/ledger.ref.json).

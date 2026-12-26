@@ -6,14 +6,14 @@ The CLI and the HTTP API use the same account identifiers and ledger readers. Th
 
 ## Try the local case
 
-Start the [local demo](demo.md#run-the-current-demo-locally). The following command opens a fresh investigation in the same demo database. Choose another thread name to repeat the case.
+Start the [local demo](demo.md#run-the-current-demo-locally). The following commands start and inspect an investigation from the command line in the same demo database. Choose another thread name to repeat the case.
 
 ```bash
 bash scripts/run_local.sh investigate start --case EC-11 --thread refund-review
 bash scripts/run_local.sh investigate inspect --thread refund-review --format json
 ```
 
-The ledger confirms the debit and refund. The missing reference rate sends this case to a reviewer. Open the portal's review page with `?caso=EC-11&thread=refund-review` on the printed portal address to inspect the evidence and decide.
+The ledger confirms the debit and refund. The missing reference rate sends this case to a reviewer. To inspect the evidence and decide in the portal, open **Case review** on the printed portal address, or follow `/?view=review-cases&caso=EC-11`. The page runs the selected case in its own conversation, so it does not load the command-line thread. Decide a command-line thread with the `review` command below.
 
 ## Set up PostgreSQL
 

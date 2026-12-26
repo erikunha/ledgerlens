@@ -353,7 +353,8 @@ def test_the_page_carries_the_two_arms_the_denominator_the_uncertainty_and_the_d
 
     assert "## The arm `single_agent`" in text
     assert "## The arm `orchestration_studio`" in text
-    assert "the denominator of every measure is the 3 cases of the set" in text
+    assert "Correctness and latency cover all 3 cases per arm." in text
+    assert "The cost per correct case is the total priced cost divided by the number of correct cases." in text
     assert "The interval of the difference of the correctness is" in text
     assert "The decision: **the flag stays off**" in text
     assert "is not a generalization" in text
