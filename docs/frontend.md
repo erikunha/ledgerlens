@@ -25,7 +25,7 @@ Select **EN** or **PT** in the header. English is the default. The URL keeps the
 
 The language selector also sets the accessible names of dropdown buttons, calendar navigation and table actions. On narrow screens, long proof options wrap in the open list. The full case name appears below the selection.
 
-Downloading a recording, proof, evaluation file or source module keeps the current selection and view open. For structured evaluation evidence, **Download original evidence** saves the original text. The CSV control in Explore data exports the rows on the displayed page.
+When you switch recordings or proofs, the portal hides the previous verdict and its evidence panels while it loads the selected case. Downloading a recording, proof, evaluation file or source module keeps the current selection and view open. For structured evaluation evidence, **Download original evidence** saves the original text. The CSV control in Explore data exports the rows on the displayed page.
 
 The active account appears beside the account switcher. The statement spans the page below the conversation. Statement entries and all other accordions start open. Select a heading to collapse or reopen it. Large JSON records scroll within each section. Nested JSON trees have separate controls. If an investigation fails, the question stays editable. Check it and send it again.
 

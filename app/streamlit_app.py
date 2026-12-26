@@ -118,6 +118,17 @@ STYLE = """
   [data-retained], .st-key-demo-navigation *, :has(input, textarea, select, .stSpinner, .stCacheSpinner, .stProgress)) {
   display: none;
 }
+/* A catalog change can leave the old scenario picker beside the current one. */
+.block-container:has(.st-key-recording_kind, .st-key-proof_recording) .stElementContainer[data-stale="true"]:not(
+  [data-retained], .st-key-demo-navigation *, :has(h1, .stSpinner, .stCacheSpinner, .stProgress)) {
+  display: none;
+}
+/* An expander title sits outside the elements that Streamlit marks as stale. */
+.block-container:has(.st-key-recording_kind, .st-key-proof_recording)
+  [data-testid="stExpander"]:has(.stElementContainer):not([data-retained], :has(
+  .stElementContainer:not([data-stale="true"]), [data-retained], .stSpinner, .stCacheSpinner, .stProgress)) {
+  display: none;
+}
 .st-key-simulator-decision .stElementContainer[data-stale="true"]:not([data-retained]) {
   display: none;
 }
