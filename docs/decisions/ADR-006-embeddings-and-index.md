@@ -33,7 +33,7 @@ flowchart LR
     E --> W["build_policy_index<br/>FAISS + index_meta.json"]
     W --> D[("data/index/<br/>policies_offline/")]
   end
-  subgraph load["Load (always): search_policies"]
+  subgraph load["Load on first use: search_policies"]
     Q["question"] --> M{"does index_meta.json match<br/>the active embedding?"}
     D --> M
     M -->|yes| S["FAISS.load_local<br/>similarity_search_with_score"]

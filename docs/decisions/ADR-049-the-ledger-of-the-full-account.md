@@ -1,10 +1,14 @@
 ---
 type: adr
-status: accepted date: 2026-11-22 ---
+status: accepted
+date: 2026-11-22
+---
 
 # ADR-049: The ledger of the full account
 
 Status: accepted. Date: 2026-11-22.
+
+> The file paths and diagrams below describe the Next.js implementation. See [ADR-105](ADR-105-streamlit-frontend.md) and the [workspace guide](../frontend.md) for the current Streamlit portal.
 
 ## Context
 

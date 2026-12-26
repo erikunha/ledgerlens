@@ -70,6 +70,46 @@ def test_the_check_refuses_and_names_the_link_that_is_broken(tmp_path: Path) -> 
     assert "ADR-999-nothing.md" in done.stdout + done.stderr
 
 
+def test_default_root_follows_the_script_checkout(tmp_path: Path) -> None:
+    """A shared virtual environment can import the package from another checkout."""
+    script = tmp_path / "scripts" / SCRIPT.name
+    script.parent.mkdir()
+    script.write_bytes(SCRIPT.read_bytes())
+    (tmp_path / "AGENTS.md").write_text("[Guide](missing-guide.md)", encoding="utf-8")
+
+    done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=False)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "AGENTS.md points to 'missing-guide.md'" in done.stderr
+
+
+def test_public_pages_report_only_broken_relative_links(tmp_path: Path) -> None:
+    """Report each broken link outside docs/ with its page and target, even beside a valid link."""
+    heldout = tmp_path / "data/eval/heldout"
+    heldout.mkdir(parents=True)
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "verification_sets.md").touch()
+    (docs / "evaluation.md").touch()
+    (tmp_path / "verification").mkdir()
+    broken_links = {
+        heldout / "README.md": ["../../docs/verification_sets.md"],
+        heldout / "provenance.md": ["../../docs/verification_sets.md", "../../docs/evaluation.md"],
+        tmp_path / "verification/baseline.md": ["../docs/missing.md"],
+        tmp_path / "AGENTS.md": ["docs/missing.md"],
+    }
+    for page, targets in broken_links.items():
+        prefix = "../" * len(page.parent.relative_to(tmp_path).parts)
+        links = [f"[Sets]({prefix}docs/verification_sets.md)", *(f"[Reference]({target})" for target in targets)]
+        page.write_text("\n".join(links), encoding="utf-8")
+
+    done = _run(tmp_path)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "5 broken link(s) found" in done.stderr
+    for page, targets in broken_links.items():
+        for target in targets:
+            assert f"{page.relative_to(tmp_path)} points to '{target}'" in done.stderr
+
+
 def test_a_link_to_the_web_is_not_a_link_of_the_repository(tmp_path: Path) -> None:
     """A link to a site outside the repository is not a broken link: the repository cannot see that file."""
     root = _root_with_a_page(

@@ -1,28 +1,32 @@
-# Demo recording
+# Run the LedgerLens demo
 
-[Open the demo on Hugging Face](https://huggingface.co/spaces/erikunha/ledgerlens) and select **Use this question**, then **Send**. The scripted refund case works without an API key.
+[Open the public portal](https://erikunha-ledgerlens.hf.space/) and select **EN** or **PT**. The steps below use the English labels. The review and scripted investigation use synthetic data and work without an API key.
 
-The [workspace guide](frontend.md) describes the guided demo, its OpenAI mode and the published recordings.
+1. Select **Case review**. Wait for EC-11 to reach the human decision. The ledger confirms a BRL 17.48 difference. The missing ECB reference rate leaves the breakdown open. Compare **Findings by source** with **Sources**.
+2. In **Investigations**, select **Use this question** for TX-2048. Check the draft and select **Send**. The scripted answer splits the BRL 17.48 into BRL 3.40 and BRL 14.08.
+3. Select **See the recorded calculation**. In **Recordings**, open an event to inspect its details. Select **Open proof for this recording** to compare the claims with their evidence and **Download proof JSON** to save the proof.
+
+The [workspace guide](frontend.md) covers all six pages, private simulations and the optional OpenAI connection.
 
 ## Run the current demo locally
 
-From the checkout root, with Docker running, run:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started). Start a local Docker engine with a Unix socket. From the checkout root, run the launcher with Bash and curl available.
 
 ```bash
 bash scripts/run_local.sh
 ```
 
-Open the printed portal URL. The launcher installs the locked Python dependencies, starts local Supabase PostgreSQL, and loads the ledger, policies and recordings. **Investigations** accepts a payment question. **Explore data** shows the underlying payments. **Recordings** replays stored events. **Case simulator** uses the local API to create a branch of the ledger.
+Open the printed portal URL, normally http://127.0.0.1:55524. The first run can take several minutes. The launcher installs the locked Python dependencies, starts local Supabase PostgreSQL, and loads the ledger, policies and recordings. **Investigations** accepts a payment question. **Explore data** shows the underlying payments. **Recordings** replays stored events. **Case simulator** uses the local API to create a branch of the ledger.
 
 Choose **EN** in the header and open **Case review**. The default case (EC-11) starts running at once, and choosing another case runs it. Follow the case through the supervisor, investigation, audit and human decision. The [workspace guide](frontend.md#review-a-local-langgraph-investigation) covers decisions and recovery.
 
-Use `bash scripts/run_local.sh --check` to start the services, check both HTTP endpoints, and stop the application processes. Use `bash scripts/run_local.sh --help` for port options. Ctrl+C stops the foreground demo. Its database keeps your local history between runs.
+Use `bash scripts/run_local.sh --check` to start the services, check both HTTP endpoints, and stop the application processes. Use `bash scripts/run_local.sh --help` for port options. Ctrl+C stops the foreground demo. The database keeps its data between runs. Use the same checkout and database port to reuse it.
 
 ## Choose your database and tracing
 
-Both profiles run the portal on your machine and start with scripted answers. To use your own account for a supported case, select **Investigations**, then **Use my OpenAI key**. Review the limits and price before connecting. **Send to OpenAI** starts a billable request. To disable this option, set `LEDGERLENS_OFFLINE=1`. Database preparation and CLI investigations always use the scripted demo in these launchers.
-Run the commands from the repository root with [uv](https://docs.astral.sh/uv/getting-started/installation/).
-The three files are optional when the corresponding values are in the process environment.
+Both profiles run the portal and API on your machine. Choose `dev` for a local database or `prod` for a dedicated hosted database. Both start with scripted answers. Set `LEDGERLENS_OFFLINE=1` to disable the [optional OpenAI connection](frontend.md#use-your-own-openai-key). Preparation and CLI investigations run offline.
+
+The profile launcher reads the following optional files from the repository root. The direct `run_local.sh` command takes port flags and reads `LEDGERLENS_OFFLINE` from the shell.
 
 | File | Scope | Settings |
 | --- | --- | --- |
@@ -37,7 +41,7 @@ Keep all three files private. Copy a template only if you do not already have th
 ### Local database
 
 Install Docker and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started).
-Use the local profile for the review workbench, which requires loopback database connections.
+The local profile starts the review workbench and uses a loopback database.
 
 ```bash
 cp -n examples/dev.env.example .env.dev
@@ -59,6 +63,8 @@ uv run --locked --extra app --extra api python -m scripts.provider_env prod --ch
 uv run --locked --extra app --extra api python -m scripts.provider_env prod
 ```
 
+The `prod` launcher serves five pages. For Case review, use the local profile or configure the [hosted deployment](#hosted-demo). The `prod --check` command verifies the database and optional tracing without starting the portal.
+
 Preparation can resume on the same project with the same migrations. A different migration set needs a fresh project.
 If the check fails, confirm the selected project, certificate and completed preparation. The portal and simulator API listen on loopback.
 Use Ctrl+C to stop them. The hosted database retains its data.
@@ -67,7 +73,7 @@ With tracing enabled, each explicit check submits one synthetic run and prints i
 Open **Tracing** in the selected workspace and find `ledgerlens-public-demo-check` with that ID to confirm storage.
 In **Investigations**, select **Use this question** and **Send**. Look for the BRL 17.48 difference on TX-2048
 and a `ledgerlens-public-demo` trace. It contains timing, success and counts of spans and tool calls.
-On the public **Case review** page, opening a fresh case, resuming it or confirming a decision can produce
+On a deployment with **Case review** and tracing enabled, opening a fresh case, resuming it or confirming a decision can produce
 a `ledgerlens-public-review` trace. The metadata contains `duration_ms`, `event_count`, `succeeded` and
 `waiting_for_review`. Success means the operation returned, even if a reviewer still needs to act.
 The event count covers only the current operation. Changing language or opening a confirmation dialog
@@ -82,7 +88,7 @@ Check provider usage separately. These limits do not enforce a billing cap.
 
 The [Space](https://huggingface.co/spaces/erikunha/ledgerlens) uses a dedicated Supabase project through the [session pooler](https://supabase.com/docs/guides/database/connecting-to-postgres).
 Investigations run SQL on the hosted database. The simulator stores each branch under its visitor session.
-Recordings come from the same database. A browser session must retain its cookie to reopen an active branch.
+Recordings come from the same database. Return to the simulator in the same tab to reopen an active branch. Reloading starts a new session.
 
 A deployment needs outbound access to the session pooler on port 5432. Check this from the running host.
 After preparing a dedicated project, apply [the runtime grants](../scripts/space_access.sql) once as the owner.
@@ -114,7 +120,7 @@ A failed check stops startup. See [the deployment boundaries](decisions/ADR-112-
 
 ## Recorded walkthrough
 
-The video shows the interface used for the recording. The current guided demo opens with an editable refund question.
+The video follows the TX-2048 refund in the payment chat. For the interactive version, open **Investigations** and select **Use this question**.
 
 - Date of the run: 2026-11-11.
 - Mode: online (`LEDGERLENS_OFFLINE=0`). Model `gpt-4.1-mini` (`LEDGERLENS_MODEL`), live exchange rates from Frankfurter, real NLI in the verifier.
@@ -145,7 +151,7 @@ published graph artifact. An empty digest means the recording has no verifiable 
 
 ## The numbers on screen
 
-The refund of TX-2048 was processed on 2026-10-20. The ECB market reference rate for EUR to BRL on that date was 5.6339, so the refunded 100.00 EUR would convert to 563.39 BRL, while the payout was 549.31 BRL. The answer names the policy behind the gap: a cross-currency refund converts at the rate of the refund date, so the gap between the market reference and the payout is the applied markup and the rate difference.
+The refund of TX-2048 was processed on 2026-10-20. The ECB market reference rate for EUR to BRL on that date was 5.6339, so the refunded 100.00 EUR would convert to 563.39 BRL, while the payout was 549.31 BRL. The payment was BRL 566.79. The difference between the payment and the refund is BRL 17.48. The market reference splits it into BRL 3.40 between the payment and the reference value, and BRL 14.08 between the reference value and the payout.
 
 ## How it was recorded
 
@@ -161,7 +167,7 @@ ffmpeg -ss 0 -t 28 -i master.mp4 -vf scale=3024:1890 -r 30 -c:v libx264 -crf 21 
 
 ## The output is probabilistic
 
-The same question on another run can take a different path, call a different set of tools and land on a different set of verdicts. What does not change is the discipline: every claim in the answer gets a verdict, the numbers are checked against the cited evidence by code instead of by the model, and a case that cannot be settled goes to human review.
+A new model run can call different tools and produce different verdicts. The verifier checks each claim against its cited evidence. Code checks the amounts. A case with unresolved claims can go to human review. Playback shows the verdicts from the recorded run.
 
 ## No secrets
 

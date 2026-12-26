@@ -13,8 +13,7 @@ from pathlib import Path
 
 __all__ = ["MediaAttachment", "attach_media"]
 
-# The budget of the site per scenario, from SC-004 of specs/001-r1-public-replay/spec.md, the same budget the
-# measure of the replay site uses.
+# Apply the per-scenario limit to the raw event file before linking it from the proof catalog.
 BUDGET_BYTES = 409600
 
 

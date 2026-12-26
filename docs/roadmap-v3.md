@@ -4,19 +4,9 @@ The roadmap groups the work into verifiable releases, as defined in
 [ADR-011](decisions/ADR-011-v3-roadmap-in-verifiable-slices.md). The public design package is in
 [`docs/design/ORIGEM.md`](design/ORIGEM.md).
 
-## The decision
+## Purpose
 
-The LedgerLens is a **public laboratory of applied AI engineering** that uses payment operations as a domain rich in
-constraints. It is not a fintech, not a banking product, not a SaaS, and it will never move real money. Whoever visits
-the repository or the site finds an engineering machine that can be inspected, not a promise.
-
-Three outcomes to optimise, in this order:
-
-1. **Engineering**: real depth in frontend, Python, agents, tools, data, security, tests, evals, observability and cost.
-2. **Demonstration**: one person can experiment without a key and without a login, and understand the result with
-   evidence.
-3. **Career**: verifiable material to show to engineers, interviewers, managers and founders. No promise of financial
-   return.
+Anyone can investigate a simulated payment without an account or a key. The portal shows the records, calculations and policies behind the answer. Readers can replay a case and check the evidence themselves.
 
 ## The red lines
 
@@ -59,18 +49,15 @@ The public `TraceEvent` is the contract of `contracts/schemas/trace-event.schema
 
 | ID | Task | Evidence | State |
 |---|---|---|---|
-| LL-V3-R1-01 | Next.js shell and responsive design tokens | [`docs/decisions/ADR-105-streamlit-frontend.md`](decisions/ADR-105-streamlit-frontend.md) and [`docs/frontend.md`](frontend.md) | done |
+| LL-V3-R1-01 | Responsive Streamlit portal | [`docs/decisions/ADR-105-streamlit-frontend.md`](decisions/ADR-105-streamlit-frontend.md) and [`docs/frontend.md`](frontend.md) | done |
 | LL-V3-R1-02 | Zero-auth scenario gallery, with provenance | [`app/artifact_views.py`](../app/artifact_views.py) and [`tests/app/test_artifact_views.py`](../tests/app/test_artifact_views.py) | done |
 | LL-V3-R1-03 | Render the recorded trace, step by step | [`app/artifact_views.py`](../app/artifact_views.py) and [`tests/replay/test_bundle.py`](../tests/replay/test_bundle.py) | done |
 | LL-V3-R1-04 | Payment record explorer | [`app/data_explorer.py`](../app/data_explorer.py) and [`tests/app/test_data_explorer.py`](../tests/app/test_data_explorer.py) | done |
 | LL-V3-R1-05 | Linked claim, verdict and evidence inspector | [`ledgerlens/api/evidence.py`](../ledgerlens/api/evidence.py) and [`tests/api/test_evidence_api.py`](../tests/api/test_evidence_api.py) | done |
 | LL-V3-R1-06 | Architecture explorer with source anchors | [`app/project_view.py`](../app/project_view.py) and [`tests/app/test_project_view.py`](../tests/app/test_project_view.py) | done |
-| LL-V3-R1-07 | Automated accessibility and mobile tests | [`docs/decisions/ADR-051-the-structural-baseline-and-the-paint-of-the-replay.md`](decisions/ADR-051-the-structural-baseline-and-the-paint-of-the-replay.md) and [`tests/app/test_composer_layout.py`](../tests/app/test_composer_layout.py) | done |
+| LL-V3-R1-07 | Portal layout and interaction tests | [`docs/decisions/ADR-051-the-structural-baseline-and-the-paint-of-the-replay.md`](decisions/ADR-051-the-structural-baseline-and-the-paint-of-the-replay.md) and [`tests/app/test_composer_layout.py`](../tests/app/test_composer_layout.py) | done |
 
-R1 records the original delivery. The current frontend is Streamlit, as defined in
-[ADR-105](decisions/ADR-105-streamlit-frontend.md).
-
-The frontend consumes versioned API schemas and never reimplements a domain rule. Python stays the authority.
+The [Streamlit portal](frontend.md) reads ledger data and recordings through Python services. The simulator and the optional OpenAI connection use the API. See [ADR-105](decisions/ADR-105-streamlit-frontend.md).
 
 ## R2: the sandbox
 

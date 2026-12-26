@@ -1,62 +1,88 @@
 # Streamlit workspace
 
-Prepare the database, sample ledger and recording catalog using the [quickstart](../README.md#quickstart). Keep its database connection settings in the shell that starts the portal. Install the application and API dependencies with `uv sync --extra app --extra api`.
+[Open the public portal](https://erikunha-ledgerlens.hf.space/) or [run it locally](demo.md#run-the-current-demo-locally). Select **EN** or **PT** in the header. The links below open the public demo in English. For your local portal, use the same query string after the printed address.
 
-```sh
-LEDGERLENS_OFFLINE=1 uv run uvicorn app.server:portal --host 127.0.0.1 --port 8501
-```
-
-Open http://localhost:8501. **Use this question** replaces the entire draft. Press Enter to add a line. Select **Send** when ready. Examples appear beside the question on wide screens and below it on narrow screens. The conversation and statement span the full workspace. The trace is optional. Use **See the recorded calculation** to inspect the featured refund and its published proof. After a scripted answer, the recording and simulator shortcuts appear only when the question matches a single case for that account. For OpenAI investigations, both shortcuts use the snapshot selected for the run, even if you edited the question. The mode indicator above the case shows whether the next answer is scripted or uses your key. Offline mode offers scripted answers and explains why OpenAI is unavailable. When live investigations are enabled, choose **Use my OpenAI key** to configure OpenAI on the same page. Configure the key and run limits in the side panel. It closes when the API accepts the key. The connected status appears in the investigation, and the current question stays editable. Press **Send to OpenAI** to submit it. **Switch to demo** returns to scripted answers. A paid run requires a published snapshot for the selected account and case. **Recordings** opens the published cases. **Project details** presents published scores, evidence and the technical implementation. Use `?view=review-cases` for **Case review** (`?view=langgraph-review` opens the same view). Other views use the lowercase page title with hyphens between words. The default is `/?view=investigations`. An unknown view opens Investigations. A link such as `/?view=recordings` opens that workspace.
-
-| Workspace | What you can do |
+| Page | What to try |
 | --- | --- |
-| Investigations | Switch demo accounts, inspect synthetic payments and ask a scripted question. Enable the trace to see the evidence behind an answer. A search with no matching row lists the requested ID separately from records the agent found. Each scripted question starts a fresh set of evidence references within the account conversation. |
-| Explore data | Browse eight record types and their events, or switch to the current demo account. The selector shows readable labels in both languages. The schema retains the SQL identifiers. The full sample uses localized display values while preserving the underlying data. |
-| Project details | Read how the agent works and inspect published evaluation results, proofs and implementation. The recording selector starts with the scenario ID and catalog. The full case title appears below it. Each claim in the proof selector includes its recorded verdict. |
-| Recordings | Browse scripted and real-model recordings, then inspect an answer, its evidence and recorded events. The review status and verdict counts use the selected language. A warning highlights missing evidence or a required review. When a recording marks a final answer separately, the expanded details preserve the complete response. The answer and its proof link sit above the open timeline. Select an event to view its details. Ledger reads and provenance appear side by side. The manifest spans the row below them. Playback requires no credentials. |
-| Case simulator | Open `/?view=case-simulator` to load the first published case, or follow an investigation link to load that case. Choosing another case shows it immediately. Browsing uses no private branch slots. The first branch action opens a private copy, and revisiting the case restores its committed changes for the active session. The simulator opens a change that uses the selected case’s records. A refund needs a payout and an exchange operation before its rate can be adjusted. For an unpaid refund or a payment refunded in the same currency, the simulator offers a duplicate payment when a transaction exists. Reset restores the published values and the default form. Undo preserves the form for the next preview. The missing-transaction case has no ledger to edit. If a ledger lookup fails, check the account ID for the selected case and retry. If the API limits requests temporarily, wait for the time shown and retry. An expired private copy opens the published case again. An exchange rate must be positive and have at most eight decimal places. |
-| Case review | Opens with the default case (EC-11) or the case named in the link already running. Choosing another case runs it, and no start button is needed. Follow the agents, compare the evidence and review the proposed answer. Before confirming a partial approval, compare the amounts with the open question. Evidence numbers follow sorted source IDs, so an unchanged set retains its numbering after approval. You can cancel before saving the decision. New investigation brings the next review to the top of the page. |
-| OpenAI mode in Investigations | Connect a key with consent and investigate the selected payment using the same question field. |
-| Evaluation | Inspect published evaluation results and download the underlying data. |
-| Proof artifacts | Inspect and download published evidence. |
-| Engineering | Inspect the implementation behind the payment investigation. |
+| [Case review](https://erikunha-ledgerlens.hf.space/?view=review-cases&caso=EC-11) | Compare the proposed findings with the sources and decide what to publish. |
+| [Investigations](https://erikunha-ledgerlens.hf.space/?view=investigations) | Ask about TX-2048 and follow the calculation. |
+| [Explore data](https://erikunha-ledgerlens.hf.space/?view=explore-data) | Find a payment, inspect its events and draft a question about it. |
+| [Recordings](https://erikunha-ledgerlens.hf.space/?view=recordings) | Replay a scripted or real-model run and download its evidence. |
+| [Case simulator](https://erikunha-ledgerlens.hf.space/?view=case-simulator) | Preview a change on a private copy of a published case. |
+| [Project details](https://erikunha-ledgerlens.hf.space/?view=project-details) | Open **Evaluation**, **Proofs** or **Engineering**. |
 
-Select **EN** or **PT** in the header. English is the default. The URL keeps the language, so a link such as `/?view=recordings&lang=pt-BR` opens in Brazilian Portuguese. Switching language preserves the active account, draft and selected project tab. Scripted answers have a translated view with the original available for inspection. Free text, raw events, stored responses and exported evidence retain their source language.
+English is the default. Add `&lang=pt-BR` to open a page in Brazilian Portuguese. Switching languages keeps the current account, draft and project tab. Free text, original records and downloads retain their source language.
 
-The language selector also sets the accessible names of dropdown buttons, calendar navigation and table actions. On narrow screens, long proof options wrap in the open list. The full case name appears below the selection.
+## Investigate a refund
 
-Selecting a different scenario or recording catalog hides the previous answer, evidence, and download controls while the new result loads. Opening the list to search keeps the current result visible. Downloading a recording, proof, evaluation file or source module keeps the current selection and view open. For structured evaluation evidence, **Download original evidence** saves the original text. The CSV control in Explore data exports the rows on the displayed page.
+1. In **Investigations**, use **Switch demo account** to select C-0412 if necessary.
+2. Select **Use this question** for TX-2048. This replaces the draft. Edit the text or press Enter to add a line.
+3. Turn on **Show the agent trace** to inspect the tools and evidence checks. Select **Send** for a scripted answer.
+4. Compare the BRL 566.79 payment with the BRL 549.31 refund. The scripted answer attributes BRL 3.40 to the exchange rate change and BRL 14.08 to the markup.
 
-The active account appears beside the account switcher. The statement spans the page below the conversation. Statement entries and all other accordions start open. Select a heading to collapse or reopen it. Large JSON records scroll within each section. Nested JSON trees have separate controls. If an investigation fails, the question stays editable. Check it and send it again.
+A question matching one published case for the account gives you shortcuts to its recording and simulator. For a question about a missing payment, check the requested ID separately from the records returned. Each scripted question has its own evidence references.
 
-If Investigations or Explore data cannot read the sample ledger, restore the PostgreSQL connection and select **Retry**. If a connection drops while preparing **Ask about this record**, the selected record stays open. Select the same button to prepare the question again.
+## Inspect and download evidence
+
+Select **See the recorded calculation** for TX-2048. In **Recordings**, check the scenario ID, catalog and verdict counts. Select an event in the timeline to inspect it. Compare the ledger reads with their provenance. Use **Download recorded events** and **Download recording manifest** to save the run.
+
+Select **Open proof for this recording**. Compare each claim with its verdict and supporting evidence. Use **Download proof JSON** to save the artifact, then **Return to recording** to resume playback. These controls use published artifacts. To query the evidence graph directly, see the [local API example](demo.md#read-the-evidence-for-a-recorded-run).
+
+In **Project details**, open **Evaluation** to inspect a case. Expand **Evidence for this case** and use **Download original evidence** when available. **Engineering** offers **Download module** for the selected source file. Downloads keep the current selection open.
+
+## Simulate a change
+
+1. From the refund investigation, select **Simulate a change to this case**. You can also choose a published case in **Case simulator**. Browsing uses no private branch slots.
+2. Select **Adjust refund exchange rate** for a refund with a payout and an exchange operation. Enter a positive rate with up to eight decimal places.
+3. Select **Preview change** and compare the proposed values with the originals. Select **Commit change** to save a valid preview on your private copy.
+4. Use **Undo last change** to keep the form for another preview. **Reset to published case** restores the original values and the default form.
+
+For an unpaid or same-currency refund, select **Simulate duplicate payment** if a transaction exists. A missing transaction leaves no ledger to edit. Return to the case in the same tab to recover committed changes. An expired copy reopens the published case. **End session** removes private copies and forgets the connected key.
 
 ## Review a local LangGraph investigation
 
-The local review launcher adds the bilingual Case review to the same navigation bar as the five public workspaces. It uses the bundled synthetic profile and loads each investigation from local Supabase. Complete the [portal quickstart](../README.md#quickstart), provision the [investigation database](multiagent-investigations.md), export its loopback connection URL as `LEDGERLENS_DATABASE_URL` and run the launcher from the repository root.
+The [local launcher](demo.md#run-the-current-demo-locally) prepares the review database and starts the portal. Open **Case review** or use `/?view=review-cases&caso=EC-11&lang=pt-BR`. The older `?view=langgraph-review` link also works. The same controls are available on the public portal.
 
-```sh
-LEDGERLENS_OFFLINE=1 PYTHONPATH=. .venv/bin/python -m streamlit run app/case_review.py \
-  --server.address 127.0.0.1 --server.port 55424
-```
+The selected case starts automatically. Follow the supervisor, investigator and auditor. EC-01 completes automatically. EC-11 pauses for a human decision because the ECB reference rate is missing. The ledger confirms the BRL 17.48 difference. The missing rate prevents the auditor from verifying the breakdown shown in the scripted investigation.
 
-The root opens Investigations. Open **Case review** or follow `/?view=review-cases&caso=EC-11&lang=pt-BR`. The case selected in the page header (EC-11 unless the link names another) starts running as soon as the page opens, and the agent panel shows each stage alongside the findings. Inspect the evidence, then approve verified findings, reject them or edit the text for another audit. Review the confirmation before saving. After the decision, the findings column shows the outcome: the published answer, the rejection, or the edited text under a new audit. For a partial approval, **Left open** lists what still needs checking. In EC-11, it explains why the missing ECB rate prevents a breakdown of the refund difference. If a cited source is also missing, the panel lists that issue separately. Only verified findings appear in the published answer, even after an edit. If the revision changes while you are confirming, select **Refresh status** in the same tab. If a save conflicts with another decision, select **View current revision**. Reloading the tab starts a different investigation. If a decision was saved without a receipt, resume that decision. If the evidence version changes, start a new investigation to compare findings.
+1. Match the numbers in **Findings by source** with **Sources**. Select **Show original text** for the Portuguese record. **LangGraph events** lists the sequence and revision of each step.
+2. Choose **Approve verified findings**, **Reject findings** or **Edit findings**. Check the revision and the proposed outcome before confirming. You can cancel at this point.
+3. For EC-11, **Confirm approval** publishes the verified facts and lists the missing evidence under **Left open**. **Confirm rejection** closes the investigation without publishing a response. For an edit, **Submit for a new audit** creates a revision for another decision.
 
-The address carries only `view`, `lang` and `caso`. Choosing another case runs that case in a new conversation. Moving to another view and back keeps the conversation of the open page. Reloading the page starts a fresh run of the selected case. The local launcher requires loopback connections to both the server and database. It sets `LEDGERLENS_LOCAL_REVIEW=1` for Streamlit so Case review uses the synthetic profile while Investigations offers an optional visitor key. The public deployment uses its own review settings.
+Select **Refresh status** if the conversation changes. Use **Resume investigation** after an interruption or **View current revision** after a conflict. If the connection drops during a save, select **Check receipt** before deciding again. If the receipt is still pending, you can resubmit the same decision for the same revision.
 
-The [hosted setup](demo.md#hosted-demo) covers database grants and optional [operational traces](demo.md#your-hosted-supabase-and-langsmith). The public server exposes review only when `LEDGERLENS_PUBLIC_REVIEW=1`. Provision the [investigation database](multiagent-investigations.md) and verify the server role, profile, checkpoint schema and read/write permissions before enabling it. The hosted path requires matching database connections and the Space pooler configuration. Each visitor gets a session-specific identity. Reloading starts another session. Use synthetic data only.
+Switching pages within the tab preserves the conversation. Choosing another case, reloading the tab or selecting **New investigation** starts a fresh run. Start a new investigation if the sources change. The [CLI guide](multiagent-investigations.md) covers separate command-line threads.
+
+## Use your own OpenAI key
+
+OpenAI is optional. Use a published case with a snapshot for the current account. A deployment with `LEDGERLENS_OFFLINE=1` offers scripted answers only.
+
+1. In **Investigations**, select **Use my OpenAI key**. Review the route, verified prices, run limits and billing notice. A cost estimate depends on verified pricing.
+2. Check the consent box to agree to send your key to the investigation API and pay for each investigation you send to OpenAI. Enter the key in **Provider API key** and select **Connect key**.
+3. Check the connected status and edit the question. Select **Send to OpenAI** to start a potentially billable run. The recording and simulator shortcuts refer to the snapshot used for that run.
+4. To return to scripted answers, select **Switch to demo**. To disconnect, select **Forget key** directly in **Investigations**. This control is available in both modes while the key is connected.
+
+The API keeps the key in memory for the session. It stays connected across pages, language changes and demo mode. The portal signals activity on each render and every minute while the tab is open. The key expires at the earliest of five minutes since the last use or signal, one hour after connection or the end of the session. Reloading starts a session without the key.
+
+An active run can keep using its copy after you forget the key. Cancel it or wait for it to finish before ending the session. OpenAI may charge for a request already in progress.
 
 ## Connect the API
 
-Start `uv run ledgerlens-demo --port 8010` in a second terminal for Case simulator and Live. Streamlit connects from its server process. Set `LEDGERLENS_API_BASE_URL` if the API listens elsewhere. Each visitor's Streamlit session holds its own API cookies. The simulator previews the changed refund before you apply it and offers Undo afterward. Live shows the route, the price of each model and the budget before you enter a key. Finish or cancel an active investigation before ending its session from either workspace. The API returns HTTP 409 (`RUN_RUNNING`) if a run is still active. Its credential and case remain available. Forgetting a key or letting it expire blocks new runs. An active run can continue using its copy. Cancellation can still incur charges for a request already in progress. The running API publishes its contract at `/openapi.json`. Reloading starts a new session without access to the previous key.
+The [local launcher](demo.md#run-the-current-demo-locally) and [profile commands](demo.md#choose-your-database-and-tracing) start both processes. The portal listens on `127.0.0.1:55524` and the API on `127.0.0.1:8011` by default. Check the printed addresses. The API publishes its contract at `/openapi.json`.
 
-To enable Live, start both processes with `LEDGERLENS_OFFLINE=0`. The investigation starts in scripted mode. Switch to OpenAI to use your own key. Live uses deterministic retrieval and numeric checks. The visitor chooses no model: the API routes each step, with GPT-4.1 mini for the plan, the rewrite of the policy search and the check of text claims against their cited evidence and the answer, and GPT-4.1 only for the SQL ([ADR-109](decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md), [ADR-110](decisions/ADR-110-the-live-route-keeps-gpt-4-1-only-for-the-sql.md)). Every call uses the visitor's key and counts toward the same run limits. The settings keep only those limits, and the run body names no model. Each investigation sent to OpenAI can incur charges.
+For a separate setup, prepare the [sample and recordings](../README.md#quickstart) and use the same database configuration in both processes. Start `uv run ledgerlens-demo --host 127.0.0.1 --port 8010`. The Streamlit server connects to `http://127.0.0.1:8010` by default. Set `LEDGERLENS_API_BASE_URL` in its environment for a different address.
 
-The setup panel shows the source and verification date for each verified price. Review the limits and billing notice, then select the consent checkbox to enable the password field. The portal rejects empty and whitespace-only keys before contacting the credentials endpoint. Streamlit forwards accepted keys to the API, which returns a handle scoped to the current session. Remote API connections carrying credentials require HTTPS.
+In the other terminal, start the portal and open http://127.0.0.1:8501.
 
-Switching views, changing languages and switching back to the demo keep the key connected. Select **Forget key** to prevent further use in new runs. With a key connected, the portal sends one signal to the API each time it renders a page. It also sends a signal every minute while the tab stays open, including in demo mode. Closing or reloading the tab stops those signals. The key expires at the earliest of three deadlines. By default these are five minutes after its last use or signal, one hour after connection, and the end of the session.
+```bash
+uv run uvicorn app.server:portal --host 127.0.0.1 --port 8501
+```
 
-A deployment must serve Streamlit's WebSocket connection and package the published artifacts from `site/`. Run one API worker or route each visitor to the same worker throughout the session. The credential vault and live-run coordinator are process-local. Use HTTPS for visitor traffic. Run `bash scripts/gate_web.sh` to check the application and its artifacts.
+Set `LEDGERLENS_OFFLINE=0` on both processes to offer OpenAI. The server routes the plan, policy search rewrite, text checks and answer to GPT-4.1 mini and SQL to GPT-4.1. Retrieval and numeric checks run in code. Each call counts toward the same run limits. [Routing decisions](decisions/ADR-109-the-live-run-is-routed-by-the-server-and-the-visitor-chooses-no-model.md) and [SQL routing](decisions/ADR-110-the-live-route-keeps-gpt-4-1-only-for-the-sql.md).
+
+The local launcher sets `LEDGERLENS_LOCAL_REVIEW=1` and runs `app/case_review.py` with loopback connections. The standard portal opens **Investigations** when the URL omits a view or names an unknown one. To enable review on a hosted deployment, follow the [database and server setup](demo.md#hosted-demo). The public review flag is `LEDGERLENS_PUBLIC_REVIEW=1`.
+
+A deployment must serve Streamlit's WebSocket connection and package the published artifacts from `site/`. Run one API worker or route each visitor to the same worker throughout the session. The credential vault and live-run coordinator are process-local. Use HTTPS for visitor traffic and remote API connections carrying credentials. Run `bash scripts/gate_web.sh` to check the application and its artifacts.
 
 ### Consult the sample database
 
@@ -66,7 +92,7 @@ A payment shortcut opens **Current demo account** with the payment selected. In 
 
 The investigation acknowledges short greetings and test messages, including `teste`, in either mode without calling a provider. If an investigation finishes without answer text, the chat suggests a more specific question.
 
-In **Project details** → **Evaluation**, the paired answer summary links to the eight complete answers and their sentence-level citation judgments. The [evaluation guide](evaluation.md#paired-answer-review) explains the scoring. On the same tab, the cutoff verifier experiment shows the valid dates cleared, the required reviews retained and the paraphrases that still went to review. Its link opens the [case definitions and comparison](evaluation.md#receipt-backed-cutoff-verification).
+On the **Evaluation** tab in **Project details**, the paired answer summary links to the eight complete answers and their sentence-level citation judgments. The [evaluation guide](evaluation.md#paired-answer-review) explains the scoring. On the same tab, the cutoff verifier experiment shows the valid dates cleared, the required reviews retained and the paraphrases that still went to review. Its link opens the [case definitions and comparison](evaluation.md#receipt-backed-cutoff-verification).
 
 ## Reading the workspace
 
@@ -74,11 +100,10 @@ In **Investigations**, the account picker lists each ID before the name. **Payou
 
 In **Explore data**, filters appear beside the results on wide screens. **Records** and **Events** each show the matching count and page. The table toolbar opens below the page controls. The event UID column has room for the full identifier in the sample data. **No value** marks an absent field. If a filter hides every row, use **Clear filters** in the empty result.
 
-In **Recordings**, compare the answer and calculation with the supporting records. Open an event to inspect its data. In **Case simulator**, compare the preview with the original value before applying a change. Expiration times use UTC.
-
-In **Case review**, numbered references in **Findings by source** match the identifiers in **Sources**. Choose **Show original text** to compare the exact record. **LangGraph events** shows the sequence and revision of each step.
+The table toolbar offers **Download as CSV** for the displayed page. Simulator expiration times use UTC.
 
 ## Recover from a failed investigation or recording
 
 A failed investigation keeps the question editable. The trace marks the failed step without displaying the exception text. Review the question and try again.
-If a recording fails verification, select another recording or check its catalog entry. If the database is unavailable, check the PostgreSQL connection and reload the page.
+
+If the simulator limits requests, wait for the time shown before retrying. If a recording fails verification, select another recording or check its catalog entry. If the database is unavailable, check the PostgreSQL connection and reload the page.

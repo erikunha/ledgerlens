@@ -20,7 +20,7 @@ answered. The adjudicator saw the two readings and the cases and nothing else.
 
 The instruction that each session received allowed it to open the file of the cases and the screen of the
 instrument, and forbade it to open `data/eval/heldout/recipes.jsonl`, `ledgerlens/eval/heldout.py`, the README of
-this folder, `docs/`, `specs/` and the research folder of the audits of 2027.
+this folder, project documentation, planning materials and the research folder of the audits of 2027.
 
 ## What a reader can check
 
@@ -62,8 +62,8 @@ have agreed with it everywhere. The divergence is the evidence that the readings
   models, and a correlated blind spot is possible.
 - That the agreement of the reading with the key measures the quality of the labels. It measures how close a
   second opinion landed to the expectation of the writer of the cases, and the number is published in
-  [`docs/verification_sets.md`](../../docs/verification_sets.md) and in
-  [`docs/evaluation.md`](../../docs/evaluation.md).
+  [`docs/verification_sets.md`](../../../docs/verification_sets.md) and in
+  [`docs/evaluation.md`](../../../docs/evaluation.md).
 
 ADR-059 holds the same three sentences in its section 6. This file does not weaken the record; it is the record
 that says what the numbers rest on.

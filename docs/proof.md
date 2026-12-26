@@ -1,13 +1,17 @@
 # Portable proof of work
 
-The repository publishes two catalogs of recorded scenarios, and every bundle names the commit it was produced
-from, carries the digest of every file, and is re-verified offline by the deterministic verifier with no model
-and no network. The proof of work composes that check into a single artifact that a reader can carry anywhere:
-what was done, which commit did it, what evidence it rests on and how to redo it. The decision is recorded in
-[ADR-097](decisions/ADR-097-the-proof-of-work-carries-the-provenance-and-the-digest-discipline-of-the-catalogs.md).
+A proof links the answer from a recorded investigation to its evidence, verdicts and source commit. The two public catalogs cover scripted runs and recorded model calls. You can verify both offline. See [ADR-097](decisions/ADR-097-the-proof-of-work-carries-the-provenance-and-the-digest-discipline-of-the-catalogs.md).
 
-An artifact is a claim about the code of the repository, and it says nothing about a person, an employer or a
-hiring decision. The repository does not issue proof of employment and publishes nothing about a person.
+## Verify the published refund example
+
+After [installing the dependencies](../README.md#run-locally), run these checks from the repository root.
+
+```bash
+uv run python scripts/verify_replay_digests.py --bundle data/eval/replay/s01 --published site/replay/s01
+uv run python scripts/export_proof_site.py --check
+```
+
+The first command compares the published S01 recording with the source bundle. The second checks the proof export against both catalogs. If either command reports a mismatch, inspect the named file before relying on that recording.
 
 ## The sections of the artifact and where each one comes from
 
@@ -31,14 +35,11 @@ git commit of the bundle, and the page of the proof names the commit itself.
 
 The status of the artifact is `draft` or `verified`. It is `verified` only when the digest of the dataset is
 there, the commit is there, the digest of every file matches the disk and the offline re-verification passes.
-A missing evidence makes a `draft` that names what is missing and carries no verified badge, because a badge
-that a missing digest does not remove means nothing. No person promotes an artifact by hand.
+If evidence is missing, the export produces a `draft` and lists the missing items.
 
-## The identifier of the artifact
+## Artifact identifier
 
-The identifier of the artifact is the digest of the bundle it was built from. The identifier is unguessable by
-construction, and no private artifact exists: every artifact is built from a published bundle of the two
-catalogs, and a run of a visitor is not published and therefore has no artifact.
+The bundle digest identifies a public artifact. Anyone can check the digest against the published bundle. The export includes only the two published catalogs. Visitor runs stay out of the export.
 
 ## The numbers come from a report
 
@@ -55,9 +56,7 @@ nothing is written. No artifact carries a key, a session id or a path of a machi
 
 ## The accessibility of the artifact
 
-Every media of the artifact carries a transcript, and the transcript survives the budget of the site: an
-artifact over the budget keeps the transcript and drops the media, because the media is optional and the text
-is not. The page of the proof is scanned by the accessibility suite of the site like every other page.
+The catalog always includes the transcript. If `events.jsonl` exceeds 409,600 bytes, the [exporter](../ledgerlens/proof/export.py) sets `media` to `null` and `media_dropped` to `true`. The `links` list still includes the paths from the bundle manifest.
 
 ## The export and the gate
 
@@ -67,5 +66,4 @@ the index of the catalog for the page. The export lives in `scripts/export_proof
 that does not match its bundle fails the gate. The two catalogs are read and never written, and the export of
 the replay site still passes its own check.
 
-The page of the proof lives under `apps/web/app/(public)/proof/`: the catalog of the artifacts, and the page
-of every artifact with the provenance, the claim, the evidence, the verdicts, the recipe and the links.
+In the [portal](frontend.md#inspect-and-download-evidence), open **Project details** and select **Proofs**. Choose a recording and select **Download proof JSON**. From **Recordings**, use **Open proof for this recording** to inspect the same case. The [artifact viewer](../app/artifact_views.py) reads the exported files.

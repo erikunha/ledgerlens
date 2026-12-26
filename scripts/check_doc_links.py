@@ -1,29 +1,12 @@
 #!/usr/bin/env python3
-"""Checks the links of the documentation against the files that are on the disk.
+"""Catch broken local links when documentation files move.
 
-Why it exists: a link that points to a file that does not exist is a promise the repository does not keep, and
-nothing else in the gate sees it: the index of the documentation is built from the names of the files and not
-from the links inside them, and the tests of the documentation check the content of a page and not where it
-points. A reader who follows a link of a decision record and finds nothing there stops trusting the record, and
-the name of a decision record changes when its title changes, so a link written by hand breaks without any
-visible change in the file that carries it.
+Check both root READMEs, AGENTS.md and Markdown pages under docs/, data/eval/
+and verification/. Skip the imported package under docs/design/, external
+links and section fragments. Each error names the page and the missing target.
 
-What it does, and what it does not do:
-- it reads the disk, prints one line per broken link and writes nothing;
-- it follows the relative links of the Markdown of the repository and of the root of it, and it leaves the
-  addresses of the web alone: a link to a site outside the repository is not a file of the repository;
-- it ignores the fragments of a link, because a fragment names a section of a file and the sections are not
-  checked by this script;
-- it leaves the imported design package (`docs/design/`) alone, because the repository does not own the pages of
-  the package and a link inside it is a link of the package, and the package is imported as it is.
-
-Usage:
-
-```bash
-uv run python scripts/check_doc_links.py            # checks every page, writes nothing
-```
-
-Exit code 0 when every link points to a file of the repository, 1 when there is a broken link.
+Run `uv run python scripts/check_doc_links.py`. The exit code is 0 when every
+target exists and 1 when the check finds an error.
 """
 
 from __future__ import annotations
@@ -34,16 +17,16 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from ledgerlens.config import PROJECT_ROOT
-
 __all__ = ["check", "main", "links_of"]
+
+# A shared virtual environment can import ledgerlens from a different checkout.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 # The link of Markdown: the text between brackets and the address between parentheses. The address of a link of
 # an image is the same shape, and an image is a link to a file as well.
 LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 
-# The folders whose Markdown is checked. The root holds the two READMEs and the folders of the documentation.
-ROOTS = ("README.md", "README.pt-BR.md", "docs")
+ROOTS = ("README.md", "README.pt-BR.md", "AGENTS.md", "docs", "data/eval", "verification")
 
 
 def links_of(text: str) -> list[str]:

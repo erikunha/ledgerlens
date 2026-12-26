@@ -2,18 +2,28 @@
 
 The investigator reads the account's synthetic ledger, and the auditor reopens the cited sources. The supervisor publishes a verified explanation or pauses for human review. A published exchange-rate breakdown cites the reference rate used in the calculation, including its currency pair, date and source. The Portuguese profile includes a refund, a comparison across merchants, and a case with a missing reference rate.
 
-The CLI and the HTTP API use the same account identifiers and ledger readers. The base installation includes the investigation CLI and its Portuguese case profile. Install the `api` extra to serve HTTP requests.
+In [Investigations](architecture.md#the-demo-app), the classic agent checks claims about TX-2048 and can flag the answer for review. **Case review** runs the LangGraph supervisor. EC-01 and EC-11 ask the same question about TX-2048. EC-11 withholds the EUR to BRL reference rate for October 20, 2026, so the auditor cannot verify the exchange-rate breakdown.
+
+The CLI and HTTP API use the same account identifiers and ledger readers. The base installation includes the investigation CLI and its Portuguese case profile. Install the `api` extra to serve HTTP requests.
 
 ## Try the local case
 
-Start the [local demo](demo.md#run-the-current-demo-locally). The following commands start and inspect an investigation from the command line in the same demo database. Choose another thread name to repeat the case.
+Run these commands from the repository root. The [local launcher](demo.md#run-the-current-demo-locally) prepares the database and runs the CLI with a synthetic reviewer identity. The scripted case requires no signup or provider key. Use a fresh thread name for another run.
 
 ```bash
 bash scripts/run_local.sh investigate start --case EC-11 --thread refund-review
 bash scripts/run_local.sh investigate inspect --thread refund-review --format json
 ```
 
-The ledger confirms the debit and refund. The missing reference rate sends this case to a reviewer. To inspect the evidence and decide in the portal, open **Case review** on the printed portal address, or follow `/?view=review-cases&caso=EC-11`. The page runs the selected case in its own conversation, so it does not load the command-line thread. Decide a command-line thread with the `review` command below.
+The ledger confirms the debit and refund. The missing rate sends the proposal to a reviewer. Use the same `--thread` and database port to inspect or decide this run. To approve the verified findings, substitute the values from `inspect` for `ID` and `REVISION`.
+
+```bash
+bash scripts/run_local.sh investigate review --thread refund-review --interrupt ID --revision REVISION --decision approve
+```
+
+The CLI addresses one thread at a time. The [queue simulator](queue.md) models workloads separately.
+
+For the [portal walkthrough](frontend.md#review-a-local-langgraph-investigation), run `bash scripts/run_local.sh` and open **Case review** at the printed address. The link `/?view=review-cases&caso=EC-11` selects a case. The portal creates its own conversation and keeps the thread in session state. Reloading starts a fresh run.
 
 ## Set up PostgreSQL
 
@@ -50,9 +60,9 @@ uv run --frozen ledgerlens-investigate start --thread missing-rate --case EC-11
 uv run --frozen ledgerlens-investigate inspect --thread missing-rate --format json
 ```
 
-The terminal streams one JSON record per event. The final record contains the published result or a pending proposal. Use `--question` to investigate a new question. A new process can resume the same thread with the same principal, account and database. The offline identity and account selector are for synthetic demonstrations.
+The terminal streams one JSON record per event. The final record contains the published result or a pending proposal. Use `--question` in place of `--case` to investigate a new question. A new process can resume the same thread with the same principal, account and database. The default CLI identity is the synthetic reviewer `offline-demo`. With `--live`, the CLI uses the operating system account and the operator's `LEDGERLENS_REVIEW_ACCOUNT` and `LEDGERLENS_REVIEW_ROLE`. Live starts and decisions also require `OPENAI_API_KEY` and `LEDGERLENS_REVIEW_MODEL`. Use the standalone CLI for this mode with offline mode disabled.
 
-For a waiting thread, copy its `interrupt_id` and `revision`. A reviewer may approve the verified portion, reject the proposal or edit its text. An edit goes back to the auditor and opens a new revision. A missing source continues to block a full release after approval.
+For a waiting thread, copy its `interrupt_id` and `revision` from `inspect`. Replace `ID` and `1` below with those values. The default demo account is `C-0412`. For another account, repeat `--demo-account` on each command. A reviewer may approve the verified portion, reject the proposal or edit its text. An edit goes back to the auditor and opens a new revision. A missing source continues to block a full release after approval.
 
 ```sh
 uv run --frozen ledgerlens-investigate review --thread missing-rate --interrupt ID --revision 1 --decision approve
@@ -74,7 +84,7 @@ flowchart TD
     H -->|Reject| X["Close without answer"]
 ```
 
-ReAct chooses its next read after seeing the previous result. Plan-and-Execute checks dependencies and runs the selected plan. Both have a ceiling of eight tool calls by default. The calculator returns decimal amounts. The workbench restricts ledger reads to the authenticated account and exposes six read tools. Each investigator receives an explicit subset.
+ReAct chooses its next read after seeing the previous result. Plan-and-Execute checks dependencies and runs the selected plan. Both have a ceiling of eight tool calls by default. The calculator returns decimal amounts. The workbench reads a snapshot for the principal's account and exposes six read tools. Each investigator receives an explicit subset.
 
 The supervisor sends the question, claims, citation IDs, proposed answer, revision and source version in an A2A 0.3.0 data part. The auditor reads the ledger and cited policies in its own session. It checks amounts, units, question coverage and refund promises. An investigator vote has weight one and an auditor vote has weight two. Missing evidence, a stale revision or an unavailable auditor blocks automatic release. The service accepts one writer per thread and records decision receipts for retries. Another principal receives the same response for an unknown thread and a foreign one.
 
@@ -98,9 +108,9 @@ The `public_outcomes` field counts what the service delivered. It checks publish
 
 The paired experiment exercises six synthetic scenarios using the configured PostgreSQL database. It scores the investigator's answer, the tool steps and the supervisor's trajectory separately. A source-backed answer with a missing delegation fails the trajectory check. The comparison runs an equivalent auditor with the OpenAI Agents SDK. Both frameworks can run with deterministic model inputs. Use `LEDGERLENS_TEST_DATABASE_URL` for tests that create isolated PostgreSQL databases and `LEDGERLENS_TEST_PGVECTOR_DSN` for the disposable loopback database used by the policy and seed tests.
 
-Use a LangSmith key scoped to this deployment's workspace. Set `LANGSMITH_PROJECT` and `LEDGERLENS_TRACE_PROJECT` to its tracing project, for example `ledgerlens-public`. With a key that covers several workspaces, set `LANGSMITH_WORKSPACE_ID` as well. [LangSmith workspace configuration](https://docs.langchain.com/langsmith/trace-with-langchain).
+For an optional evaluation upload, use a LangSmith key scoped to this deployment's workspace. Set `LANGSMITH_PROJECT` to its tracing project, for example `ledgerlens-public`. With a key that covers several workspaces, set `LANGSMITH_WORKSPACE_ID` as well. [LangSmith workspace configuration](https://docs.langchain.com/langsmith/trace-with-langchain).
 
-The supervisor sends traces only to the selected client and project. Run an evaluation upload outside an active parent trace, with no replicas in the tracing context. Clear `LANGSMITH_RUNS_ENDPOINTS` and `LANGCHAIN_RUNS_ENDPOINTS`. Restart the process after changing these settings so the SDK reads the new configuration.
+The CLI service disables automatic tracing. [Portal telemetry](demo.md#choose-your-database-and-tracing) uses separate settings and sends only operational metrics. The evaluation upload uses the selected client and project. Run an evaluation upload outside an active parent trace, with no replicas in the tracing context. Clear `LANGSMITH_RUNS_ENDPOINTS` and `LANGCHAIN_RUNS_ENDPOINTS`. Restart the process after changing these settings so the SDK reads the new configuration.
 
 To record the scores in LangSmith, supply both `--langsmith-dataset` and `--langsmith-project`. Start both new names with `LANGSMITH_PROJECT` followed by a hyphen, for example `ledgerlens-public-cases` and `ledgerlens-public-comparison`. A completed receipt can recheck an existing experiment by ID. Use this deployment's API key, set `LANGSMITH_WORKSPACE_ID` for a key with access to multiple workspaces, and reuse the same output file when retrying. Only one evaluator can write to that path at a time, and each saved receipt replaces the previous one atomically. The evaluator checks the dataset, runs and scores by ID before marking the experiment as registered. It can resume a failed preflight and fill in missing examples in the dataset it created. If a create request may have succeeded without returning an ID, the receipt records the phase for inspection.
 
@@ -115,7 +125,7 @@ LEDGERLENS_DEPLOYMENT_MODE=local LEDGERLENS_OFFLINE=1 LANGSMITH_TRACING=false .v
 
 Agent Server rejects a second run on an occupied thread with HTTP 409. Runs on another owned thread can proceed. A case that needs review exposes a native interrupt. The holder of the `reviewer` role resumes the same owned thread with `command.resume`, supplying `interrupt_id`, `revision`, `decision` and `text` for an edit. The `reader` role can start investigations and read its resources. The service validates the revision and writes the decision receipt to PostgreSQL.
 
-The optional hosted trace export uses `LEDGERLENS_TRACE_PROJECT`, `LANGSMITH_API_KEY` and `LEDGERLENS_DEPLOYMENT_REVISION`. It records typed stage outcomes and allowed tool names and durations. A remote auditor span records a received opinion.
+For online Agent Server runs, the optional trace export uses `LEDGERLENS_TRACE_PROJECT`, `LANGSMITH_API_KEY` and `LEDGERLENS_DEPLOYMENT_REVISION`. It records typed stage outcomes and allowed tool names and durations. A remote auditor span records a received opinion.
 
 ### HTTP audit transport
 
