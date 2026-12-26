@@ -35,6 +35,34 @@ def test_rerun_hides_only_stale_outputs_and_actions():
     assert f"{stale_preview} {{ display: none; }}" in compact
 
 
+@pytest.mark.parametrize("view", ["recordings", "proof-artifacts", "project-details"])
+def test_artifact_rerun_hides_stale_results_and_controls(view):
+    page = AppTest.from_file(str(APP), default_timeout=60)
+    page.query_params["view"] = view
+    page.run()
+    assert not page.exception
+    if view == "recordings":
+        anchor = page.radio(key="recording_kind")
+    else:
+        anchor = page.selectbox(key="proof_recording")
+    style = next(item.proto.body for item in page.get("html") if "<style>" in item.proto.body)
+    scopes = ".st-key-recording_kind, .st-key-proof_recording"
+    assert f".st-key-{anchor.key}" in scopes.split(", ")
+    selector = (
+        f'.block-container:has({scopes}) .stElementContainer[data-stale="true"]'
+        ":not( [data-retained], .st-key-demo-navigation *, "
+        ":has(h1, .stSpinner, .stCacheSpinner, .stProgress))"
+    )
+    compact = " ".join(style.split())
+    assert f"{selector} {{ display: none; }}" in compact
+    stale_panel = (
+        f'.block-container:has({scopes}) [data-testid="stExpander"]:has(.stElementContainer)'
+        ':not([data-retained], :has( .stElementContainer:not([data-stale="true"]), '
+        "[data-retained], .stSpinner, .stCacheSpinner, .stProgress))"
+    )
+    assert f"{stale_panel} {{ display: none; }}" in compact
+
+
 def test_featured_draft_and_composer_precede_more_questions():
     page = AppTest.from_file(str(APP), default_timeout=60).run()
     featured = page.button(key="featured")
